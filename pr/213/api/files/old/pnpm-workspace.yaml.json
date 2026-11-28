@@ -1,0 +1,1 @@
+{"path":"pnpm-workspace.yaml","ref":"0aa040e088a1cb7acd617af8c1c3a9f3784d196a","side":"old","content":"allowBuilds:\n  esbuild: true\ncatalog:\n  vite: npm:@voidzero-dev/vite-plus-core@1.1.0\n  vite-plus: 1.1.0\noverrides:\n  vite@*: \"catalog:\"\npeerDependencyRules:\n  allowAny:\n    - vite\n  allowedVersions:\n    vite: \"*\"\n","language":"yaml"}
