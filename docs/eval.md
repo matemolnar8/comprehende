@@ -32,7 +32,7 @@ One run of a skill does not measure it. The same skill scored `must` 30 and 39 i
 ## Long runs
 
 - Run the eval in the background with output going to a log file. Arm one wake-up for when the process exits, and do not poll the log or `ps`.
-- `pnpm eval` runs `pnpm build` first, and two builds at once race on `dist/`. For parallel streams, run `pnpm build` once, then start `tsx scripts/eval/run.ts --case <id>` per stream. `run.ts` does not build, so after a code change it runs the old `dist/` until you build again. `--jobs <n>` runs n cases in one process instead.
+- `pnpm eval` runs `pnpm build` first, and two builds at once race on `dist/`. For parallel streams, run `pnpm build` once, then start `pnpm exec vpx scripts/eval/run.ts --case <id>` per stream. `run.ts` does not build, so after a code change it runs the old `dist/` until you build again. `--jobs <n>` runs n cases in one process instead.
 - To stop a run, kill only the processes whose cwd is your checkout, for example `pgrep -f scripts/eval/run.ts` and then `lsof -a -d cwd -p <pid>` for each pid. A broad `pkill` also stops evals in sibling worktrees.
 - Clones of case repos are cached in `comprehende-eval-cache/` under `git rev-parse --git-common-dir`, so all worktrees share one cache. A lock lets parallel runs fill it safely. Each case then gets its own clone in the temp dir.
 - A failed producer retries once when it wrote no `review.json`. Validate and size failures do not retry. The grader retries only when the model returned text that is not the expected JSON, so a stall does not spend another full timeout.

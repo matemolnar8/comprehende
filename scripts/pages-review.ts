@@ -58,7 +58,7 @@ export type PublishResult = PagesResult & {
   github?: GithubRepo;
 };
 
-export const PAGES_USAGE = `Usage: pnpm exec tsx scripts/pages-review.ts <command>
+export const PAGES_USAGE = `Usage: pnpm exec vpx scripts/pages-review.ts <command>
 
 Commands:
   publish --dir <export> (--pr <n> | --name <slug>) [--no-wait]

@@ -209,7 +209,7 @@ export function isCliEntry(modulePath: string, argv1: string | undefined): boole
       return true;
     }
   } catch {
-    // argv[1] may not exist as a real path (tsx, some shims)
+    // argv[1] may not exist as a real path (some shims)
   }
   const entry = resolve(argv1).replaceAll("\\", "/");
   return (
