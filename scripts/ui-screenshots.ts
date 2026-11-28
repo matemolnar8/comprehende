@@ -2,9 +2,8 @@
 
 import { execFileSync } from "node:child_process";
 import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { fileURLToPath } from "node:url";
 import { chromium, type Browser, type Page } from "playwright";
 import { THEME_FILE } from "../src/api/theme.ts";
 import { loadDocument } from "../src/review/load.ts";
@@ -166,7 +165,7 @@ export async function runUiScreenshots(opts: {
 }
 
 if (import.meta.main) {
-  const packageRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
+  const packageRoot = join(import.meta.dirname, "..");
   const { values } = parseArgs({
     options: { out: { type: "string" }, theme: { type: "string" } },
   });

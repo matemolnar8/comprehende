@@ -2,8 +2,7 @@
 
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { apiHref } from "../src/api/paths.ts";
 import { startServer } from "../src/server/http.ts";
 import {
@@ -27,7 +26,7 @@ type ReviewPayload = {
 };
 
 export async function runFixtureSmoke(
-  packageRoot = join(dirname(fileURLToPath(import.meta.url)), ".."),
+  packageRoot = join(import.meta.dirname, ".."),
 ): Promise<string> {
   const ui = join(packageRoot, "dist/ui/index.html");
   if (!existsSync(ui)) {

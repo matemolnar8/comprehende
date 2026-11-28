@@ -5,12 +5,11 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { readPackageVersionFromDir } from "../src/package-root.ts";
 import { createExampleRepo } from "../src/test/example-repo.ts";
 
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
+const repoRoot = join(import.meta.dirname, "..");
 const roots: string[] = [];
 
 try {
