@@ -68,11 +68,9 @@ function printFixture(packageRoot: string, built: BuiltFixture): void {
   console.log(`  ${printed.export}`);
 }
 
-const thisFile = fileURLToPath(import.meta.url);
-const entry = process.argv[1]?.replaceAll("\\", "/");
-if (entry !== undefined && /(?:^|\/)build-fixture\.(ts|js)$/.test(entry)) {
+if (import.meta.main) {
   parseFixtureArgv(process.argv.slice(2));
-  const packageRoot = join(dirname(thisFile), "..");
+  const packageRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
   const built = await buildExampleFixture(packageRoot);
   printFixture(packageRoot, built);
 }

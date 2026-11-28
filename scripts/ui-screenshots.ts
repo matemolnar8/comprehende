@@ -165,8 +165,7 @@ export async function runUiScreenshots(opts: {
   }
 }
 
-const entry = process.argv[1]?.replaceAll("\\", "/");
-if (entry !== undefined && /(?:^|\/)ui-screenshots\.(ts|js)$/.test(entry)) {
+if (import.meta.main) {
   const packageRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
   const { values } = parseArgs({
     options: { out: { type: "string" }, theme: { type: "string" } },

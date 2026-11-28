@@ -1,10 +1,8 @@
 #!/usr/bin/env node
 
 import { execFile } from "node:child_process";
-import { realpathSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { git } from "../../src/git/exec.ts";
 import { findPackageRoot } from "../../src/package-root.ts";
@@ -228,21 +226,6 @@ function trimIssueComment(value: unknown): Record<string, unknown> {
   };
 }
 
-const thisFile = fileURLToPath(import.meta.url);
-if (isAddCaseCliEntry(thisFile, process.argv[1])) {
+if (import.meta.main) {
   process.exitCode = await runAddCase(process.argv.slice(2));
-}
-
-export function isAddCaseCliEntry(modulePath: string, argv1: string | undefined): boolean {
-  if (argv1 === undefined) {
-    return false;
-  }
-  try {
-    if (realpathSync(modulePath) === realpathSync(argv1)) {
-      return true;
-    }
-  } catch {
-    // tsx shims
-  }
-  return resolve(argv1).replaceAll("\\", "/").endsWith("scripts/eval/add-case.ts");
 }

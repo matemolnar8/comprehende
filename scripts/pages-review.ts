@@ -1,12 +1,10 @@
 #!/usr/bin/env node
 
 import { execFile } from "node:child_process";
-import { realpathSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
 import { git, gitOk } from "../src/git/exec.ts";
@@ -743,19 +741,6 @@ function parseFlags(args: string[]): Flags {
   return flags;
 }
 
-const thisFile = fileURLToPath(import.meta.url);
-if (isPagesCliEntry(thisFile, process.argv[1])) {
-  const code = await runPagesReview(process.argv.slice(2));
-  process.exitCode = code;
-}
-
-function isPagesCliEntry(modulePath: string, argv1: string | undefined): boolean {
-  if (argv1 === undefined) {
-    return false;
-  }
-  try {
-    return realpathSync(modulePath) === realpathSync(argv1);
-  } catch {
-    return resolve(modulePath) === resolve(argv1);
-  }
+if (import.meta.main) {
+  process.exitCode = await runPagesReview(process.argv.slice(2));
 }

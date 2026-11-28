@@ -175,8 +175,7 @@ function closeServer(server: { close: (cb: (error?: Error) => void) => void }): 
   });
 }
 
-const entry = process.argv[1]?.replaceAll("\\", "/");
-if (entry !== undefined && /(?:^|\/)fixture-smoke\.(ts|js)$/.test(entry)) {
+if (import.meta.main) {
   try {
     await runFixtureSmoke();
   } catch (error) {
