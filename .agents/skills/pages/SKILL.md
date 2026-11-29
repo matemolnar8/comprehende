@@ -13,7 +13,7 @@ Copy a static site onto this repository's `gh-pages` branch so it has a public U
 
 1. Confirm the folder contains `index.html`. Done when that file is present. If it is missing, use the built site (a comprehende `export` out dir). For a pull request, put its screenshots inside that folder (for example `shots/`), so they land at `pr/<n>/shots/` with the same publish.
 2. Pick dest. A pull request they named, or `gh pr view --json number` when hosting that review, uses `--pr`. Anything else uses `--name` with a lowercase slug they named, or one you make. Done when you have exactly one of `--pr` or `--name`.
-3. From this comprehende checkout, run `pnpm exec tsx scripts/pages-review.ts publish --dir <folder>` with that dest. `--dir` may live outside the work tree. It prints the URL, waits for the `pages-build-deployment` run of the pushed `gh-pages` commit, reruns it once if it fails, and prints a `deploy <state>` line. Other flags: `pnpm exec tsx scripts/pages-review.ts --help`. Done when the command exits.
+3. From this comprehende checkout, run `pnpm exec vpx scripts/pages-review.ts publish --dir <folder>` with that dest. `--dir` may live outside the work tree. It prints the URL, waits for the `pages-build-deployment` run of the pushed `gh-pages` commit, reruns it once if it fails, and prints a `deploy <state>` line. Other flags: `pnpm exec vpx scripts/pages-review.ts --help`. Done when the command exits.
 4. Give them the URL and the deploy state.
 
 Publish once per pull request: one folder with the review and its screenshots. Each publish starts a deploy, and a second deploy that starts while the first still runs fails with "in progress deployment".

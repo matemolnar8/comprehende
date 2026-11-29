@@ -30,4 +30,4 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
       - name: Drop reviews older than 30 days
-        run: pnpm exec tsx scripts/pages-review.ts prune --ttl-days 30 --keep presentation
+        run: pnpm exec vpx scripts/pages-review.ts prune --ttl-days 30 --keep presentation

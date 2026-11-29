@@ -1,11 +1,9 @@
 #!/usr/bin/env node
 
-import { realpathSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { exportStaticSite } from "../../src/api/snapshot.ts";
 import { openReview } from "../../src/api/live.ts";
 import { cmdValidate } from "../../src/cli/commands.ts";
@@ -379,21 +377,6 @@ async function printBaseline(baselineDir: string, summary: RunSummary): Promise<
   }
 }
 
-const thisFile = fileURLToPath(import.meta.url);
-if (isEvalCliEntry(thisFile, process.argv[1])) {
+if (import.meta.main) {
   process.exitCode = await runEval(process.argv.slice(2));
-}
-
-export function isEvalCliEntry(modulePath: string, argv1: string | undefined): boolean {
-  if (argv1 === undefined) {
-    return false;
-  }
-  try {
-    if (realpathSync(modulePath) === realpathSync(argv1)) {
-      return true;
-    }
-  } catch {
-    // tsx shims
-  }
-  return resolve(argv1).replaceAll("\\", "/").endsWith("scripts/eval/run.ts");
 }

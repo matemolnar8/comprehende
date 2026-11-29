@@ -2,7 +2,6 @@
 
 import { mkdir, rm } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
-import { fileURLToPath } from "node:url";
 import { DEFAULT_PORT } from "../src/cli/args.ts";
 import { cmdIndex } from "../src/cli/commands.ts";
 import { writeMixedCoveringDocument } from "../src/test/covering-document.ts";
@@ -68,11 +67,9 @@ function printFixture(packageRoot: string, built: BuiltFixture): void {
   console.log(`  ${printed.export}`);
 }
 
-const thisFile = fileURLToPath(import.meta.url);
-const entry = process.argv[1]?.replaceAll("\\", "/");
-if (entry !== undefined && /(?:^|\/)build-fixture\.(ts|js)$/.test(entry)) {
+if (import.meta.main) {
   parseFixtureArgv(process.argv.slice(2));
-  const packageRoot = join(dirname(thisFile), "..");
+  const packageRoot = join(import.meta.dirname, "..");
   const built = await buildExampleFixture(packageRoot);
   printFixture(packageRoot, built);
 }
