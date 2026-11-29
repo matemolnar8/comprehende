@@ -5,12 +5,12 @@ Answer questions about this review concern.
 When no question follows this paste, explain this review concern.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify 0aa040e088a1cb7acd617af8c1c3a9f3784d196a` and `git rev-parse --verify dc07a887509c201fee7f08cc665e13f2efaa2999` in this repository.
+   Run `git rev-parse --verify 0aa040e088a1cb7acd617af8c1c3a9f3784d196a` and `git rev-parse --verify f5ca2fc62c2f1b79bf815e6a4afcc5bd656dbf4f` in this repository.
    Done when both objects exist.
 
 2. Load the hunks.
    A hunk ref is a pointer into the live git diff at the pinned SHAs.
-   For each hunk ref, run `git diff --find-renames 0aa040e088a1cb7acd617af8c1c3a9f3784d196a dc07a887509c201fee7f08cc665e13f2efaa2999 -- <path>` and keep the hunk whose header matches the @@ range.
+   For each hunk ref, run `git diff --find-renames 0aa040e088a1cb7acd617af8c1c3a9f3784d196a f5ca2fc62c2f1b79bf815e6a4afcc5bd656dbf4f -- <path>` and keep the hunk whose header matches the @@ range.
    Done when every hunk ref has a matching live hunk.
 
 3. Answer from live git.
@@ -25,15 +25,15 @@ Origin: git@github.com:matemolnar8/comprehende.git
 
 base (merge-base)  0aa040e088a1cb7acd617af8c1c3a9f3784d196a
 
-head               dc07a887509c201fee7f08cc665e13f2efaa2999
+head               f5ca2fc62c2f1b79bf815e6a4afcc5bd656dbf4f
 
-Named refs at pin: 0aa040e088a1cb7acd617af8c1c3a9f3784d196a ... dc07a887509c201fee7f08cc665e13f2efaa2999
+Named refs at pin: 0aa040e088a1cb7acd617af8c1c3a9f3784d196a ... origin/t3/use-vpx-and-builtins
 
 Read the diff:
 
-git diff --find-renames 0aa040e088a1cb7acd617af8c1c3a9f3784d196a dc07a887509c201fee7f08cc665e13f2efaa2999
+git diff --find-renames 0aa040e088a1cb7acd617af8c1c3a9f3784d196a f5ca2fc62c2f1b79bf815e6a4afcc5bd656dbf4f
 
-Review concern 01 of 02: Run scripts with vpx (`vpx`)
+Review concern 01 of 04: Run scripts with vpx (`vpx`)
 
 Part: vpx
 
@@ -50,9 +50,9 @@ The lockfile resolves vite-plus 1.8.0 with `@tsrs/*@7.1.0-beta.tsrs4`, so `vp ch
 
 Hunk refs for this concern:
 - pnpm-workspace.yaml
-- package.json
+- package.json@32+32
+- package.json@95+95
 - .github/workflows/pages-reviews.yml
 - docs/eval.md
 - .agents/skills/pages/SKILL.md
 - scripts/pages-review.ts@58+56
-- src/cli/main.ts

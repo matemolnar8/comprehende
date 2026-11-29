@@ -1,0 +1,1 @@
+{"path":"tsconfig.build.json","ref":"0aa040e088a1cb7acd617af8c1c3a9f3784d196a","side":"old","content":"{\n  \"extends\": \"./tsconfig.json\",\n  \"compilerOptions\": {\n    \"declaration\": false,\n    \"sourceMap\": false\n  },\n  \"exclude\": [\"src/ui\", \"src/**/*.test.ts\", \"src/test\"]\n}\n","language":"json"}

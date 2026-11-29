@@ -1,0 +1,1 @@
+{"path":"scripts/tsconfig.json","ref":"f5ca2fc62c2f1b79bf815e6a4afcc5bd656dbf4f","side":"new","content":"{\n  \"extends\": \"../tsconfig.json\",\n  \"include\": [\"./**/*.ts\", \"../src/**/*.ts\"],\n  \"exclude\": [\"../src/ui\"]\n}\n","language":"json"}
