@@ -193,6 +193,10 @@ function openUrl(url: string): void {
   spawn(command, args, { stdio: "ignore", detached: true }).unref();
 }
 
-if (import.meta.main) {
+// Node before 24.2 leaves import.meta.main undefined; without this the CLI would exit 0 silently.
+if (import.meta.main === undefined) {
+  console.error(`comprehende requires Node.js 24.2 or later (this is ${process.version})`);
+  process.exitCode = 1;
+} else if (import.meta.main) {
   process.exitCode = await run(process.argv.slice(2));
 }
