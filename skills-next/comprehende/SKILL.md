@@ -2,7 +2,7 @@
 name: comprehende
 description: Groups a git diff into review concerns and opens a local UI so humans can comprehend AI-generated code changes. Use when reviewing a PR, a branch diff, a turn diff, when a reviewed change has new commits, or when the user asks to run comprehende, to upload the report, or to set up a theme.
 license: MIT
-compatibility: Requires Node.js 24+, git, a git work tree as the current working directory, and bash, zsh, or PowerShell.
+compatibility: Requires Node.js 24.2+, git, a git work tree as the current working directory, and bash, zsh, or PowerShell.
 ---
 
 # Comprehende
