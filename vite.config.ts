@@ -35,6 +35,13 @@ export default defineConfig({
   staged: {
     "*": "vp check --fix",
   },
+  // The CLI bundle. `pnpm build` runs this first: it cleans `dist/`, then `vp build` adds `dist/ui`.
+  pack: {
+    entry: { "cli/main": `${repoRoot}src/cli/main.ts` },
+    outDir: `${repoRoot}dist`,
+    fixedExtension: false,
+    dts: false,
+  },
   root: uiRoot,
   base: "./",
   resolve: {

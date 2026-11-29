@@ -32,7 +32,7 @@
     "provenance": true
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json && vp build",
+    "build": "vp pack && vp build",
     "prepack": "pnpm run build",
     "dev": "vpx src/cli/main.ts",
     "typecheck": "vp check --no-fmt --no-lint",
