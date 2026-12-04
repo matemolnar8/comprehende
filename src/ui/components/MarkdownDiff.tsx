@@ -42,6 +42,9 @@ import { HunkGap } from "./FocusBar.tsx";
 import { HintWithKey } from "./Kbd.tsx";
 import { MovedChip } from "./MovedChip.tsx";
 import { NotePin } from "./NotePin.tsx";
+import { YourComment } from "./YourComments.tsx";
+import { useReviewComments } from "../lib/ReviewCommentsProvider.tsx";
+import { lineCommentsOn } from "../lib/review-comments.ts";
 import styles from "./MarkdownDiff.module.css";
 
 /**
@@ -168,9 +171,15 @@ export function MarkdownDiff(props: {
     props;
   const spans = useMemo(() => patchSpans(patch), [patch]);
   const rows = useMemo(() => rowsInSpans(props.rows, spans), [props.rows, spans]);
+  const { comments: allYours } = useReviewComments();
+  // The rendered view shows the user's line comments; the Source view's "+" adds them.
+  const yours = useMemo(
+    () => lineCommentsOn(allYours, { path, oldPath: props.oldPath }),
+    [allYours, path, props.oldPath],
+  );
   const pins = useMemo(
-    () => cellPins(rows, spans, { notes, comments, moves }),
-    [comments, moves, notes, rows, spans],
+    () => cellPins(rows, spans, { notes, comments, yours, moves }),
+    [comments, moves, notes, rows, spans, yours],
   );
   // Blank lines belong to no block, so a hunk that only changes them has no change row.
   const blankOnly = useMemo(
@@ -207,6 +216,7 @@ export function MarkdownDiff(props: {
       : {
           notes: [...before.notes, ...after.notes],
           comments: [...before.comments, ...after.comments],
+          yours: [...before.yours, ...after.yours],
           moved: before.moved ?? after.moved,
         };
   };
@@ -374,6 +384,9 @@ function Cell(props: {
         {pins !== undefined && pins.comments.length > 0 ? (
           <CommentPin comments={pins.comments} focusId={props.focusCommentId} />
         ) : null}
+        {pins?.yours.map((comment) => (
+          <YourComment key={comment.id} comment={comment} />
+        ))}
       </div>
     </div>
   );

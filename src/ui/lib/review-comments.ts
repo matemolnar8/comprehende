@@ -32,6 +32,23 @@ export type LineTarget = z.infer<typeof LineTarget>;
 export type TextTarget = z.infer<typeof TextTarget>;
 export type CommentTarget = ReviewComment["target"];
 export type ReviewComment = z.infer<typeof ReviewComment>;
+export type LineComment = ReviewComment & { target: LineTarget };
+
+/** A diff file. The base side of a renamed file has its old path. */
+type DiffFile = { path: string; oldPath?: string };
+
+function sidePath(file: DiffFile, side: LineTarget["side"]): string {
+  return side === "old" ? (file.oldPath ?? file.path) : file.path;
+}
+
+/** The line comments on either side of one diff file. */
+export function lineCommentsOn(comments: readonly ReviewComment[], file: DiffFile): LineComment[] {
+  return comments.filter(
+    (comment): comment is LineComment =>
+      comment.target.kind === "lines" &&
+      comment.target.path === sidePath(file, comment.target.side),
+  );
+}
 
 export function commentsStorageKey(baseSha: string, headSha: string): string {
   return `comprehende.comments.${baseSha}.${headSha}`;
@@ -51,9 +68,10 @@ export function parseStoredComments(raw: string | null): ReviewComment[] {
 }
 
 /** A drag can cross sides in a unified diff. Then the comment keeps only its last line. */
-export function lineTargetFromRange(path: string, range: SelectedLineRange): LineTarget {
+export function lineTargetFromRange(file: DiffFile, range: SelectedLineRange): LineTarget {
   const endSide = range.endSide ?? range.side;
   const side = endSide === "deletions" ? "old" : "new";
+  const path = sidePath(file, side);
   if ((range.side ?? endSide) !== endSide) {
     return { kind: "lines", path, side, start: range.end, end: range.end };
   }

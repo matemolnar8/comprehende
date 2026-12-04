@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { MessageSquareTextIcon, Trash2Icon } from "lucide-react";
 import type { ReviewMeta } from "../api.ts";
 import { Badge } from "@/components/ui/badge.tsx";
@@ -18,15 +19,19 @@ import { AskAgent } from "./AskAgent.tsx";
 import { CommentBody } from "./CommentPin.tsx";
 import { labelText } from "./Kicker.tsx";
 
-/** The user's comments in one list, sent to a coding agent as one prompt. Hidden while there are none. */
+/**
+ * The user's comments in one list, sent to a coding agent as one prompt. The button shows once
+ * there is a comment; an open sheet stays open when the last one is deleted.
+ */
 export function CommentsSheet(props: { meta: ReviewMeta; triggerClassName?: string }) {
   const { comments, remove, clear } = useReviewComments();
-  if (comments.length === 0) {
+  const [open, setOpen] = useState(false);
+  if (comments.length === 0 && !open) {
     return null;
   }
   const prompt = commentsPrompt(props.meta, comments);
   return (
-    <Sheet>
+    <Sheet open={open} onOpenChange={setOpen}>
       <Tooltip>
         <TooltipTrigger asChild>
           <SheetTrigger asChild>
@@ -51,7 +56,10 @@ export function CommentsSheet(props: { meta: ReviewMeta; triggerClassName?: stri
           <SheetTitle>Your comments</SheetTitle>
           <SheetDescription>Send them to a coding agent as one prompt.</SheetDescription>
         </SheetHeader>
-        <ol className="m-0 min-h-0 flex-1 list-none space-y-4 overflow-y-auto p-4">
+        {comments.length === 0 ? (
+          <p className="flex-1 p-4 text-[13px] text-muted-foreground">No comments.</p>
+        ) : null}
+        <ol className="m-0 min-h-0 flex-1 list-none space-y-4 overflow-y-auto p-4 empty:hidden">
           {comments.map((comment, index) => (
             <li key={comment.id} className="text-[13px] leading-relaxed">
               <div className="mb-1 flex items-start gap-2">
@@ -78,27 +86,31 @@ export function CommentsSheet(props: { meta: ReviewMeta; triggerClassName?: stri
             </li>
           ))}
         </ol>
-        <details className="border-t border-border px-4 py-2 text-xs">
-          <summary className="cursor-pointer text-muted-foreground">Prompt</summary>
-          <pre className="mt-2 max-h-56 overflow-auto rounded-md bg-muted p-2 font-mono text-[11px] whitespace-pre-wrap">
-            {prompt}
-          </pre>
-        </details>
-        <div className="flex items-center justify-between gap-2 border-t border-border p-4">
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              if (window.confirm(`Delete all ${comments.length} comments?`)) {
-                clear();
-              }
-            }}
-          >
-            Delete all
-          </Button>
-          <AskAgent prompt={prompt} scope="comments" />
-        </div>
+        {comments.length > 0 ? (
+          <>
+            <details className="border-t border-border px-4 py-2 text-xs">
+              <summary className="cursor-pointer text-muted-foreground">Prompt</summary>
+              <pre className="mt-2 max-h-56 overflow-auto rounded-md bg-muted p-2 font-mono text-[11px] whitespace-pre-wrap">
+                {prompt}
+              </pre>
+            </details>
+            <div className="flex items-center justify-between gap-2 border-t border-border p-4">
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  if (window.confirm(`Delete all ${comments.length} comments?`)) {
+                    clear();
+                  }
+                }}
+              >
+                Delete all
+              </Button>
+              <AskAgent prompt={prompt} scope="comments" />
+            </div>
+          </>
+        ) : null}
       </SheetContent>
     </Sheet>
   );

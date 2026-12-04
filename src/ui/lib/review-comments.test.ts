@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
 import {
   commentsPrompt,
+  lineCommentsOn,
   lineTargetFromRange,
   parseStoredComments,
   type ReviewComment,
@@ -78,23 +79,41 @@ describe("parseStoredComments", () => {
   });
 });
 
+// A renamed file: its base lines live at the old path.
+const file = { path: "a.ts", oldPath: "old/a.ts" };
+
 describe("lineTargetFromRange", () => {
-  it("maps a gutter drag to one side and an ordered range", () => {
+  it("maps a gutter drag to one side, an ordered range, and that side's path", () => {
     assert.deepEqual(
-      lineTargetFromRange("a.ts", { start: 9, end: 5, side: "additions", endSide: "additions" }),
+      lineTargetFromRange(file, { start: 9, end: 5, side: "additions", endSide: "additions" }),
       { kind: "lines", path: "a.ts", side: "new", start: 5, end: 9 },
     );
-    assert.deepEqual(lineTargetFromRange("a.ts", { start: 3, end: 3, side: "deletions" }), {
+    assert.deepEqual(lineTargetFromRange(file, { start: 3, end: 3, side: "deletions" }), {
       kind: "lines",
-      path: "a.ts",
+      path: "old/a.ts",
       side: "old",
       start: 3,
       end: 3,
     });
     // A drag from a deleted line to an added line keeps the last line only.
     assert.deepEqual(
-      lineTargetFromRange("a.ts", { start: 3, end: 7, side: "deletions", endSide: "additions" }),
+      lineTargetFromRange(file, { start: 3, end: 7, side: "deletions", endSide: "additions" }),
       { kind: "lines", path: "a.ts", side: "new", start: 7, end: 7 },
+    );
+  });
+});
+
+describe("lineCommentsOn", () => {
+  it("finds a file's comments on each side by that side's path", () => {
+    const on = (path: string, side: "old" | "new"): ReviewComment => ({
+      id: `${path}:${side}`,
+      target: { kind: "lines", path, side, start: 1, end: 1 },
+      body: "x",
+    });
+    const all = [on("a.ts", "new"), on("old/a.ts", "old"), on("a.ts", "old"), on("b.ts", "new")];
+    assert.deepEqual(
+      lineCommentsOn([...all, comments[2]!], file).map((comment) => comment.id),
+      ["a.ts:new", "old/a.ts:old"],
     );
   });
 });

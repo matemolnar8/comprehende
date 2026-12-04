@@ -47,10 +47,11 @@ import { NotePin } from "./components/NotePin.tsx";
 import { CommentThread } from "./components/YourComments.tsx";
 import { useReviewComments } from "./lib/ReviewCommentsProvider.tsx";
 import {
+  lineCommentsOn,
   lineTargetFromRange,
   selectedRange,
+  type LineComment,
   type LineTarget,
-  type ReviewComment,
 } from "./lib/review-comments.ts";
 import type { LetteredNote } from "./lib/focus.ts";
 import { movedMarkLabel, type MovedLabel, type MovedMark } from "./lib/relocation.ts";
@@ -381,15 +382,14 @@ type RowMeta = {
 /** The user's comments that end on one line, and the draft that ends there. */
 type YourLineThread = {
   target: LineTarget;
-  comments: ReviewComment[];
+  comments: LineComment[];
   composing: boolean;
   onDone: () => void;
 };
 
 function yourLineThreads(
-  comments: readonly ReviewComment[],
+  comments: readonly LineComment[],
   draft: LineTarget | null,
-  path: string,
   onDone: () => void,
 ): YourLineThread[] {
   const byKey = new Map<string, YourLineThread>();
@@ -404,9 +404,7 @@ function yourLineThreads(
     return created;
   };
   for (const comment of comments) {
-    if (comment.target.kind === "lines" && comment.target.path === path) {
-      thread(comment.target).comments.push(comment);
-    }
+    thread(comment.target).comments.push(comment);
   }
   if (draft !== null) {
     const open = thread(draft);
@@ -640,6 +638,8 @@ export function PierreFile(props: {
 
 export function PierreFileDiff(props: {
   path: string;
+  /** The base path of a renamed file. Comments on its old side name this path. */
+  oldPath?: string;
   patch: string;
   split: boolean;
   wrap: boolean;
@@ -660,6 +660,7 @@ export function PierreFileDiff(props: {
 }) {
   const {
     path,
+    oldPath,
     patch,
     split,
     wrap,
@@ -753,8 +754,9 @@ export function PierreFileDiff(props: {
   const { comments: yourComments } = useReviewComments();
   const [draft, setDraft] = useState<LineTarget | null>(null);
   const yours = useMemo(
-    () => yourLineThreads(yourComments, draft, path, () => setDraft(null)),
-    [draft, path, yourComments],
+    () =>
+      yourLineThreads(lineCommentsOn(yourComments, { path, oldPath }), draft, () => setDraft(null)),
+    [draft, oldPath, path, yourComments],
   );
   const draftLines = useMemo(() => (draft === null ? null : selectedRange(draft)), [draft]);
   const annotations = useMemo(
@@ -791,7 +793,7 @@ export function PierreFileDiff(props: {
         extraCss={extraCss}
         annotations={annotations}
         onPostRender={onPostRender}
-        onCommentLines={(range) => setDraft(lineTargetFromRange(path, range))}
+        onCommentLines={(range) => setDraft(lineTargetFromRange({ path, oldPath }, range))}
         selectedLines={draftLines}
       />
       {splitPanes ? <SplitResizeHandle ratio={splitRatio} onRatio={onSplitRatio} /> : null}
