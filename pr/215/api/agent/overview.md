@@ -5,7 +5,7 @@ Answer questions about this git change.
 When no question follows this paste, explain this change.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify b01fd10e0eeb45ecd4e74f618ae8e760ce360207` and `git rev-parse --verify 48dc7bdb071186f3bad949c6dab4a7c192e9882e` in this repository.
+   Run `git rev-parse --verify b01fd10e0eeb45ecd4e74f618ae8e760ce360207` and `git rev-parse --verify 23776fc0821db1e3ef1e13bcfb53257d07cc6b76` in this repository.
    Done when both objects exist.
 
 2. Choose the relevant review concerns.
@@ -24,15 +24,16 @@ Origin: git@github.com:matemolnar8/comprehende.git
 
 base (merge-base)  b01fd10e0eeb45ecd4e74f618ae8e760ce360207
 
-head               48dc7bdb071186f3bad949c6dab4a7c192e9882e
+head               23776fc0821db1e3ef1e13bcfb53257d07cc6b76
 
 Named refs at pin: b01fd10e0eeb45ecd4e74f618ae8e760ce360207 ... origin/t3/review-comments-to-agent
 
 Read the diff:
 
-git diff --find-renames b01fd10e0eeb45ecd4e74f618ae8e760ce360207 48dc7bdb071186f3bad949c6dab4a7c192e9882e
+git diff --find-renames b01fd10e0eeb45ecd4e74f618ae8e760ce360207 23776fc0821db1e3ef1e13bcfb53257d07cc6b76
 
 Commits:
+- 23776fc0 Comments: 16px composer text on touch screens so iOS Safari does not zoom
 - 48dc7bdb Comments: match text comments by quote; save and cancel keys work in Preview
 - 6b858b8b Comments: base path on renamed files, show in rendered Markdown, empty sheet
 - 3fbab8e2 AskAgent: aria-label from the label table
