@@ -75,9 +75,8 @@ export function AskAgent(props: { prompt: string; scope: keyof typeof ASK_ABOUT 
     size: "sm",
     variant,
     className: cn(!question && "rounded-r-none", tone),
-    "aria-label": copied
-      ? COPIED
-      : `${props.scope === "comments" ? LABELS.comments : ASK_LABEL} ${about}`,
+    // The short question label leans on its row; a screen reader hears the full one.
+    "aria-label": copied ? COPIED : `${question ? ASK_LABEL : LABELS[props.scope]} ${about}`,
   } as const;
 
   return (
