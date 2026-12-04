@@ -123,7 +123,7 @@ export function CommentComposer(props: {
           value={body}
           onChange={(event) => setBody(event.target.value)}
           rows={3}
-          className="block min-h-20 w-full resize-y bg-transparent px-3 py-2 outline-none placeholder:text-muted-foreground"
+          className="block min-h-20 w-full resize-y bg-transparent px-3 py-2 outline-none placeholder:text-muted-foreground pointer-coarse:text-base"
         />
       )}
       <div className="flex items-center justify-end gap-2 border-t border-border px-2 py-1.5">

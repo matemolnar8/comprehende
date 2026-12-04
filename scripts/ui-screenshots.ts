@@ -98,6 +98,25 @@ const SCENES: readonly Scene[] = [
       await page.getByText("Prompt", { exact: true }).click();
     },
   },
+  {
+    name: "10-mobile-comment",
+    hash: group("living-room"),
+    viewport: "mobile",
+    theme: "light",
+    act: async (page) => {
+      await page.getByRole("button", { name: /^Comment on .*· Why$/ }).click();
+      // iOS Safari zooms the page into a focused field whose text is under 16px.
+      const size = await page.evaluate(
+        "parseFloat(getComputedStyle(document.activeElement).fontSize)",
+      );
+      if (typeof size !== "number" || size < 16) {
+        throw new Error(
+          `The comment box text is ${String(size)}px on a phone. iOS zooms under 16px.`,
+        );
+      }
+      await page.keyboard.type("Does this hold on a phone?");
+    },
+  },
 ];
 
 /** Hover the nth changed line and press Pierre's gutter "+". The composer opens under it. */
@@ -139,7 +158,10 @@ async function shoot(opts: {
   const { scene } = opts;
   const context = await opts.browser.newContext({
     viewport: VIEWPORTS[scene.viewport],
-    deviceScaleFactor: scene.viewport === "mobile" ? 2 : 1,
+    // A phone: touch input, so the coarse-pointer styles apply.
+    ...(scene.viewport === "mobile"
+      ? { deviceScaleFactor: 2, isMobile: true, hasTouch: true }
+      : {}),
     colorScheme: scene.theme,
     reducedMotion: "reduce",
   });
