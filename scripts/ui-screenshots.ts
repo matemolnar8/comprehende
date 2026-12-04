@@ -58,7 +58,67 @@ const SCENES: readonly Scene[] = [
     },
   },
   { name: "6-mobile-group", hash: group("living-room"), viewport: "mobile", theme: "dark" },
+  {
+    name: "7-comment-lines",
+    hash: group("living-room"),
+    viewport: "desktop",
+    theme: "light",
+    act: async (page) => {
+      await commentOnLine(page, 2, "Extract this wait into a helper. Three specs repeat it.");
+      await startLineComment(page, 12);
+      await page.keyboard.type("Is **5 s** enough on CI? See `waitForPairing`.");
+    },
+  },
+  {
+    name: "8-comment-brief",
+    hash: group("living-room"),
+    viewport: "desktop",
+    theme: "dark",
+    act: async (page) => {
+      await commentOnText(
+        page,
+        /· Why$/,
+        "The why cites the ticket. Link the PR that asked for it too.",
+      );
+      await page.getByRole("button", { name: /^Comment on .* · Tradeoff$/ }).click();
+      await page.keyboard.type("Flaky TV pairing would block **every** merge. Can we retry once?");
+      await page.getByRole("button", { name: "Preview", exact: true }).click();
+    },
+  },
+  {
+    name: "9-comments-prompt",
+    hash: group("living-room"),
+    viewport: "desktop",
+    theme: "light",
+    act: async (page) => {
+      await commentOnLine(page, 2, "Extract this wait into a helper. Three specs repeat it.");
+      await commentOnText(page, /· Why$/, "Link the PR that asked for it too.");
+      await commentOnText(page, /· Tradeoff$/, "Can we retry the pairing once?");
+      await page.getByRole("button", { name: /^Your comments/ }).click();
+      await page.getByText("Prompt", { exact: true }).click();
+    },
+  },
 ];
+
+/** Hover the nth changed line and press Pierre's gutter "+". The composer opens under it. */
+async function startLineComment(page: Page, line: number): Promise<void> {
+  await page.locator('[data-line-type="change-addition"][data-line]').nth(line).hover();
+  // One "+" follows the pointer. Let it reach the hovered line before the click.
+  await page.waitForTimeout(150);
+  await page.locator("[data-utility-button]:visible").first().click();
+}
+
+async function commentOnLine(page: Page, line: number, body: string): Promise<void> {
+  await startLineComment(page, line);
+  await page.keyboard.type(body);
+  await page.getByRole("button", { name: "Add comment" }).click();
+}
+
+async function commentOnText(page: Page, label: RegExp, body: string): Promise<void> {
+  await page.getByRole("button", { name: new RegExp(`^Comment on .*${label.source}`) }).click();
+  await page.keyboard.type(body);
+  await page.getByRole("button", { name: "Add comment" }).click();
+}
 
 async function settle(page: Page): Promise<void> {
   await page.waitForLoadState("networkidle");

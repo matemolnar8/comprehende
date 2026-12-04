@@ -9,6 +9,7 @@ import {
   type FileDiffLoadedFiles,
   type FileDiffMetadata,
   type LineAnnotation,
+  type SelectedLineRange,
 } from "@pierre/diffs";
 import { File, FileDiff, WorkerPoolContextProvider } from "@pierre/diffs/react";
 import DiffsWorker from "@pierre/diffs/worker/worker.js?worker";
@@ -43,6 +44,14 @@ import { cn } from "@/lib/utils.ts";
 import { CommentPin } from "./components/CommentPin.tsx";
 import { MovedChip } from "./components/MovedChip.tsx";
 import { NotePin } from "./components/NotePin.tsx";
+import { CommentThread } from "./components/YourComments.tsx";
+import { useReviewComments } from "./lib/ReviewCommentsProvider.tsx";
+import {
+  lineTargetFromRange,
+  selectedRange,
+  type LineTarget,
+  type ReviewComment,
+} from "./lib/review-comments.ts";
 import type { LetteredNote } from "./lib/focus.ts";
 import { movedMarkLabel, type MovedLabel, type MovedMark } from "./lib/relocation.ts";
 import type { FileComment } from "./lib/source-display.ts";
@@ -245,9 +254,18 @@ const StableFileDiff = memo(function StableFileDiff(props: {
   extraCss: string;
   annotations?: DiffLineAnnotation<RowMeta>[];
   onPostRender?: (node: HTMLElement) => void;
+  /** The gutter "+" on a line, or a drag over lines, asks for a comment on that range. */
+  onCommentLines: (range: SelectedLineRange) => void;
+  /**
+   * The lines of the open comment draft. Pierre's "+" grows its current selection, so the
+   * selection must clear when the draft closes, or the next "+" opens on the old lines.
+   */
+  selectedLines: SelectedLineRange | null;
 }) {
   const onPostRenderRef = useRef(props.onPostRender);
   onPostRenderRef.current = props.onPostRender;
+  const onCommentLinesRef = useRef(props.onCommentLines);
+  onCommentLinesRef.current = props.onCommentLines;
   const options = useMemo(
     () => ({
       theme: DIFF_THEMES,
@@ -268,6 +286,8 @@ const StableFileDiff = memo(function StableFileDiff(props: {
         if (phase === "unmount") return;
         onPostRenderRef.current?.(node);
       },
+      enableGutterUtility: true,
+      onGutterUtilityClick: (range: SelectedLineRange) => onCommentLinesRef.current(range),
     }),
     [props.excerpt, props.extraCss, props.loadFiles, props.split, props.themeType, props.wrap],
   );
@@ -277,6 +297,7 @@ const StableFileDiff = memo(function StableFileDiff(props: {
       fileDiff={props.fileDiff}
       options={options}
       lineAnnotations={props.annotations}
+      selectedLines={props.selectedLines}
       renderAnnotation={props.annotations === undefined ? undefined : renderRowAnnotation}
     />
   );
@@ -354,12 +375,52 @@ type RowMeta = {
   focusId?: string;
   movedLabel?: MovedLabel;
   notes?: LetteredNote[];
+  yours?: YourLineThread;
 };
+
+/** The user's comments that end on one line, and the draft that ends there. */
+type YourLineThread = {
+  target: LineTarget;
+  comments: ReviewComment[];
+  composing: boolean;
+  onDone: () => void;
+};
+
+function yourLineThreads(
+  comments: readonly ReviewComment[],
+  draft: LineTarget | null,
+  path: string,
+  onDone: () => void,
+): YourLineThread[] {
+  const byKey = new Map<string, YourLineThread>();
+  const thread = (target: LineTarget) => {
+    const key = `${target.side}:${target.end}`;
+    const existing = byKey.get(key);
+    if (existing !== undefined) {
+      return existing;
+    }
+    const created = { target, comments: [], composing: false, onDone };
+    byKey.set(key, created);
+    return created;
+  };
+  for (const comment of comments) {
+    if (comment.target.kind === "lines" && comment.target.path === path) {
+      thread(comment.target).comments.push(comment);
+    }
+  }
+  if (draft !== null) {
+    const open = thread(draft);
+    open.target = draft;
+    open.composing = true;
+  }
+  return [...byKey.values()];
+}
 
 function rowAnnotations(
   comments: readonly FileComment[] | undefined,
   moves: readonly MovedMark[] | undefined,
   notes: readonly LetteredNote[] | undefined,
+  yours: readonly YourLineThread[],
   filePath: string,
   focusId?: string,
 ): DiffLineAnnotation<RowMeta>[] | undefined {
@@ -397,6 +458,20 @@ function rowAnnotations(
       }
     }
   }
+  for (const thread of yours) {
+    const { side, end } = thread.target;
+    const key = `${side}:${end}`;
+    const existing = byKey.get(key);
+    if (existing === undefined) {
+      byKey.set(key, {
+        side: side === "old" ? "deletions" : "additions",
+        lineNumber: end,
+        metadata: { yours: thread },
+      });
+    } else {
+      existing.metadata.yours = thread;
+    }
+  }
   if (moves !== undefined) {
     for (const mark of moves) {
       const key = `${mark.side}:${mark.anchor}`;
@@ -418,7 +493,7 @@ function rowAnnotations(
 }
 
 function renderRowAnnotation(annotation: DiffLineAnnotation<RowMeta>): ReactNode {
-  const { comments, focusId, movedLabel, notes } = annotation.metadata;
+  const { comments, focusId, movedLabel, notes, yours } = annotation.metadata;
   // The moved chip comes last: it hangs on the line before its block, so it sits just above it.
   return (
     <>
@@ -426,6 +501,7 @@ function renderRowAnnotation(annotation: DiffLineAnnotation<RowMeta>): ReactNode
       {comments !== undefined && comments.length > 0 ? (
         <CommentPin comments={comments} focusId={focusId} />
       ) : null}
+      {yours !== undefined ? <CommentThread {...yours} className="py-1" /> : null}
       {movedLabel !== undefined ? <MovedChip label={movedLabel} /> : null}
     </>
   );
@@ -674,9 +750,16 @@ export function PierreFileDiff(props: {
     );
   };
 
+  const { comments: yourComments } = useReviewComments();
+  const [draft, setDraft] = useState<LineTarget | null>(null);
+  const yours = useMemo(
+    () => yourLineThreads(yourComments, draft, path, () => setDraft(null)),
+    [draft, path, yourComments],
+  );
+  const draftLines = useMemo(() => (draft === null ? null : selectedRange(draft)), [draft]);
   const annotations = useMemo(
-    () => rowAnnotations(comments, moves, notes, path, focusCommentId),
-    [comments, focusCommentId, moves, notes, path],
+    () => rowAnnotations(comments, moves, notes, yours, path, focusCommentId),
+    [comments, focusCommentId, moves, notes, path, yours],
   );
 
   if (fileDiff === undefined) {
@@ -708,6 +791,8 @@ export function PierreFileDiff(props: {
         extraCss={extraCss}
         annotations={annotations}
         onPostRender={onPostRender}
+        onCommentLines={(range) => setDraft(lineTargetFromRange(path, range))}
+        selectedLines={draftLines}
       />
       {splitPanes ? <SplitResizeHandle ratio={splitRatio} onRatio={onSplitRatio} /> : null}
     </div>

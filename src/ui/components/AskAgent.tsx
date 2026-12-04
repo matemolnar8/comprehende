@@ -21,14 +21,20 @@ const COPIED = "Copied";
 
 const ASK_LABEL = "Ask agent";
 
-/** A question row already says what the ask is about, so the label stays short. */
-const QUESTION_ASK_LABEL = "Ask";
-
 const ASK_ABOUT = {
   overview: "about this review",
   group: "about this group",
   question: "about this question",
+  comments: "with your comments",
 } as const;
+
+/** A question row already says what the ask is about, so its label stays short. */
+const LABELS: Record<keyof typeof ASK_ABOUT, string> = {
+  overview: ASK_LABEL,
+  group: ASK_LABEL,
+  question: "Ask",
+  comments: "Send to agent",
+};
 
 export function AskAgent(props: { prompt: string; scope: keyof typeof ASK_ABOUT }) {
   const { target, setTarget, repo } = useAgentTarget();
@@ -62,14 +68,16 @@ export function AskAgent(props: { prompt: string; scope: keyof typeof ASK_ABOUT 
   const content = (
     <>
       <SparkleIcon aria-hidden className="size-3.5" />
-      <span>{copied ? COPIED : question ? QUESTION_ASK_LABEL : ASK_LABEL}</span>
+      <span>{copied ? COPIED : LABELS[props.scope]}</span>
     </>
   );
   const main = {
     size: "sm",
     variant,
     className: cn(!question && "rounded-r-none", tone),
-    "aria-label": copied ? COPIED : `${ASK_LABEL} ${about}`,
+    "aria-label": copied
+      ? COPIED
+      : `${props.scope === "comments" ? LABELS.comments : ASK_LABEL} ${about}`,
   } as const;
 
   return (

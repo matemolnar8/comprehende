@@ -17,6 +17,7 @@ import { GroupNav, GroupPosition } from "./GroupNav.tsx";
 import { ReadingMark } from "./ReadingMark.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 import { DisplayMenu } from "./DisplayMenu.tsx";
+import { CommentsSheet } from "./CommentsSheet.tsx";
 
 export function MobileShell(props: {
   meta: ReviewMeta;
@@ -59,6 +60,7 @@ export function MobileShell(props: {
             className="gap-0"
             buttonClassName="size-10 text-foreground disabled:text-muted-foreground"
           />
+          <CommentsSheet meta={props.meta} triggerClassName="h-11" />
           <DisplayMenu
             wrap={props.wrap}
             onWrap={props.onWrap}

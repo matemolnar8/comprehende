@@ -38,11 +38,7 @@ export function CommentPin(props: { comments: readonly FileComment[]; focusId?: 
               props.focusId === comment.id && "rounded-r-md ring-2 ring-ring/60",
             )}
           >
-            {paragraphs(comment.body).map((text, index) => (
-              <p key={index}>
-                <InlineMd text={text} />
-              </p>
-            ))}
+            <CommentBody body={comment.body} />
           </PinCard>
         </div>
       ))}
@@ -50,9 +46,15 @@ export function CommentPin(props: { comments: readonly FileComment[]; focusId?: 
   );
 }
 
-function paragraphs(body: string | undefined): string[] {
-  return (body ?? "")
+/** A comment's Markdown: one paragraph per blank-line block, inline marks inside. */
+export function CommentBody(props: { body: string | undefined }) {
+  return (props.body ?? "")
     .split(/\n\s*\n/)
     .map((part) => part.trim())
-    .filter((part) => part !== "");
+    .filter((part) => part !== "")
+    .map((text, index) => (
+      <p key={index}>
+        <InlineMd text={text} />
+      </p>
+    ));
 }

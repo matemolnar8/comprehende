@@ -16,6 +16,8 @@ Requires Node.js 24.2+ and git. Works on macOS, Linux, and Windows, with bash, z
 
 Inside the repository you want to review, run `/comprehende` in your coding agent. Name what to review: a pull request, a branch, or the changes from the last turn. The agent writes a review file and prints a local URL for the UI.
 
+To comment while you read, press the `+` beside a line of the diff (drag it to select more lines), or the comment button beside a why, a what, an attention, an agent note, or a thing to check. The comments stay in your browser, for this base and head commit. The comments button in the header lists them and sends them to your coding agent as one prompt. If the change is yours, the agent fixes them. If not, it shows them to you, then posts them where the change is under review.
+
 When the branch gets new commits, run it again. The agent keeps the existing groups and rewrites only the ones that changed.
 
 To give the UI your project's colours, run `/comprehende set up a theme based on this project's design language`. The agent writes `.comprehende/theme.json`. Commit it to share the theme with everyone who reviews the repository. A `~/.comprehende/theme.json` applies to every repository without one. The Display menu lists each theme file that exists and the default colours, so you can switch between them.

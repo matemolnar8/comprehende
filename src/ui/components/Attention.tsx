@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils.ts";
 import { attentionKey } from "../lib/claims.ts";
 import { useClaimFocus } from "../lib/use-claim-focus.ts";
 import { InlineMd } from "./InlineMd.tsx";
+import { useTextComments } from "./YourComments.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip.tsx";
 import { blockGap, briefProse, labelText } from "./Kicker.tsx";
 
@@ -37,10 +38,18 @@ const ATTENTION_ICONS: Record<AttentionKind, LucideIcon> = {
 
 export function AttentionAlert(props: {
   groupId: string;
+  /** "03 Title": names the group in a comment on this attention. */
+  groupLabel: string;
   attention: Attention;
   focusKey?: string;
 }) {
   const { groupId, attention, focusKey } = props;
+  const comments = useTextComments({
+    kind: "text",
+    key: `group:${groupId}:attention`,
+    label: `${props.groupLabel} · ${ATTENTION_SHORT[attention.kind]}`,
+    quote: attention.note,
+  });
   const key = attentionKey(groupId);
   const headingId = useId();
   useClaimFocus(focusKey === key ? key : undefined);
@@ -57,13 +66,17 @@ export function AttentionAlert(props: {
         focusKey === key && "ring-2 ring-warn/40",
       )}
     >
-      <h2 id={headingId} className={cn("mb-1 flex items-center gap-1.5", labelText, "text-warn")}>
-        <Icon aria-hidden className="size-3.5 shrink-0" />
-        {ATTENTION_TITLES[attention.kind]}
-      </h2>
+      <div className="mb-1 flex items-start justify-between gap-2">
+        <h2 id={headingId} className={cn("flex items-center gap-1.5", labelText, "text-warn")}>
+          <Icon aria-hidden className="size-3.5 shrink-0" />
+          {ATTENTION_TITLES[attention.kind]}
+        </h2>
+        {comments.button}
+      </div>
       <p className={briefProse}>
         <InlineMd text={attention.note} />
       </p>
+      {comments.thread}
     </section>
   );
 }

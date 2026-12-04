@@ -3,6 +3,7 @@ import { PinIcon, type LucideIcon } from "lucide-react";
 import type { LetteredNote } from "../lib/focus.ts";
 import { cn } from "@/lib/utils.ts";
 import { InlineMd } from "./InlineMd.tsx";
+import { useTextComments } from "./YourComments.tsx";
 
 /** A note's letter chip, on its pin and where a gap row names a note it hides. */
 export function NoteLetter(props: { letter: string }) {
@@ -79,23 +80,40 @@ export function NotePin(props: { notes: readonly LetteredNote[] }) {
   return (
     <div className="flex flex-col gap-1 py-1">
       {props.notes.map((note) => (
-        <PinCard
-          key={note.letter}
-          tone="agent"
-          label={`Agent note ${note.letter}`}
-          icon={PinIcon}
-          kicker={
-            <PinKicker kind="Agent note">
-              {" "}
-              <NoteLetter letter={note.letter} />
-            </PinKicker>
-          }
-        >
-          <p>
-            <InlineMd text={note.body} />
-          </p>
-        </PinCard>
+        <NoteCard key={note.letter} note={note} />
       ))}
+    </div>
+  );
+}
+
+function NoteCard(props: { note: LetteredNote }) {
+  const { note } = props;
+  const at = `${note.path}:${note.line}${note.side === "old" ? " (base)" : ""}`;
+  const comments = useTextComments({
+    kind: "text",
+    key: `note:${note.path}:${note.side}:${note.line}:${note.letter}`,
+    label: `Agent note ${note.letter} on ${at}`,
+    quote: note.body,
+  });
+  return (
+    <div>
+      <PinCard
+        tone="agent"
+        label={`Agent note ${note.letter}`}
+        icon={PinIcon}
+        kicker={
+          <PinKicker kind="Agent note">
+            {" "}
+            <NoteLetter letter={note.letter} />
+          </PinKicker>
+        }
+        action={comments.button}
+      >
+        <p>
+          <InlineMd text={note.body} />
+        </p>
+      </PinCard>
+      {comments.thread}
     </div>
   );
 }
