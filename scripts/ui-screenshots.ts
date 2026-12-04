@@ -114,6 +114,9 @@ const SCENES: readonly Scene[] = [
           `The comment box text is ${String(size)}px on a phone. iOS zooms under 16px.`,
         );
       }
+      if (await page.getByText("to save").isVisible()) {
+        throw new Error("The keyboard save hint shows on a phone.");
+      }
       await page.keyboard.type("Does this hold on a phone?");
     },
   },

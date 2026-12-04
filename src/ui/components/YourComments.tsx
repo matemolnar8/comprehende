@@ -116,6 +116,7 @@ export function CommentComposer(props: {
           <CommentBody body={body} />
         </div>
       ) : (
+        // iOS Safari zooms into a focused field under 16px, so only a mouse gets the smaller text.
         <textarea
           ref={area}
           aria-label="Comment"
@@ -123,11 +124,11 @@ export function CommentComposer(props: {
           value={body}
           onChange={(event) => setBody(event.target.value)}
           rows={3}
-          className="block min-h-20 w-full resize-y bg-transparent px-3 py-2 outline-none placeholder:text-muted-foreground pointer-coarse:text-base"
+          className="block min-h-20 w-full resize-y bg-transparent px-3 py-2 text-base outline-none placeholder:text-muted-foreground pointer-fine:text-[13px]"
         />
       )}
       <div className="flex items-center justify-end gap-2 border-t border-border px-2 py-1.5">
-        <span className="mr-auto flex items-center gap-1 text-xs text-muted-foreground">
+        <span className="mr-auto hidden items-center gap-1 text-xs text-muted-foreground pointer-fine:flex">
           <Kbd>{SAVE_KEYS}</Kbd> to save
         </span>
         <Button type="button" size="sm" variant="ghost" onClick={props.onCancel}>
