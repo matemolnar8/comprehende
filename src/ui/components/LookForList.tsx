@@ -32,7 +32,8 @@ function LookForItem(props: { text: string; index: number; focusKey?: string }) 
   const focused = key === props.focusKey;
   const comments = useTextComments({
     kind: "text",
-    key: `lookfor:${props.index}`,
+    // No index: the quote finds the item, so a reorder keeps each comment on its item.
+    key: "lookfor",
     label: `Things to check · item ${props.index + 1}`,
     quote: props.text,
   });

@@ -91,7 +91,7 @@ function NoteCard(props: { note: LetteredNote }) {
   const at = `${note.path}:${note.line}${note.side === "old" ? " (base)" : ""}`;
   const comments = useTextComments({
     kind: "text",
-    key: `note:${note.path}:${note.side}:${note.line}:${note.letter}`,
+    key: `note:${note.path}:${note.side}:${note.line}`,
     label: `Agent note ${note.letter} on ${at}`,
     quote: note.body,
   });

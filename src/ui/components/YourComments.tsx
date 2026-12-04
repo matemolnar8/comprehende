@@ -66,7 +66,8 @@ export function CommentComposer(props: {
     });
   };
 
-  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+  // On the whole box, so the keys also work in Preview, where the textarea is gone.
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
       save();
@@ -80,6 +81,7 @@ export function CommentComposer(props: {
   return (
     <div
       data-composer
+      onKeyDown={onKeyDown}
       className="my-1 rounded-md border border-border bg-card font-sans text-[13px] leading-relaxed text-foreground shadow-xs"
     >
       <div className="flex items-center gap-1 border-b border-border px-1.5 py-1">
@@ -120,7 +122,6 @@ export function CommentComposer(props: {
           placeholder="Write a comment. Markdown works."
           value={body}
           onChange={(event) => setBody(event.target.value)}
-          onKeyDown={onKeyDown}
           rows={3}
           className="block min-h-20 w-full resize-y bg-transparent px-3 py-2 outline-none placeholder:text-muted-foreground"
         />
@@ -221,8 +222,12 @@ export function CommentThread(props: {
 export function useTextComments(target: TextTarget) {
   const { comments } = useReviewComments();
   const [composing, setComposing] = useState(false);
+  // The quote must match too: a regenerated review can move or reword the text under one key.
   const own = comments.filter(
-    (comment) => comment.target.kind === "text" && comment.target.key === target.key,
+    (comment) =>
+      comment.target.kind === "text" &&
+      comment.target.key === target.key &&
+      comment.target.quote === target.quote,
   );
   return {
     button: (
