@@ -153,8 +153,20 @@ export function Overview(props: {
           </HashLink>
         </p>
       ) : null}
-      <ProseField kicker="Why" kickerId="review-why" text={meta.document.why} />
-      <ProseField kicker="What" kickerId="review-what" text={meta.document.summary} />
+      <ProseField
+        kicker="Why"
+        kickerId="review-why"
+        text={meta.document.why}
+        commentKey="overview:why"
+        commentLabel="Overview · Why"
+      />
+      <ProseField
+        kicker="What"
+        kickerId="review-what"
+        text={meta.document.summary}
+        commentKey="overview:what"
+        commentLabel="Overview · What"
+      />
       <LookForList items={meta.document.lookFor ?? []} focusKey={focusClaimKey} />
       {singleColumn ? (
         <BriefField kicker="Groups" className="mt-8">

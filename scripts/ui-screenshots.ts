@@ -58,7 +58,89 @@ const SCENES: readonly Scene[] = [
     },
   },
   { name: "6-mobile-group", hash: group("living-room"), viewport: "mobile", theme: "dark" },
+  {
+    name: "7-comment-lines",
+    hash: group("living-room"),
+    viewport: "desktop",
+    theme: "light",
+    act: async (page) => {
+      await commentOnLine(page, 2, "Extract this wait into a helper. Three specs repeat it.");
+      await startLineComment(page, 12);
+      await page.keyboard.type("Is **5 s** enough on CI? See `waitForPairing`.");
+    },
+  },
+  {
+    name: "8-comment-brief",
+    hash: group("living-room"),
+    viewport: "desktop",
+    theme: "dark",
+    act: async (page) => {
+      await commentOnText(
+        page,
+        /· Why$/,
+        "The why cites the ticket. Link the PR that asked for it too.",
+      );
+      await page.getByRole("button", { name: /^Comment on .* · Tradeoff$/ }).click();
+      await page.keyboard.type("Flaky TV pairing would block **every** merge. Can we retry once?");
+      await page.getByRole("button", { name: "Preview", exact: true }).click();
+    },
+  },
+  {
+    name: "9-comments-prompt",
+    hash: group("living-room"),
+    viewport: "desktop",
+    theme: "light",
+    act: async (page) => {
+      await commentOnLine(page, 2, "Extract this wait into a helper. Three specs repeat it.");
+      await commentOnText(page, /· Why$/, "Link the PR that asked for it too.");
+      await commentOnText(page, /· Tradeoff$/, "Can we retry the pairing once?");
+      await page.getByRole("button", { name: /^Your comments/ }).click();
+      await page.getByText("Prompt", { exact: true }).click();
+    },
+  },
+  {
+    name: "10-mobile-comment",
+    hash: group("living-room"),
+    viewport: "mobile",
+    theme: "light",
+    act: async (page) => {
+      await page.getByRole("button", { name: /^Comment on .*· Why$/ }).click();
+      // iOS Safari zooms the page into a focused field whose text is under 16px.
+      const size = await page.evaluate(
+        "parseFloat(getComputedStyle(document.activeElement).fontSize)",
+      );
+      if (typeof size !== "number" || size < 16) {
+        throw new Error(
+          `The comment box text is ${String(size)}px on a phone. iOS zooms under 16px.`,
+        );
+      }
+      if (await page.getByText("to save").isVisible()) {
+        throw new Error("The keyboard save hint shows on a phone.");
+      }
+      await page.keyboard.type("Does this hold on a phone?");
+    },
+  },
 ];
+
+/** Hover the nth changed line and press Pierre's gutter "+". The composer opens under it. */
+async function startLineComment(page: Page, line: number): Promise<void> {
+  await page.locator('[data-line-type="change-addition"][data-line]').nth(line).hover();
+  // One "+" follows the pointer. Let it reach the hovered line before the click.
+  await page.waitForTimeout(150);
+  await page.locator("[data-utility-button]:visible").first().click();
+}
+
+async function commentOnLine(page: Page, line: number, body: string): Promise<void> {
+  await startLineComment(page, line);
+  await page.keyboard.type(body);
+  await page.getByRole("button", { name: "Add comment" }).click();
+}
+
+async function commentOnText(page: Page, label: RegExp, body: string): Promise<void> {
+  await page.getByRole("button", { name: new RegExp(`^Comment on .*${label.source}`) }).click();
+  await page.keyboard.type(body);
+  await page.getByRole("button", { name: "Add comment" }).click();
+}
 
 async function settle(page: Page): Promise<void> {
   await page.waitForLoadState("networkidle");
@@ -79,7 +161,10 @@ async function shoot(opts: {
   const { scene } = opts;
   const context = await opts.browser.newContext({
     viewport: VIEWPORTS[scene.viewport],
-    deviceScaleFactor: scene.viewport === "mobile" ? 2 : 1,
+    // A phone: touch input, so the coarse-pointer styles apply.
+    ...(scene.viewport === "mobile"
+      ? { deviceScaleFactor: 2, isMobile: true, hasTouch: true }
+      : {}),
     colorScheme: scene.theme,
     reducedMotion: "reduce",
   });

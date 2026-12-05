@@ -22,6 +22,7 @@ import { ProgressBar } from "./ReadingMark.tsx";
 import { HintWithKey } from "./Kbd.tsx";
 import { Logo } from "./Logo.tsx";
 import { DisplayMenu, ThemeButton } from "./DisplayMenu.tsx";
+import { CommentsSheet } from "./CommentsSheet.tsx";
 import { WaitMark } from "./WaitMark.tsx";
 
 // The header loses words as the window narrows, so its controls never overlap.
@@ -73,6 +74,7 @@ export function Header(props: {
               <LayoutControl split={split} onUnified={onUnified} onSplit={onSplit} />
             </>
           ) : null}
+          <CommentsSheet meta={meta} />
           <DisplayMenu
             wrap={props.wrap}
             onWrap={props.onWrap}

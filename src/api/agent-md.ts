@@ -71,7 +71,11 @@ function groupAgentMd(review: ApiReview, id: string): string | null {
   ]);
 }
 
-function pinBlock(review: ApiReview, options: { commits: boolean }): string {
+/** The repository and the pinned SHAs, so an agent reads the same live git the user read. */
+export function pinBlock(
+  review: Pick<ApiReview, "repo" | "resolved" | "commits">,
+  options: { commits: boolean },
+): string {
   const { baseSha, headSha, baseRef, headRef } = review.resolved;
   const repo =
     review.repo.origin !== null
@@ -229,7 +233,7 @@ function resolveShaSteps(review: ApiReview): string[] {
 
 const SHOW_CODE_RULE = "When you show code, quote the live git lines.";
 
-function joinBlocks(parts: Array<string | null | undefined>): string {
+export function joinBlocks(parts: Array<string | null | undefined>): string {
   return parts
     .filter((part): part is string => part !== null && part !== undefined && part.length > 0)
     .join("\n\n");

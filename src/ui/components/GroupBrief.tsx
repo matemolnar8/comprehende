@@ -14,6 +14,7 @@ import { BriefField, briefProse, Kicker } from "./Kicker.tsx";
 import { AttentionAlert } from "./Attention.tsx";
 import { QuestionList } from "./QuestionList.tsx";
 import { SourceList } from "./SourceList.tsx";
+import { useTextComments } from "./YourComments.tsx";
 
 /* Plain strings: tailwind-merge reads text-title-* as a colour and drops it next to text-foreground. */
 const TITLE_SIZE = {
@@ -81,10 +82,25 @@ export function GroupBrief(props: {
       kickerExtra={<AskAgent prompt={askAgentPrompt({ group: group.id })} scope="group" />}
     >
       <div>
-        <ProseField kicker="Why" text={group.why} />
-        <ProseField kicker="What" text={group.summary} />
+        <ProseField
+          kicker="Why"
+          text={group.why}
+          commentKey={`group:${group.id}:why`}
+          commentLabel={`${padIndex(index)} ${group.title} · Why`}
+        />
+        <ProseField
+          kicker="What"
+          text={group.summary}
+          commentKey={`group:${group.id}:what`}
+          commentLabel={`${padIndex(index)} ${group.title} · What`}
+        />
         {group.attention !== undefined ? (
-          <AttentionAlert groupId={group.id} attention={group.attention} focusKey={focusClaimKey} />
+          <AttentionAlert
+            groupId={group.id}
+            groupLabel={`${padIndex(index)} ${group.title}`}
+            attention={group.attention}
+            focusKey={focusClaimKey}
+          />
         ) : null}
         <QuestionList groupId={group.id} questions={group.questions} />
         <SourceList
@@ -120,16 +136,39 @@ export function GroupBrief(props: {
   );
 }
 
-/** A prose field. It is hidden when the text is empty, as in a skeleton review. */
-export function ProseField(props: { kicker: string; text: string | undefined; kickerId?: string }) {
+/** A prose field the user can comment on. It is hidden when the text is empty, as in a skeleton review. */
+export function ProseField(props: {
+  kicker: string;
+  text: string | undefined;
+  kickerId?: string;
+  commentKey: string;
+  commentLabel: string;
+}) {
   if (props.text === undefined || props.text.trim() === "") {
     return null;
   }
+  return <ProseBody {...props} text={props.text} />;
+}
+
+function ProseBody(props: {
+  kicker: string;
+  text: string;
+  kickerId?: string;
+  commentKey: string;
+  commentLabel: string;
+}) {
+  const comments = useTextComments({
+    kind: "text",
+    key: props.commentKey,
+    label: props.commentLabel,
+    quote: props.text,
+  });
   return (
-    <BriefField kicker={props.kicker} kickerId={props.kickerId}>
+    <BriefField kicker={props.kicker} kickerId={props.kickerId} action={comments.button}>
       <p className={briefProse}>
         <InlineMd text={props.text} />
       </p>
+      {comments.thread}
     </BriefField>
   );
 }

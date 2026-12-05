@@ -74,14 +74,26 @@ export function BriefField(props: {
   kickerId?: string;
   children: ReactNode;
   className?: string;
+  /** A control at the end of the heading row, such as a comment button. */
+  action?: ReactNode;
 }) {
   const generatedId = useId();
   const id = props.kickerId ?? generatedId;
+  const heading = (
+    <h2 id={id} className={cn("mb-1", labelText)}>
+      {props.kicker}
+    </h2>
+  );
   return (
     <section className={cn(blockGap, props.className)} aria-labelledby={id}>
-      <h2 id={id} className={cn("mb-1", labelText)}>
-        {props.kicker}
-      </h2>
+      {props.action === undefined ? (
+        heading
+      ) : (
+        <div className="flex items-start justify-between gap-2">
+          {heading}
+          {props.action}
+        </div>
+      )}
       <div className="min-w-0">{props.children}</div>
     </section>
   );

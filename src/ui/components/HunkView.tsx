@@ -354,6 +354,7 @@ export function HunkView(props: {
                   ) : (
                     <PierreFileDiff
                       path={file.path}
+                      oldPath={file.oldPath}
                       patch={block.patch}
                       added={file.status === "added"}
                       split={split}

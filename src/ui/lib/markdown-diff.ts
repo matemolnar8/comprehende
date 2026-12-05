@@ -8,6 +8,7 @@ import { gfmFromMarkdown } from "mdast-util-gfm";
 import { toHast } from "mdast-util-to-hast";
 import { gfm } from "micromark-extension-gfm";
 import type { DiffLine } from "../../schema/types.ts";
+import type { LineComment } from "./review-comments.ts";
 import type { LetteredNote } from "./focus.ts";
 import type { MovedMark } from "./relocation.ts";
 import type { FileComment } from "./source-display.ts";
@@ -630,7 +631,13 @@ export function rowsInSpans(rows: readonly MdRow[], spans: readonly Region[]): M
   return rows.filter((row) => hit(row, "old") || hit(row, "new"));
 }
 
-export type CellPins = { notes: LetteredNote[]; comments: FileComment[]; moved?: MovedMark };
+export type CellPins = {
+  notes: LetteredNote[];
+  comments: FileComment[];
+  /** The user's own comments that end on the block's lines. */
+  yours: LineComment[];
+  moved?: MovedMark;
+};
 
 /**
  * What hangs on each block: the notes and comments pinned to its lines, and the mark of a move
@@ -643,6 +650,7 @@ export function cellPins(
   pinned: {
     notes?: readonly LetteredNote[];
     comments?: readonly FileComment[];
+    yours?: readonly LineComment[];
     moves?: readonly MovedMark[];
   },
 ): Map<MdCell, CellPins> {
@@ -657,7 +665,7 @@ export function cellPins(
     if (cell === undefined) {
       return undefined;
     }
-    const found = pins.get(cell) ?? { notes: [], comments: [] };
+    const found = pins.get(cell) ?? { notes: [], comments: [], yours: [] };
     pins.set(cell, found);
     return found;
   };
@@ -670,6 +678,9 @@ export function cellPins(
   }
   for (const comment of pinned.comments ?? []) {
     at(comment.side, comment.line)?.comments.push(comment);
+  }
+  for (const comment of pinned.yours ?? []) {
+    at(comment.target.side, comment.target.end)?.yours.push(comment);
   }
   for (const mark of pinned.moves ?? []) {
     // A move can start on a blank line. Its mark goes on the first block of the move.
