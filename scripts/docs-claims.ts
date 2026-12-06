@@ -68,7 +68,7 @@ export function docClaimErrors(path: string, text: string, repo: Repo): string[]
     if (/[*?<>{}$[\]@]|\.\.\./.test(token)) {
       continue;
     }
-    const [, file = "", line] = /^(.+?)(?::(\d+)(?:-\d+)?)?$/.exec(token) ?? [];
+    const [, file = "", start, end = start] = /^(.+?)(?::(\d+)(?:-(\d+))?)?$/.exec(token) ?? [];
     const top = file.split("/")[0] ?? "";
     if (!(file.includes("/") ? topDirs.has(top) : rootFiles.has(file))) {
       continue;
@@ -79,11 +79,11 @@ export function docClaimErrors(path: string, text: string, repo: Repo): string[]
       }
       continue;
     }
-    if (line === undefined) {
+    if (start === undefined || end === undefined) {
       continue;
     }
     const lines = repo.lineCount(file);
-    if (lines === undefined || Number(line) > lines) {
+    if (lines === undefined || Number(start) < 1 || Number(end) > lines) {
       errors.add(`${path}: \`${token}\` points past the end of ${file} (${lines ?? 0} lines)`);
     }
   }

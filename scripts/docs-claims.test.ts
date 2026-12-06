@@ -30,13 +30,14 @@ describe("doc claims", () => {
 
   it("fails a missing path, a line past the end, a broken link, and an unknown script", () => {
     const text = [
-      "Edit `src/cli/gone.ts` and `src/cli/main.ts:11`.",
+      "Edit `src/cli/gone.ts`, `src/cli/main.ts:11` and `src/cli/main.ts:9-12`.",
       "Read [the guide](../CONTRIBUTING.md).",
       "```sh\npnpm generate\n```",
     ].join("\n");
     assert.deepEqual(docClaimErrors("docs/x.md", text, repo), [
       "docs/x.md: `src/cli/gone.ts` does not exist",
       "docs/x.md: `src/cli/main.ts:11` points past the end of src/cli/main.ts (10 lines)",
+      "docs/x.md: `src/cli/main.ts:9-12` points past the end of src/cli/main.ts (10 lines)",
       "docs/x.md: link ../CONTRIBUTING.md does not exist",
       "docs/x.md: `pnpm generate` is not a package.json script",
     ]);
