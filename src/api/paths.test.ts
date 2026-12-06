@@ -63,6 +63,7 @@ describe("api paths", () => {
     // Decoded on disk, as for file paths: a static host maps %20 in the request onto a space.
     assert.equal(apiFsRel(spaced), "api/agent/groups/weird name.md");
     assert.equal(apiFsRel({ kind: "hunks", group: "weird name" }), "api/hunks/weird name.json");
+    assert.equal(apiFsRel({ kind: "hunks", group: "../../x" }), "api/hunks/..%2F..%2Fx.json");
     assert.deepEqual(parseApiPath("/api/agent/groups/weird%20name.md"), spaced);
   });
 });

@@ -27,7 +27,9 @@ export function agentMdGroupHref(group: string): string {
 
 function apiRel(resource: ApiResource, encoded: boolean): string {
   const filePath = (path: string): string => (encoded ? encodeFilePath(path) : path);
-  const group = (id: string): string => (encoded ? encodeURIComponent(id) : id);
+  // On disk a group id stays one file name, so an id such as `../x` cannot leave the export folder.
+  const group = (id: string): string =>
+    encoded ? encodeURIComponent(id) : id.replace(/[/\\]/g, encodeURIComponent);
   switch (resource.kind) {
     case "review":
       return "api/review.json";
