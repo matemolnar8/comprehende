@@ -69,3 +69,10 @@ jobs:
           fi
           echo "Publishing comprehende@${VERSION}"
           npm publish --access public
+          # The registry can 404 a new version for minutes after a green publish.
+          for _ in $(seq 30); do
+            npm view "comprehende@${VERSION}" version >/dev/null 2>&1 && break
+            sleep 10
+          done
+          # Outside the checkout: inside it, npx resolves `comprehende` to this unbuilt package.
+          test "$(cd "$RUNNER_TEMP" && npx -y "comprehende@${VERSION}" --version)" = "${VERSION}"
