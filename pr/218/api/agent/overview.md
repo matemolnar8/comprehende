@@ -5,7 +5,7 @@ Answer questions about this git change.
 When no question follows this paste, explain this change.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify 818e31a91156cc43fc01b73dd487a58c2ef4c2eb` and `git rev-parse --verify e79c7714789bc9797ba3d9bd9cd09e168803dd3b` in this repository.
+   Run `git rev-parse --verify 818e31a91156cc43fc01b73dd487a58c2ef4c2eb` and `git rev-parse --verify 8e3865c030bed9d378b66c0892313a33d996c302` in this repository.
    Done when both objects exist.
 
 2. Choose the relevant review concerns.
@@ -24,15 +24,16 @@ Origin: git@github.com:matemolnar8/comprehende.git
 
 base (merge-base)  818e31a91156cc43fc01b73dd487a58c2ef4c2eb
 
-head               e79c7714789bc9797ba3d9bd9cd09e168803dd3b
+head               8e3865c030bed9d378b66c0892313a33d996c302
 
 Named refs at pin: origin/main ... origin/t3/serve-survive-restarts
 
 Read the diff:
 
-git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb e79c7714789bc9797ba3d9bd9cd09e168803dd3b
+git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb 8e3865c030bed9d378b66c0892313a33d996c302
 
 Commits:
+- 8e3865c0 Serve: skip UI files a build has truncated, drop stale listen listeners
 - e79c7714 Serve: cache only start-up copies of hashed assets forever
 - 998a5a87 Serve: serve hashed assets from the start-up copy first, start mid-build
 - 05249f71 Serve: read the UI from disk, fall back to the start-up copy
@@ -52,6 +53,8 @@ Sources:
   https://github.com/matemolnar8/comprehende/pull/218#discussion_r4815579991
 - pr-comment Cursor Bugbot on PR #218
   https://github.com/matemolnar8/comprehende/pull/218#discussion_r4815579997
+- commit Serve: skip UI files a build has truncated, drop stale listen listeners
+  https://github.com/matemolnar8/comprehende/commit/8e3865c0
 
 The title:
 
@@ -75,7 +78,7 @@ Things to check:
 `startServer` reads `dist/ui` into a map at start. `serveUi` serves an `/assets/` name from that map first, and every other file from disk first, with the map as fallback.
 
 Attention (tradeoff):
-`readUi` reads every file under `dist/ui` (about 20 MB here) into memory before the server listens, and keeps it for the life of the process. In exchange, a request during `pnpm build`, a chunk the build is still writing, and an old page asking for a removed chunk all get the start-up bytes. A page opened on a later build can still miss a lazy chunk after the next build, until a reload.
+`readUi` reads every file under `dist/ui` (about 20 MB here) into memory before the server listens, and keeps it for the life of the process. In exchange, a request during `pnpm build`, a chunk the build is still writing, and an old page asking for a removed chunk all get the start-up bytes. `readWhole` treats an empty file, or one that grew during the read, as not there; a write that pauses after that check can still slip through. A page opened on a later build can still miss a lazy chunk after the next build, until a reload.
 
 [groups/ui-rebuild.md](groups/ui-rebuild.md)
 

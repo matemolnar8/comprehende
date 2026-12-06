@@ -5,12 +5,12 @@ Answer questions about this review concern.
 When no question follows this paste, explain this review concern.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify 818e31a91156cc43fc01b73dd487a58c2ef4c2eb` and `git rev-parse --verify e79c7714789bc9797ba3d9bd9cd09e168803dd3b` in this repository.
+   Run `git rev-parse --verify 818e31a91156cc43fc01b73dd487a58c2ef4c2eb` and `git rev-parse --verify 8e3865c030bed9d378b66c0892313a33d996c302` in this repository.
    Done when both objects exist.
 
 2. Load the hunks.
    A hunk ref is a pointer into the live git diff at the pinned SHAs.
-   For each hunk ref, run `git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb e79c7714789bc9797ba3d9bd9cd09e168803dd3b -- <path>` and keep the hunk whose header matches the @@ range.
+   For each hunk ref, run `git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb 8e3865c030bed9d378b66c0892313a33d996c302 -- <path>` and keep the hunk whose header matches the @@ range.
    Done when every hunk ref has a matching live hunk.
 
 3. Answer from live git.
@@ -25,13 +25,13 @@ Origin: git@github.com:matemolnar8/comprehende.git
 
 base (merge-base)  818e31a91156cc43fc01b73dd487a58c2ef4c2eb
 
-head               e79c7714789bc9797ba3d9bd9cd09e168803dd3b
+head               8e3865c030bed9d378b66c0892313a33d996c302
 
 Named refs at pin: origin/main ... origin/t3/serve-survive-restarts
 
 Read the diff:
 
-git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb e79c7714789bc9797ba3d9bd9cd09e168803dd3b
+git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb 8e3865c030bed9d378b66c0892313a33d996c302
 
 Review concern 02 of 03: Next free port (`port`)
 
@@ -47,8 +47,8 @@ Attention (contract):
 Hunk refs for this concern:
 - src/server/http.ts@23+24
 - src/server/http.ts@49+53
-- src/server/http.ts@175+241
-- src/server/http.ts@190+255
+- src/server/http.ts@175+264
+- src/server/http.ts@190+278
 - src/cli/main.ts@71+71
 - src/server/http.test.ts@242+242
 - README.md
