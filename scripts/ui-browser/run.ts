@@ -46,7 +46,7 @@ const { values } = parseArgs({
 const engines = (values.browser ?? Object.keys(ENGINES))
   .flatMap((value) => value.split(","))
   .map((name) => {
-    if (!(name in ENGINES)) {
+    if (!Object.hasOwn(ENGINES, name)) {
       throw new Error(`unknown --browser ${name}; use ${Object.keys(ENGINES).join(", ")}`);
     }
     return ENGINES[name as keyof typeof ENGINES];
@@ -258,7 +258,7 @@ for (const engine of engines) {
           }));
         }),
       );
-      assert.deepEqual(new Set(cells.map((cell) => cell.right)).size, 1, JSON.stringify(cells));
+      assert.equal(new Set(cells.map((cell) => cell.right)).size, 1, JSON.stringify(cells));
       assert.ok(
         cells.every((cell) => cell.fits),
         JSON.stringify(cells),

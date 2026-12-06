@@ -2,7 +2,7 @@
 
 import { execFileSync } from "node:child_process";
 import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { basename, join, resolve } from "node:path";
+import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium, type Browser, type Page } from "playwright";
 import { THEME_FILE } from "../src/api/theme.ts";
@@ -326,8 +326,9 @@ if (import.meta.main) {
     });
     const outDir = resolve(values.out ?? join(packageRoot, "fixtures/screenshots"));
     const compare = values.compare === undefined ? undefined : resolve(values.compare);
-    if (compare === outDir) {
-      throw new Error("--compare must name a folder other than --out, which is emptied first");
+    const inOut = compare === undefined ? "" : relative(outDir, compare);
+    if (compare !== undefined && !inOut.startsWith("..") && !isAbsolute(inOut)) {
+      throw new Error("--compare must name a folder outside --out, which is emptied first");
     }
     const written = await runUiScreenshots({
       packageRoot,
