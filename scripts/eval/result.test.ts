@@ -6,7 +6,10 @@ const ok = {};
 const failedExpect = { checks: { failures: [{ check: "size" }] } };
 const noReview = { producerError: "API error 429: Subscription quota exhausted" };
 const erroredWithReview = { producerError: "exited 1", checks: { failures: [{ check: "size" }] } };
-const quotaWithReview = { ...erroredWithReview, infraStop: { kind: "quota" } };
+const quotaWithReview = {
+  ...erroredWithReview,
+  infraStop: { provider: "muse", kind: "quota", error: "quota exhausted" },
+} as const;
 const graderLost = { rubric: { run: { status: "error" } } };
 
 describe("lost trials", () => {

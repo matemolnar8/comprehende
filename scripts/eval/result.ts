@@ -52,7 +52,7 @@ type Outcome = {
   validateError?: string;
   checks?: { failures: readonly unknown[] };
   rubric?: { run: { status: string } };
-  infraStop?: unknown;
+  infraStop?: InfraStop;
 };
 
 export function caseFailed(result: Outcome): boolean {
