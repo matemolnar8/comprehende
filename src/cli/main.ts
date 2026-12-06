@@ -100,13 +100,7 @@ export async function run(argv: string[]): Promise<number> {
         return 0;
       }
       case "show": {
-        console.log(
-          await cmdShow(request.cwd, request.base, request.head, {
-            hunk: request.hunk,
-            file: request.file,
-            batch: request.batch,
-          }),
-        );
+        console.log(await cmdShow(request.cwd, request.base, request.head, request.show));
         return 0;
       }
       case "refresh": {

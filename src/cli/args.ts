@@ -15,25 +15,42 @@ const COMMAND_FLAGS = {
 
 export type CommandName = keyof typeof COMMAND_FLAGS;
 
-type Flags = {
+type SingleFlags = {
   base?: string;
   head?: string;
   data?: string;
   out?: string;
-  hunk?: string;
-  file?: string;
   batch?: number;
   port: number;
   open: boolean;
 };
-type FlagName = keyof Flags;
 
-export type CommandRequest = {
-  [C in CommandName]: { kind: "command"; command: C; cwd: string } & Pick<
-    Flags,
-    (typeof COMMAND_FLAGS)[C][number]
-  >;
-}[CommandName];
+type RepeatableFlagName = "hunk" | "file";
+type FlagName = keyof SingleFlags | RepeatableFlagName;
+
+export type ShowTarget = { kind: "hunk"; ref: string } | { kind: "file"; path: string };
+
+export type ShowRequest =
+  | { kind: "batch"; batch: number }
+  | { kind: "targets"; targets: readonly [ShowTarget, ...ShowTarget[]] };
+
+type SimpleCommandName = Exclude<CommandName, "show">;
+
+export type CommandRequest =
+  | {
+      [C in SimpleCommandName]: { kind: "command"; command: C; cwd: string } & Pick<
+        SingleFlags,
+        (typeof COMMAND_FLAGS)[C][number]
+      >;
+    }[SimpleCommandName]
+  | {
+      kind: "command";
+      command: "show";
+      cwd: string;
+      base?: string;
+      head?: string;
+      show: ShowRequest;
+    };
 
 export type CliRequest =
   | { kind: "help" }
@@ -64,8 +81,9 @@ Commands:
             file (kind, hunks, symbols), and one line per directory of renames.
             No patch text. Group from this; fetch patch with show.
 
-  show      [--base <ref>] [--head <ref>] --batch <n> | --hunk <ref> | --file <path>
-            Print the patch for one hunk (path@oldStart+newStart) or one file.
+  show      [--base <ref>] [--head <ref>] --batch <n> | (--hunk <ref> | --file <path>)...
+            Print patches for one or more hunks (path@oldStart+newStart) or files,
+            in the order given. Repeat or combine --hunk and --file in one call.
             --batch prints batch n of the files to read, about ${BATCH_CHARS.toLocaleString("en-US")}
             characters each. It skips renames and copies with no edits, moves,
             generated files, lockfiles, binaries, and repeats of the same change.
@@ -102,6 +120,8 @@ Options:
   --data <path>    Review document path
   --out <dir>      Output directory for export
   --batch <n>      Batch number for show (1-based)
+  --hunk <ref>     Hunk ref for show (repeatable)
+  --file <path>    File path for show (repeatable)
   --port <n>       Listen port (default: ${DEFAULT_PORT}, 0 for ephemeral)
   --open           Open the UI in a browser
   -h, --help       Show this help
@@ -129,7 +149,7 @@ export function parseArgv(argv: string[], cwd = process.cwd()): CliRequest {
   }
 
   try {
-    return { kind: "command", command, cwd, ...parseFlags(command, args.slice(1)) };
+    return parseCommand(command, cwd, args.slice(1));
   } catch (error) {
     return { kind: "error", message: error instanceof Error ? error.message : String(error) };
   }
@@ -139,9 +159,10 @@ function isCommand(value: string): value is CommandName {
   return Object.hasOwn(COMMAND_FLAGS, value);
 }
 
-function parseFlags(command: CommandName, args: string[]): Flags {
+function parseCommand(command: CommandName, cwd: string, args: string[]): CommandRequest {
   const accepted: readonly string[] = COMMAND_FLAGS[command];
   const values = new Map<string, string>();
+  const targets: ShowTarget[] = [];
   let open = false;
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i] ?? "";
@@ -169,31 +190,80 @@ function parseFlags(command: CommandName, args: string[]): Flags {
     if (value === undefined || value === "" || (eq === -1 && value.startsWith("-"))) {
       throw new ArgError(`--${name} requires a value`);
     }
-    // Agents pass several `--hunk` or `--file` flags hoping for one read each; keeping one would drop the rest silently.
+    if (name === "hunk") {
+      targets.push({ kind: "hunk", ref: value });
+      continue;
+    }
+    if (name === "file") {
+      targets.push({ kind: "file", path: value });
+      continue;
+    }
+    // Reject repeated single-value flags instead of silently keeping only the last value.
     if (values.has(name)) {
       throw new ArgError(`--${name} given more than once. Give one --${name} per ${command} call.`);
     }
     values.set(name, value);
   }
 
-  const port = Number(values.get("port") ?? String(DEFAULT_PORT));
-  if (!Number.isInteger(port) || port < 0) {
-    throw new ArgError("--port must be a non-negative integer");
+  switch (command) {
+    case "review":
+    case "pregroup":
+    case "refresh":
+      return {
+        kind: "command",
+        command,
+        cwd,
+        base: values.get("base"),
+        head: values.get("head"),
+        data: values.get("data"),
+      };
+    case "validate":
+      return { kind: "command", command, cwd, data: values.get("data") };
+    case "serve": {
+      const port = Number(values.get("port") ?? String(DEFAULT_PORT));
+      if (!Number.isInteger(port) || port < 0) {
+        throw new ArgError("--port must be a non-negative integer");
+      }
+      return { kind: "command", command, cwd, data: values.get("data"), port, open };
+    }
+    case "export":
+      return { kind: "command", command, cwd, data: values.get("data"), out: values.get("out") };
+    case "digest":
+      return {
+        kind: "command",
+        command,
+        cwd,
+        base: values.get("base"),
+        head: values.get("head"),
+      };
+    case "show":
+      return {
+        kind: "command",
+        command,
+        cwd,
+        base: values.get("base"),
+        head: values.get("head"),
+        show: parseShowRequest(values.get("batch"), targets),
+      };
+    case "theme":
+      return { kind: "command", command, cwd };
   }
-  const batchValue = values.get("batch");
+}
+
+function parseShowRequest(batchValue: string | undefined, targets: ShowTarget[]): ShowRequest {
   const batch = batchValue === undefined ? undefined : Number(batchValue);
   if (batch !== undefined && (!Number.isInteger(batch) || batch < 1)) {
     throw new ArgError("--batch must be a positive integer");
   }
-  return {
-    base: values.get("base"),
-    head: values.get("head"),
-    data: values.get("data"),
-    out: values.get("out"),
-    hunk: values.get("hunk"),
-    file: values.get("file"),
-    batch,
-    port,
-    open,
-  };
+  const [first, ...rest] = targets;
+  if (batch !== undefined && first !== undefined) {
+    throw new ArgError("--batch cannot be combined with --hunk or --file.");
+  }
+  if (batch !== undefined) {
+    return { kind: "batch", batch };
+  }
+  if (first === undefined) {
+    throw new ArgError("show needs --batch <n>, --hunk <ref>, or --file <path>");
+  }
+  return { kind: "targets", targets: [first, ...rest] };
 }

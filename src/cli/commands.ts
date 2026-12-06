@@ -19,10 +19,14 @@ import { legacyLookForErrors } from "../schema/review.ts";
 import { sourceCitationErrors } from "../schema/source.ts";
 import {
   shortSha,
+  type DiffFile,
   type HunkIndex,
   type ReviewDocument,
   type ReviewSource,
 } from "../schema/types.ts";
+import type { ShowRequest, ShowTarget } from "./args.ts";
+
+export type { ShowRequest, ShowTarget };
 
 export async function cmdIndex(
   cwd: string,
@@ -90,11 +94,10 @@ export async function cmdDigest(
   return `${formatDigest(plan.digest, range, [formatReadLine(plan), formatSizeLine(plan)])}\n`;
 }
 
-export type ShowRequest = { hunk?: string; file?: string; batch?: number };
-
 /**
- * Full patch for one file or one hunk, with old and new line numbers. The detail behind a digest
- * line. `batch` prints one batch of the files a reviewer reads, sized to fit one tool result.
+ * Full patch for one or more files or hunks in order, with old and new line numbers. The detail
+ * behind a digest line. `batch` prints one batch of the files a reviewer reads, sized to fit one
+ * tool result.
  */
 export async function cmdShow(
   cwd: string,
@@ -104,41 +107,53 @@ export async function cmdShow(
 ): Promise<string> {
   const baseRef = base ?? (await defaultBaseRef(cwd));
   const headRef = head ?? "HEAD";
-  if (request.batch !== undefined) {
+  if (request.kind === "batch") {
     const { baseSha, headSha } = await resolveSource(cwd, baseRef, headRef);
     return formatBatch(readingPlan(await readDiff(cwd, baseSha, headSha)), request.batch);
   }
-  const target = request.hunk ?? request.file;
-  if (target === undefined) {
-    throw new Error("show needs --batch <n>, --hunk <ref>, or --file <path>");
+  const parsedTargets = request.targets.map((target) => {
+    if (target.kind === "file") {
+      return { raw: target.path, parsed: { kind: "file", path: target.path } as const };
+    }
+    const parsed = parseHunkRefString(target.ref);
+    if (parsed === undefined || parsed.kind === "dir") {
+      throw new Error(`invalid hunk ref: ${target.ref}`);
+    }
+    return { raw: target.ref, parsed };
+  });
+  const fileCache = new Map<string, DiffFile | undefined>();
+  const readCachedPathDiff = async (
+    path: string,
+    oldPath?: string,
+  ): Promise<DiffFile | undefined> => {
+    const key = `${path}\0${oldPath ?? ""}`;
+    if (!fileCache.has(key)) {
+      fileCache.set(key, await readPathDiff(cwd, baseRef, headRef, path, oldPath));
+    }
+    return fileCache.get(key);
+  };
+  const patches: string[] = [];
+  for (const { raw, parsed } of parsedTargets) {
+    const file = await readCachedPathDiff(
+      parsed.path,
+      parsed.kind === "hunk" ? parsed.oldPath : undefined,
+    );
+    if (file === undefined) {
+      throw new Error(`no diff for path: ${parsed.path}`);
+    }
+    if (parsed.kind === "file") {
+      patches.push(numberedPatch(file, file.hunks));
+      continue;
+    }
+    const hunk = file.hunks.find(
+      (item) => item.oldStart === parsed.oldStart && item.newStart === parsed.newStart,
+    );
+    if (hunk === undefined) {
+      throw new Error(`no hunk matches: ${raw}`);
+    }
+    patches.push(numberedPatch(file, [hunk]));
   }
-  const parsed =
-    request.hunk === undefined
-      ? ({ kind: "file", path: target } as const)
-      : parseHunkRefString(target);
-  if (parsed === undefined || parsed.kind === "dir") {
-    throw new Error(`invalid hunk ref: ${target}`);
-  }
-  const file = await readPathDiff(
-    cwd,
-    baseRef,
-    headRef,
-    parsed.path,
-    parsed.kind === "hunk" ? parsed.oldPath : undefined,
-  );
-  if (file === undefined) {
-    throw new Error(`no diff for path: ${parsed.path}`);
-  }
-  if (parsed.kind === "file") {
-    return numberedPatch(file, file.hunks);
-  }
-  const hunk = file.hunks.find(
-    (item) => item.oldStart === parsed.oldStart && item.newStart === parsed.newStart,
-  );
-  if (hunk === undefined) {
-    throw new Error(`no hunk matches: ${target}`);
-  }
-  return numberedPatch(file, [hunk]);
+  return patches.join("\n");
 }
 
 /**

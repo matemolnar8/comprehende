@@ -11,13 +11,7 @@ describe("parseArgv", () => {
       kind: "command",
       command: "serve",
       cwd: "/repo",
-      base: undefined,
-      head: undefined,
       data: "review.json",
-      out: undefined,
-      hunk: undefined,
-      file: undefined,
-      batch: undefined,
       port: 0,
       open: true,
     });
@@ -29,15 +23,8 @@ describe("parseArgv", () => {
       kind: "command",
       command: "export",
       cwd: "/repo",
-      base: undefined,
-      head: undefined,
       data: "review.json",
       out: "dist/review",
-      hunk: undefined,
-      file: undefined,
-      batch: undefined,
-      port: DEFAULT_PORT,
-      open: false,
     });
   });
 
@@ -59,12 +46,6 @@ describe("parseArgv", () => {
       base: "origin/main",
       head: "HEAD",
       data: "review.json",
-      out: undefined,
-      hunk: undefined,
-      file: undefined,
-      batch: undefined,
-      port: DEFAULT_PORT,
-      open: false,
     });
   });
 
@@ -75,13 +56,6 @@ describe("parseArgv", () => {
       cwd: "/repo",
       base: "a",
       head: "b",
-      data: undefined,
-      out: undefined,
-      hunk: undefined,
-      file: undefined,
-      batch: undefined,
-      port: DEFAULT_PORT,
-      open: false,
     });
     assert.deepEqual(parseArgv(["show", "--hunk", "a.ts@1+2"], "/repo"), {
       kind: "command",
@@ -89,13 +63,15 @@ describe("parseArgv", () => {
       cwd: "/repo",
       base: undefined,
       head: undefined,
-      data: undefined,
-      out: undefined,
-      hunk: "a.ts@1+2",
-      file: undefined,
-      batch: undefined,
-      port: DEFAULT_PORT,
-      open: false,
+      show: { kind: "targets", targets: [{ kind: "hunk", ref: "a.ts@1+2" }] },
+    });
+    assert.deepEqual(parseArgv(["show", "--batch", "1"], "/repo"), {
+      kind: "command",
+      command: "show",
+      cwd: "/repo",
+      base: undefined,
+      head: undefined,
+      show: { kind: "batch", batch: 1 },
     });
     const pregroup = parseArgv(["pregroup", "--data=r.json", "--base", "main"], "/repo");
     assert.equal(
@@ -104,10 +80,102 @@ describe("parseArgv", () => {
     );
   });
 
-  it("rejects a repeated flag instead of dropping a read", () => {
-    assert.deepEqual(parseArgv(["show", "--hunk", "a.ts@1+1", "--hunk", "b.ts@2+2"]), {
+  it("accepts repeated and mixed --hunk and --file flags on show in order", () => {
+    assert.deepEqual(parseArgv(["show", "--hunk", "a.ts@1+1", "--hunk", "b.ts@2+2"], "/repo"), {
+      kind: "command",
+      command: "show",
+      cwd: "/repo",
+      base: undefined,
+      head: undefined,
+      show: {
+        kind: "targets",
+        targets: [
+          { kind: "hunk", ref: "a.ts@1+1" },
+          { kind: "hunk", ref: "b.ts@2+2" },
+        ],
+      },
+    });
+    assert.deepEqual(parseArgv(["show", "--file", "a.ts", "--file=b.ts"], "/repo"), {
+      kind: "command",
+      command: "show",
+      cwd: "/repo",
+      base: undefined,
+      head: undefined,
+      show: {
+        kind: "targets",
+        targets: [
+          { kind: "file", path: "a.ts" },
+          { kind: "file", path: "b.ts" },
+        ],
+      },
+    });
+    assert.deepEqual(
+      parseArgv(
+        ["show", "--file", "a.ts", "--hunk", "b.ts@1+1", "--file", "c.ts", "--hunk=b.ts@20+22"],
+        "/repo",
+      ),
+      {
+        kind: "command",
+        command: "show",
+        cwd: "/repo",
+        base: undefined,
+        head: undefined,
+        show: {
+          kind: "targets",
+          targets: [
+            { kind: "file", path: "a.ts" },
+            { kind: "hunk", ref: "b.ts@1+1" },
+            { kind: "file", path: "c.ts" },
+            { kind: "hunk", ref: "b.ts@20+22" },
+          ],
+        },
+      },
+    );
+  });
+
+  it("rejects combining --batch with --hunk or --file, and show with no selector", () => {
+    assert.deepEqual(parseArgv(["show", "--batch", "1", "--hunk", "a.ts@1+1"]), {
       kind: "error",
-      message: "--hunk given more than once. Give one --hunk per show call.",
+      message: "--batch cannot be combined with --hunk or --file.",
+    });
+    assert.deepEqual(parseArgv(["show", "--file", "a.ts", "--batch", "1"]), {
+      kind: "error",
+      message: "--batch cannot be combined with --hunk or --file.",
+    });
+    assert.deepEqual(parseArgv(["show"]), {
+      kind: "error",
+      message: "show needs --batch <n>, --hunk <ref>, or --file <path>",
+    });
+  });
+
+  it("rejects repeated single-value flags", () => {
+    assert.deepEqual(parseArgv(["serve", "--data", "r.json", "--port", "1", "--port", "2"]), {
+      kind: "error",
+      message: "--port given more than once. Give one --port per serve call.",
+    });
+    assert.deepEqual(parseArgv(["digest", "--base", "a", "--base", "b"]), {
+      kind: "error",
+      message: "--base given more than once. Give one --base per digest call.",
+    });
+    assert.deepEqual(parseArgv(["show", "--batch", "1", "--batch", "2"]), {
+      kind: "error",
+      message: "--batch given more than once. Give one --batch per show call.",
+    });
+    assert.deepEqual(parseArgv(["validate", "--data", "a.json", "--data", "b.json"]), {
+      kind: "error",
+      message: "--data given more than once. Give one --data per validate call.",
+    });
+    assert.deepEqual(parseArgv(["export", "--data", "r.json", "--out", "a", "--out", "b"]), {
+      kind: "error",
+      message: "--out given more than once. Give one --out per export call.",
+    });
+    assert.deepEqual(parseArgv(["serve", "--data", "r.json"]), {
+      kind: "command",
+      command: "serve",
+      cwd: process.cwd(),
+      data: "r.json",
+      port: DEFAULT_PORT,
+      open: false,
     });
   });
 
