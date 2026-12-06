@@ -30,7 +30,7 @@ It builds, copies `skills-next/comprehende/` to `~/.agents/skills/comprehende/`,
 
 ## Serve and export
 
-`serve` and `export` share one UI and one git payload. `serve` resolves the refs to commit SHAs at start, then builds the payloads from those objects on each request. It serves `dist/ui` from disk, so a rebuild shows on reload, and keeps a copy read at start for files a rebuild removes, so `pnpm build` cannot break a running `serve` or a page it already loaded. `export` writes the same JSON and image bytes next to the UI.
+`serve` and `export` share one UI and one git payload. `serve` resolves the refs to commit SHAs at start, then builds the payloads from those objects on each request. It serves `dist/ui` from disk, so a rebuild shows on reload. A copy read at start answers for files missing on disk and for every `/assets/` name it holds, so a running `serve` survives `pnpm build`, and a page opened on the start-up build keeps loading its chunks through later builds. A page opened on a later build can still miss a lazy chunk after the next build; reload it. `export` writes the same JSON and image bytes next to the UI.
 
 This repository publishes exports to GitHub Pages. A pull request review is at `https://matemolnar8.github.io/comprehende/pr/<number>/`, and a named site is at `https://matemolnar8.github.io/comprehende/site/<name>/`. To enable Pages, open the repo's Settings > Pages, choose Deploy from a branch, branch `gh-pages`, folder `/`. A workflow deletes sites 30 days after their last publish, except `site/presentation/`, so a merged pull request's review and screenshots stay up until then.
 

@@ -278,12 +278,19 @@ describe("serve API", () => {
     const index = await fetch(`${running.url}/`);
     assert.equal(index.status, 200);
     assert.equal(await index.text(), "<!doctype html>\n");
-    await mkdir(uiRoot);
-    await writeFile(join(uiRoot, "index.html"), "<!doctype html>\n<!-- new -->\n");
-    assert.equal(await (await fetch(`${running.url}/`)).text(), "<!doctype html>\n<!-- new -->\n");
     const chunk = await fetch(`${running.url}/assets/chunk-old.js`);
     assert.equal(chunk.status, 200);
     assert.equal(chunk.headers.get("content-type"), "text/javascript; charset=utf-8");
+    assert.equal(await chunk.text(), "// old\n");
+
+    await mkdir(join(uiRoot, "assets"), { recursive: true });
+    await writeFile(join(uiRoot, "index.html"), "<!doctype html>\n<!-- new -->\n");
+    await writeFile(join(uiRoot, "assets/chunk-old.js"), "// o");
+    await writeFile(join(uiRoot, "assets/chunk-new.js"), "// new\n");
+    assert.equal(await (await fetch(`${running.url}/`)).text(), "<!doctype html>\n<!-- new -->\n");
+    // A build mid-way through rewriting a hashed chunk must not win over the start-up copy.
+    assert.equal(await (await fetch(`${running.url}/assets/chunk-old.js`)).text(), "// old\n");
+    assert.equal(await (await fetch(`${running.url}/assets/chunk-new.js`)).text(), "// new\n");
     assert.equal((await fetch(`${running.url}/assets/missing.js`)).status, 404);
   });
 });

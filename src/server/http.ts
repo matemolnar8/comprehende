@@ -65,24 +65,31 @@ export async function startServer(opts: ServeOptions): Promise<RunningServer> {
   return listen(server, opts.port);
 }
 
-type UiFiles = ReadonlyMap<string, Buffer>;
 /**
  * Serve reads the UI from disk, so a rebuild shows on reload. `pnpm build`
- * empties `dist/ui` and replaces the hashed chunks, so a file missing on disk
+ * empties `dist/ui` and writes every file again, so a file missing on disk
  * comes from the copy read at start: the build window and a page that still
  * asks for old chunks both keep working.
  */
-type Ui = { root: string; startup: UiFiles | undefined };
+type Ui = { root: string; startup: ReadonlyMap<string, Buffer> };
 
-function readUi(root: string): UiFiles | undefined {
-  if (!existsSync(root)) {
-    return undefined;
-  }
+/** Skips what a running build removes while we read, so `serve` can start mid-build. */
+function readUi(root: string): Map<string, Buffer> {
   const files = new Map<string, Buffer>();
-  for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
+  let entries;
+  try {
+    entries = readdirSync(root, { recursive: true, withFileTypes: true });
+  } catch {
+    return files;
+  }
+  for (const entry of entries) {
     if (entry.isFile()) {
       const abs = join(entry.parentPath, entry.name);
-      files.set(relative(root, abs).split(sep).join("/"), readFileSync(abs));
+      try {
+        files.set(relative(root, abs).split(sep).join("/"), readFileSync(abs));
+      } catch {
+        // Removed by a build since the listing.
+      }
     }
   }
   return files;
@@ -190,9 +197,14 @@ async function serveFileFromRoot(res: ServerResponse, root: string, path: string
 
 async function serveUi(res: ServerResponse, ui: Ui, pathname: string): Promise<void> {
   const path = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-  const body = (await readUiFile(ui.root, path)) ?? ui.startup?.get(path);
+  const hashed = pathname.startsWith("/assets/");
+  // A hashed name changes with its content, so the start-up copy is right for every name it
+  // holds, and it never catches a file the build is still writing.
+  const body = hashed
+    ? (ui.startup.get(path) ?? (await readUiFile(ui.root, path)))
+    : ((await readUiFile(ui.root, path)) ?? ui.startup.get(path));
   if (body === undefined) {
-    if (ui.startup === undefined && !existsSync(ui.root)) {
+    if (ui.startup.size === 0 && !existsSync(ui.root)) {
       throw new ApiError(
         503,
         "UI is missing from this install. Reinstall comprehende from npm, or from a git checkout run `pnpm build`.",
@@ -202,9 +214,7 @@ async function serveUi(res: ServerResponse, ui: Ui, pathname: string): Promise<v
   }
   res.writeHead(200, {
     "content-type": MIME[extname(path)] ?? "application/octet-stream",
-    "cache-control": pathname.startsWith("/assets/")
-      ? "public, max-age=31536000, immutable"
-      : "no-store",
+    "cache-control": hashed ? "public, max-age=31536000, immutable" : "no-store",
     "content-length": body.byteLength,
   });
   res.end(body);
