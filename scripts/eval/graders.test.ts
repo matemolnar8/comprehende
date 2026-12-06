@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { describe, it } from "vite-plus/test";
+import { describe, it, vi } from "vite-plus/test";
 import {
   emptyRubricOutput,
   claimBullets,
@@ -7,6 +7,7 @@ import {
   parseRubricReply,
   rubricCounts,
   rubricPrompt,
+  runRubricGrader,
   shouldRetryGraderRun,
   type RubricOutput,
 } from "./graders.ts";
@@ -17,10 +18,16 @@ import {
   formatDuration,
   formatRunTotals,
   formatTokens,
+  trialLost,
   type CaseResult,
 } from "./result.ts";
 import type { AgentRunResult } from "./musecode.ts";
 import type { ReviewDocument } from "../../src/schema/types.ts";
+
+vi.mock(import("./musecode.ts"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  runMuseCodeAgent: () => Promise.reject(new Error("agent timed out after 600000ms")),
+}));
 
 const finishedRun: AgentRunResult = {
   text: "",
@@ -431,5 +438,21 @@ describe("eval result line", () => {
 describe("parseJsonReply", () => {
   it("takes the last object when the model repeats its answer", () => {
     assert.deepEqual(parseJsonReply('{"a":"}{"}{"a":2}'), { a: 2 });
+  });
+});
+
+describe("runRubricGrader", () => {
+  it("counts a grader that timed out as a lost trial", async () => {
+    const result = await runRubricGrader({
+      repoCwd: ".",
+      model: "muse-spark-1.3",
+      apiKey: "",
+      rubric,
+      bullets,
+      packet: "",
+    });
+    assert.equal(result.run.status, "error");
+    assert.equal(result.parseError, "agent timed out after 600000ms");
+    assert.equal(trialLost({ rubric: result }), true);
   });
 });
