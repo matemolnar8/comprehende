@@ -5,12 +5,12 @@ Answer questions about this review concern.
 When no question follows this paste, explain this review concern.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify 818e31a91156cc43fc01b73dd487a58c2ef4c2eb` and `git rev-parse --verify adbab7b953df004fa35cea58892397c964dee7d0` in this repository.
+   Run `git rev-parse --verify 818e31a91156cc43fc01b73dd487a58c2ef4c2eb` and `git rev-parse --verify 9a9a452700d56a0379756ed175d80d33aa6dae54` in this repository.
    Done when both objects exist.
 
 2. Load the hunks.
    A hunk ref is a pointer into the live git diff at the pinned SHAs.
-   For each hunk ref, run `git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb adbab7b953df004fa35cea58892397c964dee7d0 -- <path>` and keep the hunk whose header matches the @@ range.
+   For each hunk ref, run `git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb 9a9a452700d56a0379756ed175d80d33aa6dae54 -- <path>` and keep the hunk whose header matches the @@ range.
    Done when every hunk ref has a matching live hunk.
 
 3. Answer from live git.
@@ -25,13 +25,13 @@ Origin: git@github.com:matemolnar8/comprehende.git
 
 base (merge-base)  818e31a91156cc43fc01b73dd487a58c2ef4c2eb
 
-head               adbab7b953df004fa35cea58892397c964dee7d0
+head               9a9a452700d56a0379756ed175d80d33aa6dae54
 
-Named refs at pin: origin/main ... HEAD
+Named refs at pin: origin/main ... origin/t3/cli-reject-repeated-flags
 
 Read the diff:
 
-git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb adbab7b953df004fa35cea58892397c964dee7d0
+git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb 9a9a452700d56a0379756ed175d80d33aa6dae54
 
 Review concern 01 of 02: Repeated flag is an error (`parser`)
 
@@ -40,7 +40,7 @@ The what:
 `parseFlags` in `args.ts` throws an `ArgError` when a value flag repeats, and `args.test.ts` checks the message.
 
 Attention (contract):
-The check covers every value flag of every command, not only `--hunk` and `--file`. `digest --base a --base b` read `a` before; now it exits with "--base given more than once. Run digest once per --base." A repeated `--open` takes the boolean branch and still passes.
+The check covers every value flag of every command, not only `--hunk` and `--file`. `digest --base a --base b` read `a` before; now it exits with "--base given more than once. Give one --base per digest call." A repeated `--open` takes the boolean branch and still passes.
 
 Hunk refs for this concern:
 - src/cli/args.ts
