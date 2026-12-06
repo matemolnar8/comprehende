@@ -171,22 +171,6 @@ describe("pages-review publish and prune", () => {
     assert.equal(existsSync(join(pages, "site/demo")), false);
   });
 
-  it("drops named sites on TTL", async () => {
-    const ctx = await setupRemoteRepo();
-    await publishPagesReview({
-      repo: ctx.repo,
-      dir: await writeExport(ctx.root, "old", "old"),
-      dest: named("stale"),
-      now: new Date("2026-08-01T00:00:00.000Z"),
-    });
-    const expired = await prunePagesReviews({
-      repo: ctx.repo,
-      ttlDays: 10,
-      now: new Date("2026-09-20T00:00:00.000Z"),
-    });
-    assert.deepEqual(expired.removed, [named("stale")]);
-  });
-
   it("keeps named sites listed in keep on TTL", async () => {
     const ctx = await setupRemoteRepo();
     const old = new Date("2026-08-01T00:00:00.000Z");

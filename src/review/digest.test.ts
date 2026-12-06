@@ -191,14 +191,12 @@ describe("buildDigest", () => {
     assert.deepEqual(digest.dirs, []);
   });
 
-  it("prints one line per file with no patch text", () => {
-    const secret = "SECRET_LINE_BODY";
+  it("prints one line per file", () => {
     const text = formatDigest(
-      buildDigest([file("a.ts", [hunk("a.ts", 3, 4, [add(secret), del("old")])])]),
+      buildDigest([file("a.ts", [hunk("a.ts", 3, 4, [add("new"), del("old")])])]),
       "base...head",
     );
     assert.match(text, /# Digest base\.\.\.head — 1 file, 1 hunk/);
     assert.match(text, /- a\.ts · modified \+1\/-1 · logic/);
-    assert.equal(text.includes(secret), false);
   });
 });

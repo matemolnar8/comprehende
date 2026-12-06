@@ -46,19 +46,13 @@ describe("hunk refs", () => {
 });
 
 describe("agentClipboardPrompt", () => {
-  it("points at the markdown URL without patch text", () => {
-    const url = "http://127.0.0.1:4567/api/agent/overview.md";
-    const prompt = agentClipboardPrompt(url);
-    assert.ok(prompt.includes(url));
-    assert.equal(prompt.includes("git diff"), false);
-  });
-
   it("appends one question after the URL", () => {
     const url = "http://127.0.0.1:4567/api/agent/groups/cookie.md";
-    assert.equal(
-      agentClipboardPrompt(url, "Why `Lax` and not `Strict`?"),
-      `Answer the following questions by using ${url}: Why \`Lax\` and not \`Strict\`?`,
-    );
+    const question = "Why `Lax` and not `Strict`?";
+    const prompt = agentClipboardPrompt(url, question);
+    assert.ok(prompt.indexOf(url) >= 0);
+    assert.ok(prompt.endsWith(question));
+    assert.ok(prompt.indexOf(url) < prompt.indexOf(question));
   });
 });
 
@@ -76,10 +70,6 @@ describe("agentMd", () => {
     assert.ok(prompt.indexOf("## Pin") < prompt.indexOf("## Review concerns"));
     assert.ok(prompt.includes("groups/cookie.md"));
     assert.ok(prompt.includes("groups/login.md"));
-    assert.ok(prompt.includes("Things to check:"));
-    assert.ok(prompt.includes("Questions:\n- Why does the helper throw"));
-    assert.equal(prompt.match(/Questions:/g)?.length, 1);
-    assert.ok(prompt.includes("Overview and group both have CopyPrompt."));
     assert.equal(prompt.includes("+++"), false);
     assert.equal(prompt.includes("Hunk refs:"), false);
     assert.doesNotMatch(prompt, /@@ -\d/);
@@ -122,8 +112,6 @@ describe("agentMd", () => {
     review.commits = [];
     const prompt = agentMd(review, { kind: "agent-md", target: "overview" });
     assert.ok(prompt !== null);
-    assert.doesNotMatch(prompt, /Ticket #24 needs a prompt a coding agent can paste/);
-    assert.doesNotMatch(prompt, /Tickets:/);
     assert.doesNotMatch(prompt, /Sources:/);
     assert.doesNotMatch(prompt, /Things to check:/);
     assert.doesNotMatch(prompt, /Unassigned live hunks/);

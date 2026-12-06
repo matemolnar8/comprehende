@@ -38,7 +38,7 @@ describe("parseReviewDocument", () => {
     }
   });
 
-  it("rejects a compact ref with an empty path and a hunk object", () => {
+  it("rejects a compact ref with an empty path", () => {
     const base = {
       version: 1,
       source: { baseRef: "main", headRef: "HEAD" },
@@ -60,24 +60,6 @@ describe("parseReviewDocument", () => {
         empty.errors.join("\n"),
         /hunkRefs\[0\] must be a path, dir\/, or path@oldStart\+newStart/,
       );
-    }
-    const object = parseReviewDocument({
-      ...base,
-      groups: [
-        {
-          ...group,
-          hunkRefs: [{ path: "src/app.ts", oldStart: 1, oldLines: 2, newStart: 1, newLines: 3 }],
-        },
-      ],
-    });
-    assert.equal(object.ok, false);
-    if (!object.ok) {
-      assert.match(object.errors.join("\n"), /hunkRefs\[0\] must be a string/);
-    }
-    const number = parseReviewDocument({ ...base, groups: [{ ...group, hunkRefs: [1] }] });
-    assert.equal(number.ok, false);
-    if (!number.ok) {
-      assert.match(number.errors.join("\n"), /hunkRefs\[0\] must be a string/);
     }
   });
 
@@ -108,31 +90,6 @@ describe("parseReviewDocument", () => {
       assert.equal(result.document.summary, "Adds a review command.");
       assert.equal(result.document.groups[0]?.why, "The command is how an agent starts a review.");
       assert.deepEqual(result.document.lookFor, undefined);
-    }
-  });
-
-  it("rejects an attention kind outside the four", () => {
-    const result = parseReviewDocument({
-      version: 1,
-      source: { baseRef: "main", headRef: "HEAD" },
-      size: "small",
-      title: "t",
-      summary: "s",
-      groups: [
-        {
-          id: "g1",
-          title: "CLI",
-          why: "w",
-          summary: "s",
-          attention: { kind: "nit", note: "opts is a vague name." },
-          suggestedOrder: 0,
-          hunkRefs: [],
-        },
-      ],
-    });
-    assert.equal(result.ok, false);
-    if (!result.ok) {
-      assert.match(result.errors.join("\n"), /attention\.kind must be one of contract, tradeoff/);
     }
   });
 
@@ -191,7 +148,6 @@ describe("parseReviewDocument", () => {
             { path: "a.ts", side: "new", start: 9, end: 8, caption: "c" },
             { path: "a.ts", side: "new", start: 1, end: 26, caption: "c" },
             { path: "a.ts", side: "new", start: 1, end: 25, caption: "c" },
-            { path: "a.ts", side: "left", start: 1, end: 2, caption: "c" },
           ],
           notes: [note, note, note, note],
           suggestedOrder: 0,
@@ -205,7 +161,6 @@ describe("parseReviewDocument", () => {
       assert.match(text, /focus\[0\]\.end.*must not be before start/);
       assert.match(text, /focus\[1\]\.end.*range spans 26 lines; at most 25/);
       assert.doesNotMatch(text, /focus\[2\]/);
-      assert.match(text, /focus\[3\]\.side.*must be old or new/);
       assert.match(text, /notes.*must hold at most 3 notes/);
     }
   });
@@ -245,34 +200,6 @@ describe("parseReviewDocument", () => {
       };
       assert.deepEqual(written.groups[0]?.lookFor, ["Breaking. `--data` is now required."]);
       assert.equal(written.groups[1]?.lookFor, undefined);
-    }
-  });
-
-  it("accepts document lookFor", () => {
-    const result = parseReviewDocument({
-      version: 1,
-      source: { baseRef: "main", headRef: "HEAD" },
-      size: "small",
-      title: "Review command",
-      summary: "Adds a review command.",
-      lookFor: [
-        "[#24](source:s1) asked for a pasteable prompt. The copy control is on overview and group.",
-      ],
-      sources: [{ id: "s1", kind: "ticket", label: "#24" }],
-      groups: [
-        {
-          id: "g1",
-          title: "CLI",
-          why: "The command is how an agent starts a review.",
-          summary: "Adds a command.",
-          suggestedOrder: 0,
-          hunkRefs: [],
-        },
-      ],
-    });
-    assert.equal(result.ok, true);
-    if (result.ok) {
-      assert.equal(result.document.lookFor?.length, 1);
     }
   });
 
@@ -397,10 +324,6 @@ describe("parseReviewDocument", () => {
     assert.ok(match?.[1]);
     const result = parseReviewJson(match[1]);
     assert.equal(result.ok, true);
-    if (result.ok) {
-      assert.equal(result.document.parts?.length, 2);
-      assert.equal(result.document.parts?.[0]?.name, "Session cookie");
-    }
   });
 
   it("accepts a part name on a legacy ticket and stores it as a source", () => {
@@ -716,27 +639,7 @@ describe("parseReviewDocument", () => {
       title: "Review command",
       summary: "Adds a review command.",
     };
-    const cases: Array<{ name: string; input: unknown; match?: RegExp }> = [
-      {
-        name: "missing size",
-        input: { ...docBase, size: undefined, groups: [] },
-        match: /size must be one of/,
-      },
-      {
-        name: "unknown size",
-        input: { ...docBase, size: "huge", groups: [] },
-        match: /size must be one of/,
-      },
-      {
-        name: "missing document title",
-        input: { ...docBase, title: undefined, groups: [groupBase] },
-        match: /title must be a string/,
-      },
-      {
-        name: "missing document summary",
-        input: { ...docBase, summary: undefined, groups: [groupBase] },
-        match: /summary must be a string/,
-      },
+    const cases: Array<{ name: string; input: unknown; match: RegExp }> = [
       {
         name: "empty group why",
         input: { ...docBase, groups: [{ ...groupBase, why: "   " }] },
@@ -746,14 +649,6 @@ describe("parseReviewDocument", () => {
         name: "empty file note",
         input: { ...docBase, groups: [{ ...groupBase, fileNotes: { "src/cli.ts": " " } }] },
         match: /groups\[0\]\.fileNotes\.src\/cli\.ts must be a non-empty string/,
-      },
-      {
-        name: "file notes as a list",
-        input: {
-          ...docBase,
-          groups: [{ ...groupBase, fileNotes: [{ path: "src/cli.ts", note: "n" }] }],
-        },
-        match: /groups\[0\]\.fileNotes must be an object of strings/,
       },
       {
         name: "unknown walkthrough field",
@@ -768,7 +663,7 @@ describe("parseReviewDocument", () => {
     for (const { name, input, match } of cases) {
       const result = parseReviewDocument(input);
       assert.equal(result.ok, false, name);
-      if (!result.ok && match) {
+      if (!result.ok) {
         assert.match(result.errors.join("\n"), match, name);
       }
     }

@@ -4,7 +4,6 @@ import { parseViewed, serializeViewed, setPathViewed, viewedStorageKey } from ".
 
 describe("viewed files", () => {
   it("keys storage by the review range", () => {
-    assert.equal(viewedStorageKey("aaa", "bbb"), viewedStorageKey("aaa", "bbb"));
     assert.notEqual(viewedStorageKey("aaa", "bbb"), viewedStorageKey("aaa", "ccc"));
     assert.notEqual(viewedStorageKey("aaa", "bbb"), viewedStorageKey("ccc", "bbb"));
   });

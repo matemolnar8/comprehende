@@ -389,8 +389,8 @@ describe("wordMarks", () => {
   });
 
   it("does not count a match of punctuation as kept text", () => {
-    const marks = wordMarks(["Alpha, beta (gamma)."], ["One, two (three)."]);
-    assert.deepEqual(marks, { old: [[]], new: [[]] });
+    const marks = wordMarks(["Keep the old (a), (b) list."], ["Keep the old (c), (d) list."]);
+    assert.deepEqual(marks.new, [[{ from: 14, to: 20 }]]);
   });
 
   it("marks a long text with nothing in common without a time limit", () => {

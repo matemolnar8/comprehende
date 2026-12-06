@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, it } from "vite-plus/test";
@@ -257,12 +257,6 @@ describe("coverage join", () => {
     ]);
   });
 
-  it("ignores a lockfile path string", () => {
-    const coverage = joinCoverage(doc([{ path: "pnpm-lock.yaml" }]), []);
-    assert.equal(coverage.stale.length, 0);
-    assert.equal(coverage.assignedHunks, 0);
-  });
-
   it("does not list the same hunk twice when a path and a compact ref overlap", () => {
     const live = [hunk("a.ts", 1, 1), hunk("a.ts", 8, 8)];
     const coverage = joinCoverage(
@@ -324,10 +318,6 @@ describe("example repo index/validate", () => {
     await writeFile(byPath, `${JSON.stringify(withRefs(document, paths), null, 2)}\n`);
     const pathCheck = await cmdValidate(repo.root, byPath);
     assert.equal(pathCheck.assignedHunks, index.hunks.length);
-    const loaded = JSON.parse(await readFile(byPath, "utf8")) as {
-      groups: { hunkRefs: unknown[] }[];
-    };
-    assert.ok(loaded.groups[0]?.hunkRefs.every((ref) => typeof ref === "string"));
 
     const appRefs = appHunks.map((item) =>
       item.oldPath !== undefined

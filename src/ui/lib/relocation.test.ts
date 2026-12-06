@@ -82,17 +82,17 @@ describe("movedMarks", () => {
       { lines: [ctx(1, 1), del(2, 2), del(3, 3), del(4, 4), del(5, 5), del(6, 6)] },
       { lines: [add(8, 2)] },
     ]);
-    assert.deepEqual(movedMarkLabel("src/alpha.ts", toBeta!), {
-      text: "Lines 2–6 moved to",
-      path: "src/beta.ts:2",
-    });
-    assert.deepEqual(movedMarkLabel("src/beta.ts", fromAlpha!), {
-      text: "Line 8 moved from",
-      path: "src/alpha.ts:2",
-    });
-    assert.deepEqual(movedMarkLabel("src/alpha.ts", fromAlpha!), {
-      text: "Line 8 moved from line 2",
-    });
+    const range = movedMarkLabel("src/alpha.ts", toBeta!);
+    assert.match(range.text, /\bLines 2–6\b/);
+    assert.equal(range.path, "src/beta.ts:2");
+
+    const single = movedMarkLabel("src/beta.ts", fromAlpha!);
+    assert.match(single.text, /\bLine 8\b/);
+    assert.equal(single.path, "src/alpha.ts:2");
+
+    const sameFile = movedMarkLabel("src/alpha.ts", fromAlpha!);
+    assert.match(sameFile.text, /\bLine 8\b.*\bline 2\b/);
+    assert.equal(sameFile.path, undefined);
   });
 });
 

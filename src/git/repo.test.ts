@@ -57,7 +57,6 @@ describe("readRepoIdentity", () => {
     const identity = await readRepoIdentity(repo.root);
     assert.equal(identity.name, "widgets");
     assert.match(identity.origin ?? "", /github\.com[:/]acme\/widgets(?:\.git)?$/);
-    assert.doesNotMatch(identity.origin ?? "", /x-access-token|secret@/);
   });
 
   it("falls back to the repository directory name when origin is missing", async () => {

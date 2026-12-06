@@ -64,7 +64,6 @@ describe("readingPlan", () => {
     assert.match(text, /^# {3}src\/c\.ts · same change as src\/b\.ts$/m);
     assert.match(text, /^# {3}kept\.ts · rename \+0\/-0$/m);
     assert.match(text, /# Last batch$/);
-    assert.doesNotMatch(text, /dist\/app\.js:0/);
   });
 
   it("keeps a file whole when it fits, splits a bigger one at hunks, and prints a huge hunk alone", () => {

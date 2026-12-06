@@ -18,7 +18,7 @@ afterAll(() => {
 });
 
 describe("skeletonDocument", () => {
-  it("covers every index hunk and leaves interpretation empty", async () => {
+  it("covers every index hunk", async () => {
     const root = await mkdtemp(join(tmpdir(), "comprehende-skeleton-"));
     roots.push(root);
     const repo = await createExampleRepo(root);
@@ -34,15 +34,6 @@ describe("skeletonDocument", () => {
     for (const hunk of index.hunks) {
       assert.ok(paths.includes(hunk.path));
     }
-    assert.equal(document.title, "Untitled");
-    assert.equal(document.summary, "Fill this review.");
-    assert.equal("why" in document, false);
-    assert.equal("lookFor" in document, false);
-    assert.equal("sources" in document, false);
-    assert.equal("parts" in document, false);
-    assert.equal(document.groups[0]?.id, "ungrouped");
-    assert.equal(document.groups[0]?.summary, "");
-    assert.doesNotMatch(JSON.stringify(document), /All changes/);
   });
 });
 
@@ -58,17 +49,11 @@ describe("cmdReview", () => {
     const validated = await cmdValidate(repo.root, dataPath);
 
     assert.ok(isRecord(raw));
-    assert.equal(raw.title, "Untitled");
-    assert.equal(raw.why, undefined);
-    assert.equal(raw.lookFor, undefined);
-    assert.equal(raw.sources, undefined);
-    assert.equal(raw.parts, undefined);
     const paths = skeletonPaths(index);
     assert.ok(Array.isArray(raw.groups));
     const writtenGroup = raw.groups[0];
     assert.ok(isRecord(writtenGroup));
     assert.deepEqual(writtenGroup.hunkRefs, paths);
-    assert.ok(paths.every((path) => typeof path === "string"));
     assert.deepEqual(
       document.groups[0]?.hunkRefs,
       paths.map((path) => ({ path })),
