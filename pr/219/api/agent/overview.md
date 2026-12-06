@@ -5,7 +5,7 @@ Answer questions about this git change.
 When no question follows this paste, explain this change.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify 818e31a91156cc43fc01b73dd487a58c2ef4c2eb` and `git rev-parse --verify 47a37182e6e0f7ddd609d6611582d50eabfc59f9` in this repository.
+   Run `git rev-parse --verify 818e31a91156cc43fc01b73dd487a58c2ef4c2eb` and `git rev-parse --verify ff8bcb03b9f88fce635a9b492f13d501e1c572d3` in this repository.
    Done when both objects exist.
 
 2. Choose the relevant review concerns.
@@ -24,15 +24,16 @@ Origin: git@github.com:matemolnar8/comprehende.git
 
 base (merge-base)  818e31a91156cc43fc01b73dd487a58c2ef4c2eb
 
-head               47a37182e6e0f7ddd609d6611582d50eabfc59f9
+head               ff8bcb03b9f88fce635a9b492f13d501e1c572d3
 
-Named refs at pin: origin/main ... t3/skill-structure-checks
+Named refs at pin: origin/main ... origin/t3/skill-structure-checks
 
 Read the diff:
 
-git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb 47a37182e6e0f7ddd609d6611582d50eabfc59f9
+git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb ff8bcb03b9f88fce635a9b492f13d501e1c572d3
 
 Commits:
+- ff8bcb03 Skill checks: catch repeated step numbers and short show calls
 - 47a37182 Skill: check step refs, reference links, CLI calls and limits
 - addc63a8 Schema: name the questions limit QUESTIONS_MAX
 
@@ -42,6 +43,8 @@ Sources:
   https://github.com/matemolnar8/comprehende/commit/47a37182
 - commit Schema: name the questions limit QUESTIONS_MAX
   https://github.com/matemolnar8/comprehende/commit/addc63a8
+- commit Skill checks: catch repeated step numbers and short show calls
+  https://github.com/matemolnar8/comprehende/commit/ff8bcb03
 
 The title:
 
@@ -56,7 +59,7 @@ The what (medium):
 A test and `pnpm check:skill` catch broken cross-references inside the skill.
 
 Things to check:
-- The [commit](source:s2) says the new checks cover the rules of the dropped prose test; at head, nothing asserts that SKILL.md still says `npx skills update` or `Do not run that command`, and nothing asserts the `skillPaths` locations. `npm view comprehende version` is still pinned in `scripts/eval/skill.test.ts`.
+- The [commit](source:s2) says the new checks cover the rules of the dropped prose test; at head, no test asserts that SKILL.md still says `npx skills update` or `Do not run that command`, and none asserts the `skillPaths` locations. `scripts/install-local-skill.ts` throws when the update hint changes, and `scripts/eval/skill.test.ts` still pins `npm view comprehende version`.
 
 ## Review concerns
 
@@ -68,7 +71,7 @@ Things to check:
 
 ### 02 Skill structure checks (`structure-checks`)
 
-`skillStructureErrors` checks step references, reference reachability, CLI calls, reference pins, and schema limits; `check-skill-sync.ts` and a vitest run it.
+`skillStructureErrors` checks step numbering and references, reference reachability, CLI calls (also short `show --hunk` spans), reference pins, and schema limits; `check-skill-sync.ts` and a vitest run it.
 
 Attention (tradeoff):
 `SCHEMA_LIMITS` matches exact SKILL.md phrases such as `holds at most (\w+) questions?`. A rewording that drops a phrase fails with `SKILL.md no longer matches ...; update SCHEMA_LIMITS`, so whoever edits the skill also edits this table. The gain is that a number in the skill cannot drift from `QUESTIONS_MAX`, `NOTES_MAX`, or `FOCUS_MAX_LINES` unnoticed.
