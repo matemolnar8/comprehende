@@ -260,7 +260,7 @@ describe("serve API", () => {
     assert.equal((await fetch(`${second.url}/api/health`)).status, 200);
   });
 
-  it("keeps serving the UI it started with after the UI folder is rebuilt", async () => {
+  it("serves a rebuilt UI, and the start-up copy of files the rebuild removed", async () => {
     const root = await mkdtemp(join(tmpdir(), "comprehende-serve-ui-"));
     roots.push(root);
     const repo = await createExampleRepo(root);
@@ -278,6 +278,9 @@ describe("serve API", () => {
     const index = await fetch(`${running.url}/`);
     assert.equal(index.status, 200);
     assert.equal(await index.text(), "<!doctype html>\n");
+    await mkdir(uiRoot);
+    await writeFile(join(uiRoot, "index.html"), "<!doctype html>\n<!-- new -->\n");
+    assert.equal(await (await fetch(`${running.url}/`)).text(), "<!doctype html>\n<!-- new -->\n");
     const chunk = await fetch(`${running.url}/assets/chunk-old.js`);
     assert.equal(chunk.status, 200);
     assert.equal(chunk.headers.get("content-type"), "text/javascript; charset=utf-8");

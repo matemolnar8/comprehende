@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { extname, join, relative, sep } from "node:path";
 import { ApiError } from "../api/error.ts";
 import {
@@ -54,7 +55,8 @@ export type RunningServer = {
 
 /** Starts on `opts.port`, or on the next free port when it is taken. `port: 0` picks any free port. */
 export async function startServer(opts: ServeOptions): Promise<RunningServer> {
-  const ui = readUi(opts.uiRoot ?? join(findPackageRoot(), "dist/ui"));
+  const uiRoot = opts.uiRoot ?? join(findPackageRoot(), "dist/ui");
+  const ui = { root: uiRoot, startup: readUi(uiRoot) };
   const pin = opts.pin ?? (await pinReviewSource(opts.cwd, opts.dataPath));
   const bound: ServeOptions = { ...opts, pin };
   const server = createServer((req, res) => {
@@ -64,12 +66,14 @@ export async function startServer(opts: ServeOptions): Promise<RunningServer> {
 }
 
 type UiFiles = ReadonlyMap<string, Buffer>;
-
 /**
- * Reads the whole UI into memory once. `pnpm build` empties `dist/ui` and
- * replaces the hashed chunks, which would break a running serve and the page
- * it already loaded.
+ * Serve reads the UI from disk, so a rebuild shows on reload. `pnpm build`
+ * empties `dist/ui` and replaces the hashed chunks, so a file missing on disk
+ * comes from the copy read at start: the build window and a page that still
+ * asks for old chunks both keep working.
  */
+type Ui = { root: string; startup: UiFiles | undefined };
+
 function readUi(root: string): UiFiles | undefined {
   if (!existsSync(root)) {
     return undefined;
@@ -116,7 +120,7 @@ async function handle(
   req: IncomingMessage,
   res: ServerResponse,
   opts: ServeOptions,
-  ui: UiFiles | undefined,
+  ui: Ui,
 ): Promise<void> {
   try {
     const url = new URL(req.url ?? "/", LOOPBACK_ORIGIN);
@@ -134,7 +138,7 @@ async function handle(
       sendSnapshot(res, 200, await renderResource(ctx, resource));
       return;
     }
-    serveUi(res, ui, url.pathname);
+    await serveUi(res, ui, url.pathname);
   } catch (error) {
     const status = error instanceof ApiError ? error.status : 500;
     const message = error instanceof Error ? error.message : String(error);
@@ -184,16 +188,16 @@ async function serveFileFromRoot(res: ServerResponse, root: string, path: string
   createReadStream(abs).pipe(res);
 }
 
-function serveUi(res: ServerResponse, ui: UiFiles | undefined, pathname: string): void {
-  if (ui === undefined) {
-    throw new ApiError(
-      503,
-      "UI is missing from this install. Reinstall comprehende from npm, or from a git checkout run `pnpm build`.",
-    );
-  }
+async function serveUi(res: ServerResponse, ui: Ui, pathname: string): Promise<void> {
   const path = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-  const body = ui.get(path);
+  const body = (await readUiFile(ui.root, path)) ?? ui.startup?.get(path);
   if (body === undefined) {
+    if (ui.startup === undefined && !existsSync(ui.root)) {
+      throw new ApiError(
+        503,
+        "UI is missing from this install. Reinstall comprehende from npm, or from a git checkout run `pnpm build`.",
+      );
+    }
     throw new ApiError(404, "not found");
   }
   res.writeHead(200, {
@@ -204,6 +208,17 @@ function serveUi(res: ServerResponse, ui: UiFiles | undefined, pathname: string)
     "content-length": body.byteLength,
   });
   res.end(body);
+}
+
+async function readUiFile(root: string, path: string): Promise<Buffer | undefined> {
+  if (!isSafePath(path)) {
+    throw new ApiError(400, "invalid path");
+  }
+  try {
+    return await readFile(resolveInsideRoot(root, path));
+  } catch {
+    return undefined;
+  }
 }
 
 /** Static file server for an exported site. No git. Used by tests to prove the folder is self-contained. */
