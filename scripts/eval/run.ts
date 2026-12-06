@@ -91,7 +91,7 @@ export async function runEval(argv: string[], packageRoot = findPackageRoot()): 
     const allowance = await checkMuseAllowance(packageRoot);
     console.error(allowance.message);
     if (!allowance.ok) {
-      return 1;
+      return 2;
     }
   }
   const stamp = new Date().toISOString().replaceAll(/[:.]/g, "-");
@@ -355,7 +355,7 @@ async function evalOneCase(opts: {
         producer = await runProducerOnce();
       }
       const producerError = attemptError(producer);
-      if (producerError !== undefined && !existsSync(reviewPath)) {
+      if (producerError !== undefined) {
         result.infraStop = classifyInfraError(opts.producer.agent, producerError);
       }
       if ("thrown" in producer) {
