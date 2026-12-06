@@ -25,15 +25,18 @@ export function agentMdGroupHref(group: string): string {
   return `groups/${encodeURIComponent(group)}.md`;
 }
 
-function apiRel(resource: ApiResource, encodeFiles: boolean): string {
-  const filePath = (path: string): string => (encodeFiles ? encodeFilePath(path) : path);
+function apiRel(resource: ApiResource, encoded: boolean): string {
+  const filePath = (path: string): string => (encoded ? encodeFilePath(path) : path);
+  const group = (id: string): string => (encoded ? encodeURIComponent(id) : groupFileName(id));
   switch (resource.kind) {
     case "review":
       return "api/review.json";
     case "agent-md":
-      return agentMdRel(resource);
+      return resource.target === "overview"
+        ? "api/agent/overview.md"
+        : `api/agent/groups/${group(resource.group)}.md`;
     case "hunks":
-      return `api/hunks/${encodeURIComponent(resource.group)}.json`;
+      return `api/hunks/${group(resource.group)}.json`;
     case "file":
       return `api/files/${resource.side}/${filePath(resource.path)}.json`;
     case "blame":
@@ -126,6 +129,21 @@ export function parseApiPath(pathname: string): ApiResource | undefined {
   return undefined;
 }
 
+/**
+ * A group id as one file name on any OS. Escaping `/` and `\` keeps an id such as `../x` inside
+ * the export folder, and escaping a `%` that looks like an escape keeps `a/b` and `a%2Fb` apart.
+ * A static host decodes the request, so a group whose id has an escaped character does not load.
+ */
+function groupFileName(id: string): string {
+  // oxlint-disable-next-line no-control-regex -- control characters are not valid in file names
+  return id.replace(/%(?=[0-9a-f]{2})|[/\\:*?"<>|\u0000-\u001f]/gi, percentEncode);
+}
+
+/** `encodeURIComponent` leaves `*` as it is, so every matched ASCII character is encoded here. */
+function percentEncode(char: string): string {
+  return `%${char.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`;
+}
+
 function encodeFilePath(path: string): string {
   return path.split("/").map(encodeURIComponent).join("/");
 }
@@ -136,13 +154,6 @@ function decodeSegment(segment: string): string {
   } catch {
     return segment;
   }
-}
-
-function agentMdRel(resource: Extract<ApiResource, { kind: "agent-md" }>): string {
-  if (resource.target === "overview") {
-    return "api/agent/overview.md";
-  }
-  return `api/agent/${agentMdGroupHref(resource.group)}`;
 }
 
 function jsonStem(file: string): string | undefined {

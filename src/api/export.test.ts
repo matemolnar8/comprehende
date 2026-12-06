@@ -8,7 +8,11 @@ import { rmSync } from "node:fs";
 import { cmdIndex } from "../cli/commands.ts";
 import { parseReviewJson } from "../schema/parse.ts";
 import { startServer, startStaticSite } from "../server/http.ts";
-import { reviewFileBody, writeCoveringDocument } from "../test/covering-document.ts";
+import {
+  coveringDocument,
+  reviewFileBody,
+  writeCoveringDocument,
+} from "../test/covering-document.ts";
 import { createExampleRepo, SECRET_ADD, SECRET_DEL } from "../test/example-repo.ts";
 import { listResources } from "./live.ts";
 import { apiHref } from "./paths.ts";
@@ -39,7 +43,11 @@ describe("export static site", () => {
     const repo = await createExampleRepo(join(root, "repo"));
     const dataPath = join(root, "review.json");
     const index = await cmdIndex(repo.root, repo.base, repo.head);
-    await writeCoveringDocument(dataPath, index);
+    // A static host decodes the request, so a group id with a space or an accent must still load.
+    const groupId = "all changes é";
+    const covering = coveringDocument(index);
+    const groups = covering.groups.map((group) => ({ ...group, id: groupId }));
+    await writeFile(dataPath, reviewFileBody({ ...covering, groups }));
 
     const uiRoot = join(root, "ui");
     await mkdir(uiRoot);
@@ -54,7 +62,7 @@ describe("export static site", () => {
     assert.equal(existsSync(join(outDir, ".git")), false);
     assert.equal(existsSync(join(outDir, "index.html")), true);
     assert.equal(existsSync(join(outDir, "api/agent/overview.md")), true);
-    assert.equal(existsSync(join(outDir, "api/agent/groups/all.md")), true);
+    assert.equal(existsSync(join(outDir, `api/agent/groups/${groupId}.md`)), true);
 
     const frozen = await startStaticSite(outDir, 0);
     servers.push(frozen.server);
