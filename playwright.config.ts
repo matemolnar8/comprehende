@@ -20,6 +20,7 @@ export default defineConfig({
     timezoneId: "UTC",
     reducedMotion: "reduce",
     actionTimeout: 5000,
+    navigationTimeout: 5000,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
