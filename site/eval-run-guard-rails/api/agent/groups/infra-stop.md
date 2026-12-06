@@ -5,12 +5,12 @@ Answer questions about this review concern.
 When no question follows this paste, explain this review concern.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify 818e31a91156cc43fc01b73dd487a58c2ef4c2eb` and `git rev-parse --verify bf9518c41cb648c96e455c594b1dfdfee6c2674f` in this repository.
+   Run `git rev-parse --verify 818e31a91156cc43fc01b73dd487a58c2ef4c2eb` and `git rev-parse --verify 80124a183b7cf6cb96a99a44cc848820a06fb822` in this repository.
    Done when both objects exist.
 
 2. Load the hunks.
    A hunk ref is a pointer into the live git diff at the pinned SHAs.
-   For each hunk ref, run `git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb bf9518c41cb648c96e455c594b1dfdfee6c2674f -- <path>` and keep the hunk whose header matches the @@ range.
+   For each hunk ref, run `git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb 80124a183b7cf6cb96a99a44cc848820a06fb822 -- <path>` and keep the hunk whose header matches the @@ range.
    Done when every hunk ref has a matching live hunk.
 
 3. Answer from live git.
@@ -25,13 +25,13 @@ Origin: git@github.com:matemolnar8/comprehende.git
 
 base (merge-base)  818e31a91156cc43fc01b73dd487a58c2ef4c2eb
 
-head               bf9518c41cb648c96e455c594b1dfdfee6c2674f
+head               80124a183b7cf6cb96a99a44cc848820a06fb822
 
 Named refs at pin: origin/main ... origin/t3/eval-run-guard-rails
 
 Read the diff:
 
-git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb bf9518c41cb648c96e455c594b1dfdfee6c2674f
+git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb 80124a183b7cf6cb96a99a44cc848820a06fb822
 
 Review concern 02 of 05: Stop on quota or login (`infra-stop`)
 
@@ -58,7 +58,7 @@ Hunk refs for this concern:
 - scripts/eval/musecode.ts@318+391
 - scripts/eval/musecode.ts@329+402
 - scripts/eval/musecode.ts@340+413
-- scripts/eval/musecode.ts@427+500
+- scripts/eval/musecode.ts@427+502
 - scripts/eval/musecode.test.ts
 - scripts/eval/run.ts@23+23
 - scripts/eval/run.ts@82+86

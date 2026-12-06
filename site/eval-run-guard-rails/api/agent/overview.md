@@ -5,7 +5,7 @@ Answer questions about this git change.
 When no question follows this paste, explain this change.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify 818e31a91156cc43fc01b73dd487a58c2ef4c2eb` and `git rev-parse --verify bf9518c41cb648c96e455c594b1dfdfee6c2674f` in this repository.
+   Run `git rev-parse --verify 818e31a91156cc43fc01b73dd487a58c2ef4c2eb` and `git rev-parse --verify 80124a183b7cf6cb96a99a44cc848820a06fb822` in this repository.
    Done when both objects exist.
 
 2. Choose the relevant review concerns.
@@ -24,15 +24,16 @@ Origin: git@github.com:matemolnar8/comprehende.git
 
 base (merge-base)  818e31a91156cc43fc01b73dd487a58c2ef4c2eb
 
-head               bf9518c41cb648c96e455c594b1dfdfee6c2674f
+head               80124a183b7cf6cb96a99a44cc848820a06fb822
 
 Named refs at pin: origin/main ... origin/t3/eval-run-guard-rails
 
 Read the diff:
 
-git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb bf9518c41cb648c96e455c594b1dfdfee6c2674f
+git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb 80124a183b7cf6cb96a99a44cc848820a06fb822
 
 Commits:
+- 80124a18 Eval: a muse that exits before reading the key fails its trial, not the run
 - bf9518c4 Eval: type the lost-trial infraStop as InfraStop
 - 156a6aef Eval: a quota or login failure is a lost trial even after a review
 - f469c027 Eval: a spent Muse window exits 2; a producer quota error stops the run even after a review
