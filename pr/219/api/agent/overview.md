@@ -5,7 +5,7 @@ Answer questions about this git change.
 When no question follows this paste, explain this change.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify 818e31a91156cc43fc01b73dd487a58c2ef4c2eb` and `git rev-parse --verify ff8bcb03b9f88fce635a9b492f13d501e1c572d3` in this repository.
+   Run `git rev-parse --verify 5c8d19b8fb10155bfae6dac665737e878ccfc0dd` and `git rev-parse --verify ee5199c470412323119171791e24d29b06cdcbc1` in this repository.
    Done when both objects exist.
 
 2. Choose the relevant review concerns.
@@ -22,18 +22,23 @@ When no question follows this paste, explain this change.
 Repository: comprehende
 Origin: git@github.com:matemolnar8/comprehende.git
 
-base (merge-base)  818e31a91156cc43fc01b73dd487a58c2ef4c2eb
+base (merge-base)  5c8d19b8fb10155bfae6dac665737e878ccfc0dd
 
-head               ff8bcb03b9f88fce635a9b492f13d501e1c572d3
+head               ee5199c470412323119171791e24d29b06cdcbc1
 
-Named refs at pin: origin/main ... origin/t3/skill-structure-checks
+Named refs at pin: origin/main ... HEAD
 
 Read the diff:
 
-git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb ff8bcb03b9f88fce635a9b492f13d501e1c572d3
+git diff --find-renames 5c8d19b8fb10155bfae6dac665737e878ccfc0dd ee5199c470412323119171791e24d29b06cdcbc1
 
 Commits:
+- ee5199c4 Skill checks: guard SKILL_UPDATE_HINT shared with install-local-skill
+- 5c8d19b8 Merge pull request #226 from matemolnar8/t3/trim-tests
+- db136ce8 Tests: restore four guards the trim dropped
 - ff8bcb03 Skill checks: catch repeated step numbers and short show calls
+- 307cd903 Cleanup: delete dead code that only tests kept alive
+- 1fe0e681 Tests: drop tests that repeat the code, the types, or another test
 - 47a37182 Skill: check step refs, reference links, CLI calls and limits
 - addc63a8 Schema: name the questions limit QUESTIONS_MAX
 
@@ -45,6 +50,8 @@ Sources:
   https://github.com/matemolnar8/comprehende/commit/addc63a8
 - commit Skill checks: catch repeated step numbers and short show calls
   https://github.com/matemolnar8/comprehende/commit/ff8bcb03
+- commit Skill checks: guard SKILL_UPDATE_HINT shared with install-local-skill
+  https://github.com/matemolnar8/comprehende/commit/ee5199c4
 
 The title:
 
@@ -56,10 +63,10 @@ In [about 13 sessions](source:s1), only LLM reviewers caught skill drift: wrong 
 
 The what (medium):
 
-A test and `pnpm check:skill` catch broken cross-references inside the skill.
+A test and `pnpm check:skill` catch broken cross-references inside the skill and guard the update-hint sentence rewritten by `install-local-skill.ts`.
 
 Things to check:
-- The [commit](source:s2) says the new checks cover the rules of the dropped prose test; at head, no test asserts that SKILL.md still says `npx skills update` or `Do not run that command`, and none asserts the `skillPaths` locations. `scripts/install-local-skill.ts` throws when the update hint changes, and `scripts/eval/skill.test.ts` still pins `npm view comprehende version`.
+- The dropped prose test in `src/schema/skill-sync.test.ts` also asserted `skillPaths` locations directly; `SKILL_UPDATE_HINT` is now checked in `skillStructureErrors`, and the real-skill test loads through `skillPaths`.
 
 ## Review concerns
 
@@ -71,7 +78,7 @@ Things to check:
 
 ### 02 Skill structure checks (`structure-checks`)
 
-`skillStructureErrors` checks step numbering and references, reference reachability, CLI calls (also short `show --hunk` spans), reference pins, and schema limits; `check-skill-sync.ts` and a vitest run it.
+`skillStructureErrors` checks step numbering and references, reference reachability, CLI calls (also short `show --hunk` spans), reference pins, schema limits, and the shared `SKILL_UPDATE_HINT` sentence; `check-skill-sync.ts` and a vitest run it.
 
 Attention (tradeoff):
 `SCHEMA_LIMITS` matches exact SKILL.md phrases such as `holds at most (\w+) questions?`. A rewording that drops a phrase fails with `SKILL.md no longer matches ...; update SCHEMA_LIMITS`, so whoever edits the skill also edits this table. The gain is that a number in the skill cannot drift from `QUESTIONS_MAX`, `NOTES_MAX`, or `FOCUS_MAX_LINES` unnoticed.
