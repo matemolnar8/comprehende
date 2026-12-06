@@ -1,64 +1,24 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
-import { agentClipboardPrompt, agentMd, formatHunkRef, isImageSlot } from "./agent-md.ts";
+import { agentClipboardPrompt, agentMd } from "./agent-md.ts";
 import type { ApiReview } from "./types.ts";
 
 const baseSha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const headSha = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
-describe("hunk refs", () => {
-  it("formats headers and detects image slots", () => {
-    const formatCases: Array<{ ref: Parameters<typeof formatHunkRef>[0]; expected: string }> = [
-      {
-        ref: { path: "src/auth/session.ts", oldStart: 1, oldLines: 20, newStart: 1, newLines: 40 },
-        expected: "src/auth/session.ts @@ -1,20 +1,40 @@",
-      },
-      {
-        ref: {
-          path: "src/helpers.ts",
-          oldPath: "src/util.ts",
-          oldStart: 4,
-          oldLines: 8,
-          newStart: 4,
-          newLines: 12,
-        },
-        expected: "src/util.ts -> src/helpers.ts @@ -4,8 +4,12 @@",
-      },
-    ];
-    for (const { ref, expected } of formatCases) {
-      assert.equal(formatHunkRef(ref), expected);
-    }
-
-    const slotCases: Array<{ ref: Parameters<typeof isImageSlot>[0]; expected: boolean }> = [
-      {
-        ref: { path: "assets/dot.png", oldStart: 0, oldLines: 0, newStart: 0, newLines: 0 },
-        expected: true,
-      },
-      {
-        ref: { path: "src/app.ts", oldStart: 1, oldLines: 3, newStart: 1, newLines: 8 },
-        expected: false,
-      },
-    ];
-    for (const { ref, expected } of slotCases) {
-      assert.equal(isImageSlot(ref), expected);
-    }
-  });
-});
-
 describe("agentClipboardPrompt", () => {
-  it("points at the markdown URL without patch text", () => {
+  it("ends on the URL when there is no question", () => {
     const url = "http://127.0.0.1:4567/api/agent/overview.md";
-    const prompt = agentClipboardPrompt(url);
-    assert.ok(prompt.includes(url));
-    assert.equal(prompt.includes("git diff"), false);
+    assert.ok(agentClipboardPrompt(url).endsWith(url));
   });
 
   it("appends one question after the URL", () => {
     const url = "http://127.0.0.1:4567/api/agent/groups/cookie.md";
-    assert.equal(
-      agentClipboardPrompt(url, "Why `Lax` and not `Strict`?"),
-      `Answer the following questions by using ${url}: Why \`Lax\` and not \`Strict\`?`,
-    );
+    const question = "Why `Lax` and not `Strict`?";
+    const prompt = agentClipboardPrompt(url, question);
+    assert.ok(prompt.indexOf(url) >= 0);
+    assert.ok(prompt.endsWith(question));
+    assert.ok(prompt.indexOf(url) < prompt.indexOf(question));
   });
 });
 
@@ -76,10 +36,8 @@ describe("agentMd", () => {
     assert.ok(prompt.indexOf("## Pin") < prompt.indexOf("## Review concerns"));
     assert.ok(prompt.includes("groups/cookie.md"));
     assert.ok(prompt.includes("groups/login.md"));
-    assert.ok(prompt.includes("Things to check:"));
-    assert.ok(prompt.includes("Questions:\n- Why does the helper throw"));
-    assert.equal(prompt.match(/Questions:/g)?.length, 1);
     assert.ok(prompt.includes("Overview and group both have CopyPrompt."));
+    assert.ok(prompt.includes("- Why does the helper throw instead of forcing `httpOnly`?"));
     assert.equal(prompt.includes("+++"), false);
     assert.equal(prompt.includes("Hunk refs:"), false);
     assert.doesNotMatch(prompt, /@@ -\d/);
@@ -122,8 +80,6 @@ describe("agentMd", () => {
     review.commits = [];
     const prompt = agentMd(review, { kind: "agent-md", target: "overview" });
     assert.ok(prompt !== null);
-    assert.doesNotMatch(prompt, /Ticket #24 needs a prompt a coding agent can paste/);
-    assert.doesNotMatch(prompt, /Tickets:/);
     assert.doesNotMatch(prompt, /Sources:/);
     assert.doesNotMatch(prompt, /Things to check:/);
     assert.doesNotMatch(prompt, /Unassigned live hunks/);

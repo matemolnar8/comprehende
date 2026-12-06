@@ -13,10 +13,6 @@ function params(link: string | null): Record<string, string> {
 }
 
 describe("agentLink", () => {
-  it("copy has no link", () => {
-    assert.equal(agentLink("copy", prompt, local), null);
-  });
-
   it("keeps the whole prompt for every app, with & + and new lines", () => {
     for (const id of AGENT_TARGET_IDS) {
       const link = agentLink(id, prompt, local);

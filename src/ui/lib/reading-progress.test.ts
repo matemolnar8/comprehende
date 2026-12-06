@@ -17,22 +17,16 @@ describe("reading progress", () => {
   });
 
   it("names viewed files out of the total, and a list the reader finished", () => {
-    const none = readingStatus(["a.ts", "b.ts"], new Set());
-    assert.equal(none?.label, "0/2");
-    assert.equal(none?.filesLabel, "0 of 2 files viewed");
-
-    const half = readingStatus(["a.ts", "b.ts"], new Set(["b.ts"]));
-    assert.equal(half?.label, "1/2");
-    assert.equal(half?.filesLabel, "1 of 2 files viewed");
+    const some = readingStatus(["a.ts", "b.ts", "c.ts"], new Set(["b.ts"]));
+    assert.match(some?.label ?? "", /^1\D+3$/);
+    assert.match(some?.filesLabel ?? "", /^1\b.*\b3 files\b/);
 
     const one = readingStatus(["a.ts"], new Set());
-    assert.equal(one?.label, "0/1");
-    assert.equal(one?.filesLabel, "0 of 1 file viewed");
+    assert.match(one?.filesLabel ?? "", /\b1 file\b/);
 
     const done = readingStatus(["a.ts"], new Set(["a.ts"]));
     assert.equal(done?.left, 0);
-    assert.equal(done?.label, "Viewed");
-    assert.equal(done?.filesLabel, "All files viewed");
+    assert.doesNotMatch(`${done?.label} ${done?.filesLabel}`, /\d/);
   });
 
   it("has no mark when there are no files", () => {

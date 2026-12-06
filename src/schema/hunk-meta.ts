@@ -1,8 +1,3 @@
-export function hunkRangeLabel(header: string): string {
-  const match = /^(@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@)/.exec(header);
-  return match?.[1] ?? header;
-}
-
 export function addedSymbols(addedLines: string[]): string[] {
   const names: string[] = [];
   const pattern =

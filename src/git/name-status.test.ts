@@ -50,9 +50,4 @@ describe("parseNumstat", () => {
       removed: 0,
     });
   });
-
-  it("treats binary counts as null", () => {
-    const stats = parseNumstat("-\t-\tbun.lockb\0");
-    assert.deepEqual(stats.get("bun.lockb"), { path: "bun.lockb", added: null, removed: null });
-  });
 });

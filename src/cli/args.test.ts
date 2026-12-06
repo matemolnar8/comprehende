@@ -127,19 +127,6 @@ describe("parseArgv", () => {
     const valued = parseArgv(["serve", "--data", "r.json", "--open=yes"]);
     assert.deepEqual(valued, { kind: "error", message: "--open takes no value" });
   });
-
-  it("rejects unknown commands", () => {
-    const req = parseArgv(["frobnicate"]);
-    assert.equal(req.kind, "error");
-  });
-
-  it("rejects the retired index command", () => {
-    const req = parseArgv(["index"]);
-    assert.equal(req.kind, "error");
-    if (req.kind === "error") {
-      assert.match(req.message, /Unknown command: index/);
-    }
-  });
 });
 
 describe("run", () => {

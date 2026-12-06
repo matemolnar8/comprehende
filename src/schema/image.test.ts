@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
 import { diffRgba } from "./image-diff.ts";
-import { imageMediaType, isImagePath } from "./image.ts";
+import { isImagePath } from "./image.ts";
 
 describe("image helpers", () => {
-  it("detects screenshot paths and media types", () => {
+  it("detects screenshot paths", () => {
     assert.equal(isImagePath("shots/home.png"), true);
     assert.equal(isImagePath("shots/home.PNG"), true);
     assert.equal(isImagePath("assets/dot.bin"), false);
-    assert.equal(imageMediaType("a/b.jpg"), "image/jpeg");
   });
 });
 

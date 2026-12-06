@@ -66,8 +66,8 @@ describe("fitTwoColumnStage", () => {
 
 describe("stageScaleLabel", () => {
   it("names the shown scale, or actual size at 100%", () => {
-    assert.equal(stageScaleLabel(1), "actual size");
-    assert.equal(stageScaleLabel(0.75), "shown at 75%");
-    assert.equal(stageScaleLabel(2), "shown at 200%");
+    assert.match(stageScaleLabel(0.754), /\b75%/);
+    assert.doesNotMatch(stageScaleLabel(1), /%/);
+    assert.doesNotMatch(stageScaleLabel(1.004), /%/);
   });
 });

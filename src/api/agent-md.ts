@@ -1,6 +1,5 @@
-import { formatHunkRef } from "../schema/identity.ts";
 import { padIndex, sizeLabel } from "../schema/types.ts";
-import type { Attention, HunkRef } from "../schema/types.ts";
+import type { Attention } from "../schema/types.ts";
 import { agentMdGroupHref } from "./paths.ts";
 import type { ApiResource } from "./paths.ts";
 import type { ApiReview } from "./types.ts";
@@ -8,12 +7,6 @@ import type { ApiReview } from "./types.ts";
 export const AGENT_MD_MEDIA_TYPE = "text/markdown; charset=utf-8";
 
 export type AgentMdResource = Extract<ApiResource, { kind: "agent-md" }>;
-
-export { formatHunkRef };
-
-export function isImageSlot(ref: HunkRef): boolean {
-  return ref.oldStart === 0 && ref.oldLines === 0 && ref.newStart === 0 && ref.newLines === 0;
-}
 
 export function agentClipboardPrompt(url: string, question?: string): string {
   const prompt = `Answer the following questions by using ${url}`;

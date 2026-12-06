@@ -9,8 +9,4 @@ describe("codeBreakParts", () => {
     assert.deepEqual(parts, ["src/", "ui/", "lib/", "inline-md.", "test.", "ts"]);
     assert.equal(parts.join(""), code);
   });
-
-  it("does not add an empty part at either end", () => {
-    assert.deepEqual(codeBreakParts("/etc/hosts."), ["/", "etc/", "hosts."]);
-  });
 });

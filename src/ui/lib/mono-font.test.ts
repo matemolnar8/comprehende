@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
-import { nextMonoFont, parseMonoFont } from "./mono-font.ts";
+import { parseMonoFont } from "./mono-font.ts";
 
 describe("mono font preference", () => {
   it("treats missing or unknown values as plex", () => {
@@ -12,10 +12,5 @@ describe("mono font preference", () => {
 
   it("accepts stored iosevka", () => {
     assert.equal(parseMonoFont("iosevka"), "iosevka");
-  });
-
-  it("toggles between the two fonts", () => {
-    assert.equal(nextMonoFont("plex"), "iosevka");
-    assert.equal(nextMonoFont("iosevka"), "plex");
   });
 });

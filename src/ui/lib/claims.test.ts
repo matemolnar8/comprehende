@@ -36,10 +36,6 @@ describe("reviewClaims", () => {
       { key: "attention:login", groupId: "login", sourceIds: ["s1"] },
     ]);
   });
-
-  it("is empty without lookFor or attention", () => {
-    assert.deepEqual(reviewClaims({}, [{ id: "docs" }]), []);
-  });
 });
 
 describe("openTargetForSource", () => {

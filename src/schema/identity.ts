@@ -87,11 +87,6 @@ export function hunkKey(ref: Pick<HunkRef, "path" | "oldPath" | "oldStart" | "ne
   return `${oldPath}\0${ref.path}\0${ref.oldStart}\0${ref.newStart}`;
 }
 
-export function formatHunkRef(ref: HunkRef): string {
-  const rename = ref.oldPath !== undefined ? `${ref.oldPath} -> ` : "";
-  return `${rename}${ref.path} @@ -${ref.oldStart},${ref.oldLines} +${ref.newStart},${ref.newLines} @@`;
-}
-
 /** A ref as review.json writes it, read back. Throws on a string the schema would reject. */
 export function parseStoredHunkRef(value: string): ReviewHunkRef {
   const parsed = parseHunkRefString(value);

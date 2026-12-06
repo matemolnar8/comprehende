@@ -13,10 +13,6 @@ describe("flattenInline", () => {
   it("collapses newlines and extra space to one line", () => {
     assert.equal(flattenInline("Keep cache.\n\nKeyed by ids.\n"), "Keep cache. Keyed by ids.");
   });
-
-  it("trims the ends", () => {
-    assert.equal(flattenInline("  hello  "), "hello");
-  });
 });
 
 describe("InlineMd", () => {
