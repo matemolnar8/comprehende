@@ -67,9 +67,10 @@ export async function startServer(opts: ServeOptions): Promise<RunningServer> {
 
 /**
  * Serve reads the UI from disk, so a rebuild shows on reload. `pnpm build`
- * empties `dist/ui` and writes every file again, so a file missing on disk
- * comes from the copy read at start: the build window and a page that still
- * asks for old chunks both keep working.
+ * empties `dist/ui` and writes every file again, so a file missing on disk,
+ * and every `/assets/` name, comes from the copy read at start when it has
+ * one: the build window and a page that still asks for old chunks both keep
+ * working.
  */
 type Ui = { root: string; startup: ReadonlyMap<string, Buffer> };
 
@@ -197,12 +198,11 @@ async function serveFileFromRoot(res: ServerResponse, root: string, path: string
 
 async function serveUi(res: ServerResponse, ui: Ui, pathname: string): Promise<void> {
   const path = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-  const hashed = pathname.startsWith("/assets/");
   // A hashed name changes with its content, so the start-up copy is right for every name it
-  // holds, and it never catches a file the build is still writing.
-  const body = hashed
-    ? (ui.startup.get(path) ?? (await readUiFile(ui.root, path)))
-    : ((await readUiFile(ui.root, path)) ?? ui.startup.get(path));
+  // holds, and it never catches a file the build is still writing. Only such a copy is safe to
+  // cache forever.
+  const startupAsset = pathname.startsWith("/assets/") ? ui.startup.get(path) : undefined;
+  const body = startupAsset ?? (await readUiFile(ui.root, path)) ?? ui.startup.get(path);
   if (body === undefined) {
     if (ui.startup.size === 0 && !existsSync(ui.root)) {
       throw new ApiError(
@@ -214,7 +214,8 @@ async function serveUi(res: ServerResponse, ui: Ui, pathname: string): Promise<v
   }
   res.writeHead(200, {
     "content-type": MIME[extname(path)] ?? "application/octet-stream",
-    "cache-control": hashed ? "public, max-age=31536000, immutable" : "no-store",
+    "cache-control":
+      startupAsset === undefined ? "no-store" : "public, max-age=31536000, immutable",
     "content-length": body.byteLength,
   });
   res.end(body);

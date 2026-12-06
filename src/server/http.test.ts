@@ -289,8 +289,13 @@ describe("serve API", () => {
     await writeFile(join(uiRoot, "assets/chunk-new.js"), "// new\n");
     assert.equal(await (await fetch(`${running.url}/`)).text(), "<!doctype html>\n<!-- new -->\n");
     // A build mid-way through rewriting a hashed chunk must not win over the start-up copy.
-    assert.equal(await (await fetch(`${running.url}/assets/chunk-old.js`)).text(), "// old\n");
-    assert.equal(await (await fetch(`${running.url}/assets/chunk-new.js`)).text(), "// new\n");
+    const oldChunk = await fetch(`${running.url}/assets/chunk-old.js`);
+    assert.equal(await oldChunk.text(), "// old\n");
+    assert.equal(oldChunk.headers.get("cache-control"), "public, max-age=31536000, immutable");
+    // A chunk new since start-up may still be mid-write, so the browser must not keep it.
+    const newChunk = await fetch(`${running.url}/assets/chunk-new.js`);
+    assert.equal(await newChunk.text(), "// new\n");
+    assert.equal(newChunk.headers.get("cache-control"), "no-store");
     assert.equal((await fetch(`${running.url}/assets/missing.js`)).status, 404);
   });
 });
