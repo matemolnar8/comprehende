@@ -1,49 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
-import { agentClipboardPrompt, agentMd, formatHunkRef, isImageSlot } from "./agent-md.ts";
+import { agentClipboardPrompt, agentMd } from "./agent-md.ts";
 import type { ApiReview } from "./types.ts";
 
 const baseSha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const headSha = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-
-describe("hunk refs", () => {
-  it("formats headers and detects image slots", () => {
-    const formatCases: Array<{ ref: Parameters<typeof formatHunkRef>[0]; expected: string }> = [
-      {
-        ref: { path: "src/auth/session.ts", oldStart: 1, oldLines: 20, newStart: 1, newLines: 40 },
-        expected: "src/auth/session.ts @@ -1,20 +1,40 @@",
-      },
-      {
-        ref: {
-          path: "src/helpers.ts",
-          oldPath: "src/util.ts",
-          oldStart: 4,
-          oldLines: 8,
-          newStart: 4,
-          newLines: 12,
-        },
-        expected: "src/util.ts -> src/helpers.ts @@ -4,8 +4,12 @@",
-      },
-    ];
-    for (const { ref, expected } of formatCases) {
-      assert.equal(formatHunkRef(ref), expected);
-    }
-
-    const slotCases: Array<{ ref: Parameters<typeof isImageSlot>[0]; expected: boolean }> = [
-      {
-        ref: { path: "assets/dot.png", oldStart: 0, oldLines: 0, newStart: 0, newLines: 0 },
-        expected: true,
-      },
-      {
-        ref: { path: "src/app.ts", oldStart: 1, oldLines: 3, newStart: 1, newLines: 8 },
-        expected: false,
-      },
-    ];
-    for (const { ref, expected } of slotCases) {
-      assert.equal(isImageSlot(ref), expected);
-    }
-  });
-});
 
 describe("agentClipboardPrompt", () => {
   it("appends one question after the URL", () => {

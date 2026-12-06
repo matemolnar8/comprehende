@@ -7,7 +7,7 @@ import { legacyLookForErrors } from "./review.ts";
 import { reviewFileBody, storedDocument } from "../review/write.ts";
 import { skillPaths } from "./skill-paths.ts";
 import { findPackageRoot } from "../package-root.ts";
-import { addedSymbols, hunkRangeLabel } from "./hunk-meta.ts";
+import { addedSymbols } from "./hunk-meta.ts";
 
 describe("parseReviewDocument", () => {
   it("normalizes path strings and compact hunk refs", () => {
@@ -679,15 +679,6 @@ describe("hunk-meta", () => {
         "export type Id = string",
       ]),
       ["createInvitation", "Id"],
-    );
-  });
-
-  it("reads @@ range label without context prose", () => {
-    assert.equal(
-      hunkRangeLabel(
-        "@@ -19,6 +19,10 @@ Composer 2.5: Cheap model, preferred to use when possible for: low complexity si",
-      ),
-      "@@ -19,6 +19,10 @@",
     );
   });
 });

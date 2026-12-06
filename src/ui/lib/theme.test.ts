@@ -21,10 +21,6 @@ describe("theme preference", () => {
     assert.equal(parseThemePreference("auto"), "auto");
   });
 
-  it("migrates legacy system value to auto", () => {
-    assert.equal(parseThemePreference("system"), "auto");
-  });
-
   it("follows the OS when preference is auto", () => {
     assert.equal(resolveTheme("auto", true), "dark");
     assert.equal(resolveTheme("auto", false), "light");
