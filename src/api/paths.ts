@@ -27,9 +27,7 @@ export function agentMdGroupHref(group: string): string {
 
 function apiRel(resource: ApiResource, encoded: boolean): string {
   const filePath = (path: string): string => (encoded ? encodeFilePath(path) : path);
-  // On disk a group id stays one file name, so an id such as `../x` cannot leave the export folder.
-  const group = (id: string): string =>
-    encoded ? encodeURIComponent(id) : id.replace(/[/\\]/g, encodeURIComponent);
+  const group = (id: string): string => (encoded ? encodeURIComponent(id) : groupFileName(id));
   switch (resource.kind) {
     case "review":
       return "api/review.json";
@@ -129,6 +127,16 @@ export function parseApiPath(pathname: string): ApiResource | undefined {
     return { kind: parts[1] === "files" ? "file" : "blame", path, side };
   }
   return undefined;
+}
+
+/**
+ * A group id as one file name on any OS. Escaping `/` and `\` keeps an id such as `../x` inside
+ * the export folder, and escaping a `%` that looks like an escape keeps `a/b` and `a%2Fb` apart.
+ * A static host decodes the request, so a group whose id has an escaped character does not load.
+ */
+function groupFileName(id: string): string {
+  // oxlint-disable-next-line no-control-regex -- control characters are not valid in file names
+  return id.replace(/%(?=[0-9a-f]{2})|[/\\:*?"<>|\u0000-\u001f]/gi, encodeURIComponent);
 }
 
 function encodeFilePath(path: string): string {
