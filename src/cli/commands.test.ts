@@ -148,13 +148,13 @@ describe("cmdReview git work", { concurrent: false }, () => {
     const root = await mkdtemp(join(tmpdir(), "comprehende-show-batch-"));
     roots.push(root);
     const repo = await createExampleRepo(join(root, "repo"));
-    const text = await cmdShow(repo.root, repo.base, repo.head, { batch: 1 });
+    const text = await cmdShow(repo.root, repo.base, repo.head, { kind: "batch", batch: 1 });
     assert.match(text, /^# Batch 1 of 1 · \d+ files · \d+ changed lines\n# Skipped /);
     assert.match(text, /^# {3}assets\/dot\.bin · binary$/m);
     assert.match(text, /^diff --git a\/src\/types\.ts/m);
     assert.match(text, /# Last batch$/);
     await assert.rejects(
-      () => cmdShow(repo.root, repo.base, repo.head, { batch: 2 }),
+      () => cmdShow(repo.root, repo.base, repo.head, { kind: "batch", batch: 2 }),
       /no batch 2: this range has 1 batch \(show --batch 1\)/,
     );
   });
@@ -163,7 +163,10 @@ describe("cmdReview git work", { concurrent: false }, () => {
     const root = await mkdtemp(join(tmpdir(), "comprehende-show-"));
     roots.push(root);
     const repo = await createExampleRepo(join(root, "repo"));
-    const patch = await cmdShow(repo.root, repo.base, repo.head, { file: "src/types.ts" });
+    const patch = await cmdShow(repo.root, repo.base, repo.head, {
+      kind: "targets",
+      targets: [{ kind: "file", path: "src/types.ts" }],
+    });
     assert.match(patch, /string \| number/);
     assert.match(patch, /^diff --git a\/src\/types\.ts/);
     assert.match(patch, /^@@ -\d+(,\d+)? \+\d+(,\d+)? @@/m);
@@ -174,14 +177,100 @@ describe("cmdReview git work", { concurrent: false }, () => {
       "an added line its new one",
     );
     await assert.rejects(
-      () => cmdShow(repo.root, repo.base, repo.head, { file: "nope.ts" }),
+      () =>
+        cmdShow(repo.root, repo.base, repo.head, {
+          kind: "targets",
+          targets: [{ kind: "file", path: "nope.ts" }],
+        }),
       /no diff for path/,
     );
-    await assert.rejects(() => cmdShow(repo.root, repo.base, repo.head, {}), /--hunk/);
     await assert.rejects(
-      () => cmdShow(repo.root, repo.base, repo.head, { hunk: "bogus" }),
+      () =>
+        cmdShow(repo.root, repo.base, repo.head, {
+          kind: "targets",
+          targets: [{ kind: "hunk", ref: "bogus" }],
+        }),
       /invalid hunk ref|no diff for path/,
     );
+    await assert.rejects(
+      () =>
+        cmdShow(repo.root, repo.base, repo.head, {
+          kind: "targets",
+          targets: [{ kind: "hunk", ref: "src/" }],
+        }),
+      /invalid hunk ref: src\//,
+    );
+    await assert.rejects(
+      () =>
+        cmdShow(repo.root, repo.base, repo.head, {
+          kind: "targets",
+          targets: [{ kind: "hunk", ref: "src/types.ts@999+999" }],
+        }),
+      /no hunk matches: src\/types\.ts@999\+999/,
+    );
+  });
+
+  it("shows multiple files and hunks in caller order", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-show-many-"));
+    roots.push(root);
+    const repo = await createExampleRepo(join(root, "repo"));
+    const index = await cmdIndex(repo.root, repo.base, repo.head);
+    const appHunks = index.hunks.filter((hunk) => hunk.path === "src/app.ts");
+    assert.equal(appHunks.length, 2);
+    const [firstApp, secondApp] = appHunks;
+    assert.ok(firstApp && secondApp);
+    const firstRef = formatStoredHunkRef(firstApp);
+    const secondRef = formatStoredHunkRef(secondApp);
+
+    const twoFiles = await cmdShow(repo.root, repo.base, repo.head, {
+      kind: "targets",
+      targets: [
+        { kind: "file", path: "README.md" },
+        { kind: "file", path: "src/types.ts" },
+      ],
+    });
+    const readmeIdx = twoFiles.indexOf("diff --git a/README.md");
+    const typesIdx = twoFiles.indexOf("diff --git a/src/types.ts");
+    assert.ok(readmeIdx === 0 && typesIdx > readmeIdx);
+    assert.match(twoFiles, /Head readme with more detail\./);
+    assert.match(twoFiles, /string \| number/);
+
+    const mixed = await cmdShow(repo.root, repo.base, repo.head, {
+      kind: "targets",
+      targets: [
+        { kind: "hunk", ref: secondRef },
+        { kind: "file", path: "src/types.ts" },
+        { kind: "hunk", ref: firstRef },
+      ],
+    });
+    const endIdx = mixed.indexOf("beta-end");
+    const idIdx = mixed.indexOf("string | number");
+    const secretIdx = mixed.indexOf(SECRET_ADD);
+    assert.ok(endIdx >= 0 && idIdx > endIdx && secretIdx > idIdx);
+  });
+
+  itWithGitLog("reuses one path diff when multiple hunks come from the same file", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-show-dedup-"));
+    roots.push(root);
+    const repo = await createExampleRepo(join(root, "repo"));
+    const index = await cmdIndex(repo.root, repo.base, repo.head);
+    const appHunks = index.hunks.filter((hunk) => hunk.path === "src/app.ts");
+    assert.equal(appHunks.length, 2);
+    const [firstApp, secondApp] = appHunks;
+    assert.ok(firstApp && secondApp);
+
+    await withGitLog(join(root, "shim"), async (log) => {
+      const patch = await cmdShow(repo.root, repo.base, repo.head, {
+        kind: "targets",
+        targets: [
+          { kind: "hunk", ref: formatStoredHunkRef(firstApp) },
+          { kind: "hunk", ref: formatStoredHunkRef(secondApp) },
+        ],
+      });
+      assert.equal(tally(await log.read()).unified, 1);
+      assert.ok(patch.includes(SECRET_ADD));
+      assert.ok(patch.includes("beta-end"));
+    });
   });
 
   it("shows a renamed hunk by the ref the draft writes", async () => {
@@ -193,7 +282,10 @@ describe("cmdReview git work", { concurrent: false }, () => {
     assert.ok(renamed);
     const ref = formatStoredHunkRef(renamed);
     assert.match(ref, / -> /);
-    const patch = await cmdShow(repo.root, repo.base, repo.head, { hunk: ref });
+    const patch = await cmdShow(repo.root, repo.base, repo.head, {
+      kind: "targets",
+      targets: [{ kind: "hunk", ref }],
+    });
     assert.match(patch, /rename from src\/util\.ts/);
     assert.match(patch, /"helpers"/);
   });
