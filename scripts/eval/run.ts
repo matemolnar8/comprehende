@@ -166,11 +166,12 @@ export async function runEval(argv: string[], packageRoot = findPackageRoot()): 
       }
       return result;
     },
-  );
-  // The kept clones' resumed sessions may still run the snapshot.
-  if (!request.keep) {
-    await rm(cliDir, { recursive: true, force: true });
-  }
+  ).finally(async () => {
+    // The kept clones' resumed sessions may still run the snapshot.
+    if (!request.keep) {
+      await rm(cliDir, { recursive: true, force: true });
+    }
+  });
   const notRun =
     stop === undefined
       ? "not run"

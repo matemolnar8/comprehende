@@ -22,7 +22,7 @@ const trialSchema = z.object({
   tokens: z.number(),
   producerError: z.string().optional(),
   validateError: z.string().optional(),
-  checks: z.object({ words: z.number(), failures: z.array(z.unknown()) }).optional(),
+  checks: z.object({ words: z.number().optional(), failures: z.array(z.unknown()) }).optional(),
   rubric: z
     .object({
       run: z.object({ status: z.string() }),
