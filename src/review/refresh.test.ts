@@ -339,7 +339,10 @@ describe("cmdRefresh", () => {
     );
     assert.match(report, /^- docs: 1 ref gone · now empty$/m);
     assert.match(report, /^- update: draft · 1 uncovered hunk$/m);
-    assert.match(report, /^- same: app-test, helpers, types, relocations, move-block$/m);
+    assert.match(
+      report,
+      /^- same: app-test, helpers, types, relocations, move-block, legacy, guide, images$/m,
+    );
 
     const written = parseReviewJson(await readFile(dataPath, "utf8"));
     assert.equal(written.ok, true, written.ok ? "" : written.errors.join("\n"));

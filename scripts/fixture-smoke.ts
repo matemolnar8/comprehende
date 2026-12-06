@@ -32,7 +32,7 @@ export async function runFixtureSmoke(
   if (!existsSync(ui)) {
     execFileSync("pnpm", ["build"], { cwd: packageRoot, stdio: "inherit" });
   }
-  const built = await buildExampleFixture(packageRoot);
+  const built = await buildExampleFixture(join(packageRoot, "fixtures"));
   const running = await startServer({
     cwd: built.repo.root,
     dataPath: built.dataPath,
