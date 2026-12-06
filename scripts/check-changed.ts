@@ -1,35 +1,97 @@
 /**
- * `pnpm check:changed [vp check flags]`: runs `vp check` on files changed since the merge-base
- * with origin/main, plus untracked files. `--no-error-on-unmatched-pattern` keeps a list with
- * only markdown or other files the linter skips from failing with "No files found to lint".
+ * `pnpm check:changed [vp check flags]`: for files changed since the merge-base with origin/main,
+ * plus untracked files:
+ * 1. `vp check` (format, lint) on those files. Flags such as `--fix` go to this step.
+ * 2. A type check of the whole project, because a changed export breaks callers in files that
+ *    did not change, and a per-file check does not see them.
+ * 3. The tests that import a changed module, plus the tests that reach a changed non-code file
+ *    by naming it or its directory (a test that reads SKILL.md imports nothing from it).
  */
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 
 const BASE = "origin/main";
 
-function gitLines(args: string[]): string[] {
-  return execFileSync("git", args, { encoding: "utf8" }).split("\n").filter(Boolean);
+/** Stdout of a git command. `git grep` exits 1 when nothing matches, which is not a failure. */
+function git(args: string[]): string {
+  const result = spawnSync("git", args, { encoding: "utf8" });
+  if (result.status !== 0 && !(args[0] === "grep" && result.status === 1)) {
+    throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
+  }
+  return result.stdout;
 }
 
-const mergeBase = gitLines(["merge-base", BASE, "HEAD"])[0];
-if (mergeBase === undefined) {
-  throw new Error(`No merge-base with ${BASE}. Run git fetch origin main.`);
+/** `-z` output does not C-quote paths with spaces or non-ASCII characters. */
+function gitPaths(args: string[]): string[] {
+  return git(args).split("\0").filter(Boolean);
 }
-const files = [
+
+function run(args: string[]): boolean {
+  const shell = process.platform === "win32";
+  // With `shell`, Node joins the arguments unquoted, so cmd.exe would split a path with a space.
+  const result = spawnSync("vp", shell ? args.map((arg) => `"${arg}"`) : args, {
+    stdio: "inherit",
+    shell,
+  });
+  return result.status === 0;
+}
+
+const mergeBase = git(["merge-base", BASE, "HEAD"]).trim();
+// Deleted files stay in this list: a test can still read one. `--no-renames` keeps a renamed
+// file's old path for the same reason.
+const changed = [
   ...new Set([
-    ...gitLines(["diff", "--name-only", "--diff-filter=d", mergeBase]),
-    ...gitLines(["ls-files", "--others", "--exclude-standard"]),
+    ...gitPaths(["diff", "-z", "--name-only", "--no-renames", mergeBase]),
+    ...gitPaths(["ls-files", "-z", "--others", "--exclude-standard"]),
   ]),
-].filter((file) => existsSync(file));
+];
+const files = changed.filter((file) => existsSync(file));
+const isCode = (file: string) => /\.(ts|tsx)$/.test(file);
 
-if (files.length === 0) {
-  console.log(`No files changed against ${BASE}.`);
-} else {
-  const check = spawnSync(
-    "vp",
-    ["check", "--no-error-on-unmatched-pattern", ...process.argv.slice(2), ...files],
-    { stdio: "inherit", shell: process.platform === "win32" },
-  );
-  process.exitCode = check.status ?? 1;
+// Code can name a changed file by a directory above it, such as `skills-next/comprehende` for
+// SKILL.md. A one-word directory such as `docs` matches unrelated code, so it is left out.
+function nestedDirs(file: string): string[] {
+  const dirs: string[] = [];
+  for (let dir = dirname(file); dir.includes("/"); dir = dirname(dir)) dirs.push(dir);
+  return dirs;
 }
+const needles = changed
+  .filter((file) => !isCode(file))
+  .flatMap((file) => [file, ...nestedDirs(file)]);
+// A test can reach a file through a path helper, so search all code: a test file is related to
+// itself, and a helper brings in the tests that import it. Config files are left out, because
+// Vitest reruns the full suite when `related` gets a Vite config.
+const naming =
+  needles.length === 0
+    ? []
+    : gitPaths([
+        "grep",
+        "-z",
+        "-l",
+        "-F",
+        ...needles.flatMap((needle) => ["-e", needle]),
+        "--",
+        "*.ts",
+        "*.tsx",
+        ":!*.config.ts",
+      ]);
+
+const steps = [
+  ...(files.length > 0
+    ? [["check", "--no-error-on-unmatched-pattern", ...process.argv.slice(2), ...files]]
+    : []),
+  // The `typecheck` script in package.json.
+  ["check", "--no-fmt", "--no-lint"],
+  [
+    "test",
+    "related",
+    "--run",
+    "--passWithNoTests",
+    // Absolute paths: Vitest resolves relative ones against the UI root in vite.config.ts.
+    ...new Set([...files.filter(isCode), ...naming].map((file) => resolve(file))),
+  ],
+];
+// Run every step so one report shows all failures.
+const passed = steps.map(run);
+process.exitCode = passed.every(Boolean) ? 0 : 1;
