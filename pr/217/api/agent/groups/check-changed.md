@@ -5,12 +5,12 @@ Answer questions about this review concern.
 When no question follows this paste, explain this review concern.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify 818e31a91156cc43fc01b73dd487a58c2ef4c2eb` and `git rev-parse --verify e027bfb7769c117e25532e9f56fe1a51c8b1a4b9` in this repository.
+   Run `git rev-parse --verify 818e31a91156cc43fc01b73dd487a58c2ef4c2eb` and `git rev-parse --verify 3bbedd145be445a476be1aa3d5f07b4695ffdfb8` in this repository.
    Done when both objects exist.
 
 2. Load the hunks.
    A hunk ref is a pointer into the live git diff at the pinned SHAs.
-   For each hunk ref, run `git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb e027bfb7769c117e25532e9f56fe1a51c8b1a4b9 -- <path>` and keep the hunk whose header matches the @@ range.
+   For each hunk ref, run `git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb 3bbedd145be445a476be1aa3d5f07b4695ffdfb8 -- <path>` and keep the hunk whose header matches the @@ range.
    Done when every hunk ref has a matching live hunk.
 
 3. Answer from live git.
@@ -25,22 +25,22 @@ Origin: git@github.com:matemolnar8/comprehende.git
 
 base (merge-base)  818e31a91156cc43fc01b73dd487a58c2ef4c2eb
 
-head               e027bfb7769c117e25532e9f56fe1a51c8b1a4b9
+head               3bbedd145be445a476be1aa3d5f07b4695ffdfb8
 
 Named refs at pin: origin/main ... HEAD
 
 Read the diff:
 
-git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb e027bfb7769c117e25532e9f56fe1a51c8b1a4b9
+git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb 3bbedd145be445a476be1aa3d5f07b4695ffdfb8
 
 Review concern 01 of 01: Three steps in check:changed (`check-changed`)
 
 The what:
 
-`scripts/check-changed.ts` now runs format and lint, a project type check, and related tests; `AGENTS.md` tells agents to rely on it.
+`scripts/check-changed.ts` runs three steps every time: format and lint on the changed files, a type check of the whole project, and the related tests. `AGENTS.md` names it as the first proof.
 
 Attention (tradeoff):
-A changed non-code file also adds its directory as a `git grep` needle, so a changed `docs/glossary.md` runs every test that contains the text `docs`. This catches tests that read a skill folder, at the cost of extra tests for files in broad folders. With no code and no matching test, `vp test related` prints "No changed files found" and exits 0.
+Tests for a changed non-code file are found by text. `git grep` searches all code for the file path and for each nested directory above it, and `vp test related` adds the tests that import a hit, such as a path helper. A one-word directory such as `docs` is not searched: it matches code everywhere and ran all 94 test files. A test that builds the path in another way does not run here; CI still runs the full suite.
 
 Hunk refs for this concern:
 - AGENTS.md
