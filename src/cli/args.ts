@@ -171,7 +171,7 @@ function parseFlags(command: CommandName, args: string[]): Flags {
     }
     // Agents pass several `--hunk` or `--file` flags hoping for one read each; keeping one would drop the rest silently.
     if (values.has(name)) {
-      throw new ArgError(`--${name} given more than once. Run ${command} once per --${name}.`);
+      throw new ArgError(`--${name} given more than once. Give one --${name} per ${command} call.`);
     }
     values.set(name, value);
   }

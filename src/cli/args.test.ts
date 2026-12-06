@@ -107,7 +107,7 @@ describe("parseArgv", () => {
   it("rejects a repeated flag instead of dropping a read", () => {
     assert.deepEqual(parseArgv(["show", "--hunk", "a.ts@1+1", "--hunk", "b.ts@2+2"]), {
       kind: "error",
-      message: "--hunk given more than once. Run show once per --hunk.",
+      message: "--hunk given more than once. Give one --hunk per show call.",
     });
   });
 
