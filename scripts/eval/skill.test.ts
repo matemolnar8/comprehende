@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
-import { cp, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterAll, describe, it } from "vite-plus/test";
 import { git } from "../../src/git/exec.ts";
 import { findPackageRoot } from "../../src/package-root.ts";
 import { initEmptyRepo } from "../../src/test/init-repo.ts";
 import { skillPaths } from "../../src/schema/skill-paths.ts";
-import { snapshotSkill } from "./skill.ts";
+import { snapshotCli, snapshotSkill } from "./skill.ts";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -80,5 +81,25 @@ describe("eval skill snapshot", () => {
       "/tmp/dist/cli/main.js",
     );
     assert.notEqual(dirty, committed);
+  });
+});
+
+describe("eval CLI snapshot", () => {
+  it("keeps the built CLI a run started with when dist/ is rebuilt", async () => {
+    const root = await mkdtemp(join(tmpdir(), "eval-cli-"));
+    roots.push(root);
+    const pkg = join(root, "pkg");
+    await mkdir(join(pkg, "dist/cli"), { recursive: true });
+    await mkdir(join(pkg, "dist/ui"), { recursive: true });
+    await writeFile(join(pkg, "dist/cli/main.js"), "old\n");
+    await writeFile(join(pkg, "package.json"), '{"name":"comprehende","version":"9.9.9"}\n');
+
+    const cli = await snapshotCli(pkg, join(root, "run/cli"));
+    await rm(join(pkg, "dist"), { recursive: true });
+
+    assert.equal(cli.version, "9.9.9");
+    assert.equal(await readFile(cli.cliPath, "utf8"), "old\n");
+    assert.equal(cli.uiRoot, join(root, "run/cli/dist/ui"));
+    assert.equal(findPackageRoot(pathToFileURL(cli.cliPath).href), join(root, "run/cli"));
   });
 });

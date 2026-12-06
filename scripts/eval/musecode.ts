@@ -1,8 +1,9 @@
-import { spawn } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { spawnChild } from "./children.ts";
 import { TASK_TIMEOUT_MS } from "./constants.ts";
+import { errorLine } from "./infra.ts";
 
 export type ToolCallRecord = {
   name: string;
@@ -220,14 +221,14 @@ async function readMuseUsage(sessionId: string, cwd: string): Promise<MuseUsage>
   const code = await new Promise<number>((resolve) => {
     let child;
     try {
-      child = spawn("muse", ["export", "--session", sessionId, "--out", outPath], {
-        cwd,
-        stdio: ["ignore", "ignore", "ignore"],
-      });
+      child = spawnChild("muse", ["export", "--session", sessionId, "--out", outPath], { cwd });
     } catch {
       resolve(127);
       return;
     }
+    child.stdin.end();
+    child.stdout.resume();
+    child.stderr.resume();
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
       resolve(124);
@@ -245,7 +246,6 @@ async function readMuseUsage(sessionId: string, cwd: string): Promise<MuseUsage>
     return { ...ZERO_USAGE };
   }
   try {
-    const { readFile } = await import("node:fs/promises");
     return parseExportUsage(JSON.parse(await readFile(outPath, "utf8")));
   } catch {
     return { ...ZERO_USAGE };
@@ -272,6 +272,79 @@ export function contributorModel(model: string): string {
 export function contributorMode(model: string): "on" | "off" {
   const resolved = contributorModel(model);
   return resolved.endsWith("-contributor") || resolved.startsWith("muse-wonder") ? "on" : "off";
+}
+
+export type MuseAllowance = { exhausted: boolean; line: string };
+
+/**
+ * Reads `muse usage --json`: each allowance window with its percent used. Undefined when the
+ * output has a shape this code does not know, so the caller prints it as is.
+ */
+export function parseMuseAllowance(stdout: string): MuseAllowance | undefined {
+  let json: unknown;
+  try {
+    json = JSON.parse(stdout);
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(json) || !("allowance" in json)) {
+    return undefined;
+  }
+  if (json.allowance === null) {
+    const hint = typeof json.hint === "string" ? ` (${json.hint})` : "";
+    return { exhausted: false, line: `Muse subscription: no usage data${hint}` };
+  }
+  const windows: { name: string; used: number; resetsAtMs: unknown }[] = [];
+  const walk = (value: unknown, name: string): void => {
+    if (!isRecord(value)) {
+      return;
+    }
+    const used = value.used_percent ?? value.usedPercent;
+    if (typeof used === "number") {
+      windows.push({ name, used, resetsAtMs: value.resets_at_ms ?? value.resetsAtMs });
+      return;
+    }
+    for (const [key, child] of Object.entries(value)) {
+      walk(child, key);
+    }
+  };
+  walk(json.allowance, "allowance");
+  if (windows.length === 0) {
+    return undefined;
+  }
+  const parts = windows.map(({ name, used, resetsAtMs }) => {
+    const resets =
+      typeof resetsAtMs === "number" ? `, resets ${new Date(resetsAtMs).toLocaleString()}` : "";
+    return `${name} ${Math.round(used)}% used${resets}`;
+  });
+  return {
+    exhausted: windows.some((item) => item.used >= 100),
+    line: `Muse subscription: ${parts.join("; ")}`,
+  };
+}
+
+/**
+ * `muse usage --json` makes no model call. Refuses only a run whose subscription window is
+ * spent; any other answer, failures included, is printed and the run goes on.
+ */
+export async function checkMuseAllowance(cwd: string): Promise<{ ok: boolean; message: string }> {
+  const { code, stdout, stderr } = await spawnMuse(["usage", "--json"], cwd, "", 30_000);
+  const allowance = code === 0 ? parseMuseAllowance(stdout) : undefined;
+  if (allowance === undefined) {
+    const output = `${stdout}\n${stderr}`.trim();
+    return { ok: true, message: `muse usage exited ${String(code)}: ${output}` };
+  }
+  if (allowance.exhausted) {
+    return {
+      ok: false,
+      message: `${allowance.line}\nThe Muse subscription quota is exhausted. Rerun with --use-api-key (pay as you go), or wait for the reset.`,
+    };
+  }
+  return { ok: true, message: allowance.line };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** Headless `muse exec`. Prompt travels in a file, the API key in stdin. */
@@ -318,7 +391,7 @@ export async function runMuseCodeAgent(opts: {
         tokens: 0,
         steps: parsed.steps,
         toolCalls: parsed.toolCalls,
-        error: tail(stderr) || `muse exec exited ${String(code)}`,
+        error: museErrorLine(stderr) || `muse exec exited ${String(code)}`,
       };
     }
     if (parsed.terminal !== "" && parsed.terminal !== "completed") {
@@ -329,7 +402,7 @@ export async function runMuseCodeAgent(opts: {
         tokens: 0,
         steps: parsed.steps,
         toolCalls: parsed.toolCalls,
-        error: parsed.reason ?? tail(stderr) ?? `muse run ended ${parsed.terminal}`,
+        error: parsed.reason ?? museErrorLine(stderr) ?? `muse run ended ${parsed.terminal}`,
       };
     }
     if (parsed.terminal === "") {
@@ -340,7 +413,7 @@ export async function runMuseCodeAgent(opts: {
         tokens: 0,
         steps: parsed.steps,
         toolCalls: parsed.toolCalls,
-        error: tail(stderr) ?? `muse exec exited ${String(code)} with no terminal event`,
+        error: museErrorLine(stderr) ?? `muse exec exited ${String(code)} with no terminal event`,
       };
     }
     const usage =
@@ -389,7 +462,7 @@ async function spawnMuse(
       delete env.META_API_KEY;
       delete env.MUSE_CODE_API_KEY;
       delete env.MUSE_AUTH_JSON;
-      child = spawn("muse", args, { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
+      child = spawnChild("muse", args, { cwd, env });
     } catch (error) {
       done({
         code: 127,
@@ -427,11 +500,7 @@ async function spawnMuse(
   });
 }
 
-function tail(output: string): string | undefined {
-  const lines = output
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line !== "" && !line.startsWith("muse:"));
-  const last = lines.at(-1);
-  return last === undefined || last === "" ? undefined : last.slice(-500);
+/** Muse prints status notes as `muse: ...` lines; they are the error only when they name a quota or login failure. */
+function museErrorLine(stderr: string): string | undefined {
+  return errorLine(stderr, (line) => !line.startsWith("muse:"));
 }

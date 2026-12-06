@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { TASK_TIMEOUT_MS } from "./constants.ts";
-import { lastLine, runHeadless, toolDetail } from "./headless.ts";
+import { runHeadless, toolDetail } from "./headless.ts";
+import { errorLine } from "./infra.ts";
 import type { AgentRunResult, ToolCallRecord } from "./musecode.ts";
 
 export const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
@@ -137,7 +138,7 @@ export async function runClaudeCodeAgent(opts: {
       tokens: 0,
       error:
         result === undefined
-          ? lastLine(stderr) || `claude exited ${String(code)} with no result event`
+          ? errorLine(stderr) || `claude exited ${String(code)} with no result event`
           : // A usage limit ends as subtype success with is_error; its message is the result text.
             `claude run ended ${result.subtype}: ${(result.result ?? "").slice(0, 300)}`,
     };

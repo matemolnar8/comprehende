@@ -2,6 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ReviewDocument } from "../../src/schema/types.ts";
 import type { DeterministicReport } from "./checks.ts";
+import type { InfraStop } from "./infra.ts";
 import { isCliHuntCall, type AgentRunResult } from "./musecode.ts";
 import { rubricCounts, type RubricCounts, type RubricResult } from "./graders.ts";
 
@@ -22,6 +23,8 @@ export type CaseResult = {
   site?: string;
   /** The producer's cwd, kept by --keep. Resume its session from here. */
   clone?: string;
+  /** A quota or login failure of the producer or grader. The run starts no new trials after one. */
+  infraStop?: InfraStop;
 };
 
 export type RunSummary = {
@@ -30,6 +33,8 @@ export type RunSummary = {
   skillTree: string;
   /** The --skill folder, when the run did not use skills-next/comprehende. */
   skill?: string;
+  /** package.json version of the CLI snapshot the producer ran. Older runs lack it. */
+  cliVersion?: string;
   producerModel: string;
   producerEffort?: string;
   graderModel: string;
@@ -42,11 +47,43 @@ export function caseKey(result: Pick<CaseResult, "id" | "trial">): string {
   return result.trial === undefined ? result.id : `${result.id}.t${result.trial}`;
 }
 
-export function caseFailed(result: CaseResult): boolean {
+type Outcome = {
+  producerError?: string;
+  validateError?: string;
+  checks?: { failures: readonly unknown[] };
+  rubric?: { run: { status: string } };
+};
+
+export function caseFailed(result: Outcome): boolean {
   if (result.producerError !== undefined || result.validateError !== undefined) {
     return true;
   }
   return (result.checks?.failures.length ?? 0) > 0;
+}
+
+/**
+ * A lost trial measured nothing: no review to check (a producer error, quota, or timeout), or a
+ * grader run that did not finish. A failed expect is a measurement, not a loss.
+ */
+export function trialLost(result: Outcome): boolean {
+  return (
+    result.producerError !== undefined ||
+    (result.rubric !== undefined && result.rubric.run.status !== "finished")
+  );
+}
+
+/** 2 when a trial measured nothing, so a quota or login failure never reads as a skill failure; 1 when an expect failed. */
+export function runExitCode(cases: readonly Outcome[]): number {
+  if (cases.some(trialLost)) {
+    return 2;
+  }
+  return cases.some(caseFailed) ? 1 : 0;
+}
+
+export function formatTrialCounts(cases: readonly Outcome[]): string {
+  const lost = cases.filter(trialLost).length;
+  const failed = cases.filter((item) => caseFailed(item) && !trialLost(item)).length;
+  return `trials ${cases.length}  ok ${cases.length - failed - lost}  failed ${failed}  lost ${lost}`;
 }
 
 const REASON_MAX = 120;

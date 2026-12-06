@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { TASK_TIMEOUT_MS } from "./constants.ts";
-import { lastLine, runHeadless, toolDetail } from "./headless.ts";
+import { runHeadless, toolDetail } from "./headless.ts";
+import { errorLine } from "./infra.ts";
 import type { AgentRunResult, ToolCallRecord } from "./musecode.ts";
 
 const count = z.number().int().nonnegative().catch(0).default(0);
@@ -161,7 +162,7 @@ export async function runCursorAgent(opts: {
       tokens: 0,
       error:
         result === undefined
-          ? lastLine(stderr) || `cursor-agent exited ${String(code)} with no result event`
+          ? errorLine(stderr) || `cursor-agent exited ${String(code)} with no result event`
           : `cursor-agent run ended ${result.subtype}: ${(result.result ?? "").slice(0, 300)}`,
     };
   }

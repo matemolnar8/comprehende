@@ -1,7 +1,8 @@
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { git } from "../../src/git/exec.ts";
+import { readPackageVersionFromDir } from "../../src/package-root.ts";
 import { replaceCliPin } from "../../src/schema/cli-pin.ts";
 
 /**
@@ -36,4 +37,22 @@ async function treeHash(dir: string): Promise<string> {
   } finally {
     await rm(gitDir, { recursive: true, force: true });
   }
+}
+
+/**
+ * Copy the built CLI (`dist/` and `package.json`, which the CLI finds its root by) once per run, so
+ * a rebuild during the run never reaches a case in flight.
+ */
+export async function snapshotCli(
+  packageRoot: string,
+  dest: string,
+): Promise<{ cliPath: string; uiRoot: string; version: string }> {
+  await mkdir(dest, { recursive: true });
+  await cp(join(packageRoot, "dist"), join(dest, "dist"), { recursive: true });
+  await cp(join(packageRoot, "package.json"), join(dest, "package.json"));
+  return {
+    cliPath: join(dest, "dist/cli/main.js"),
+    uiRoot: join(dest, "dist/ui"),
+    version: await readPackageVersionFromDir(dest),
+  };
 }
