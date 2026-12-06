@@ -17,8 +17,9 @@ describe("reading progress", () => {
   });
 
   it("names viewed files out of the total, and a list the reader finished", () => {
-    const half = readingStatus(["a.ts", "b.ts"], new Set(["b.ts"]));
-    assert.match(half?.filesLabel ?? "", /\b1\b.*\b2 files\b/);
+    const some = readingStatus(["a.ts", "b.ts", "c.ts"], new Set(["b.ts"]));
+    assert.match(some?.label ?? "", /^1\D+3$/);
+    assert.match(some?.filesLabel ?? "", /^1\b.*\b3 files\b/);
 
     const one = readingStatus(["a.ts"], new Set());
     assert.match(one?.filesLabel ?? "", /\b1 file\b/);

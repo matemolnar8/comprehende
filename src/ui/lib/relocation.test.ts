@@ -83,15 +83,15 @@ describe("movedMarks", () => {
       { lines: [add(8, 2)] },
     ]);
     const range = movedMarkLabel("src/alpha.ts", toBeta!);
-    assert.match(range.text, /\bLines 2–6\b/);
+    assert.match(range.text, /\bLines 2–6\b.*\bto$/);
     assert.equal(range.path, "src/beta.ts:2");
 
     const single = movedMarkLabel("src/beta.ts", fromAlpha!);
-    assert.match(single.text, /\bLine 8\b/);
+    assert.match(single.text, /\bLine 8\b.*\bfrom$/);
     assert.equal(single.path, "src/alpha.ts:2");
 
     const sameFile = movedMarkLabel("src/alpha.ts", fromAlpha!);
-    assert.match(sameFile.text, /\bLine 8\b.*\bline 2\b/);
+    assert.match(sameFile.text, /\bLine 8\b.*\bfrom\b.*\bline 2\b/);
     assert.equal(sameFile.path, undefined);
   });
 });

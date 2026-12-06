@@ -7,6 +7,11 @@ const baseSha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const headSha = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
 describe("agentClipboardPrompt", () => {
+  it("ends on the URL when there is no question", () => {
+    const url = "http://127.0.0.1:4567/api/agent/overview.md";
+    assert.ok(agentClipboardPrompt(url).endsWith(url));
+  });
+
   it("appends one question after the URL", () => {
     const url = "http://127.0.0.1:4567/api/agent/groups/cookie.md";
     const question = "Why `Lax` and not `Strict`?";
@@ -31,6 +36,8 @@ describe("agentMd", () => {
     assert.ok(prompt.indexOf("## Pin") < prompt.indexOf("## Review concerns"));
     assert.ok(prompt.includes("groups/cookie.md"));
     assert.ok(prompt.includes("groups/login.md"));
+    assert.ok(prompt.includes("Overview and group both have CopyPrompt."));
+    assert.ok(prompt.includes("- Why does the helper throw instead of forcing `httpOnly`?"));
     assert.equal(prompt.includes("+++"), false);
     assert.equal(prompt.includes("Hunk refs:"), false);
     assert.doesNotMatch(prompt, /@@ -\d/);
