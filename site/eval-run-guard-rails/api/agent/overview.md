@@ -5,7 +5,7 @@ Answer questions about this git change.
 When no question follows this paste, explain this change.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify 818e31a91156cc43fc01b73dd487a58c2ef4c2eb` and `git rev-parse --verify 80124a183b7cf6cb96a99a44cc848820a06fb822` in this repository.
+   Run `git rev-parse --verify 5c8d19b8fb10155bfae6dac665737e878ccfc0dd` and `git rev-parse --verify c63f900d2b7352d78495be20b5ce8cfeef45d360` in this repository.
    Done when both objects exist.
 
 2. Choose the relevant review concerns.
@@ -22,26 +22,31 @@ When no question follows this paste, explain this change.
 Repository: comprehende
 Origin: git@github.com:matemolnar8/comprehende.git
 
-base (merge-base)  818e31a91156cc43fc01b73dd487a58c2ef4c2eb
+base (merge-base)  5c8d19b8fb10155bfae6dac665737e878ccfc0dd
 
-head               80124a183b7cf6cb96a99a44cc848820a06fb822
+head               c63f900d2b7352d78495be20b5ce8cfeef45d360
 
-Named refs at pin: origin/main ... origin/t3/eval-run-guard-rails
+Named refs at pin: origin/main ... HEAD
 
 Read the diff:
 
-git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb 80124a183b7cf6cb96a99a44cc848820a06fb822
+git diff --find-renames 5c8d19b8fb10155bfae6dac665737e878ccfc0dd c63f900d2b7352d78495be20b5ce8cfeef45d360
 
 Commits:
+- c63f900d Eval: keep infraStop in compare, stop spawning on signal, clean cliDir on error
+- 5c8d19b8 Merge pull request #226 from matemolnar8/t3/trim-tests
 - 80124a18 Eval: a muse that exits before reading the key fails its trial, not the run
 - bf9518c4 Eval: type the lost-trial infraStop as InfraStop
 - 156a6aef Eval: a quota or login failure is a lost trial even after a review
 - f469c027 Eval: a spent Muse window exits 2; a producer quota error stops the run even after a review
 - 49c51314 Eval: a producer error is lost only when no review was checked; repeat lines name lost trials
+- db136ce8 Tests: restore four guards the trim dropped
 - 3f50b2f2 Bugbot: a lost trial changes the exit code
 - 15f0cc07 Eval: delete the CLI snapshot when the run throws; compare reads runs without words
 - 053cbf2a Eval: stop only on a spent quota; a bare 429 gets the producer retry
 - 43544ab8 Eval: count a grader that timed out as a lost trial
+- 307cd903 Cleanup: delete dead code that only tests kept alive
+- 1fe0e681 Tests: drop tests that repeat the code, the types, or another test
 - 48bcaba2 Docs: AGENTS.md names eval exit 2 for lost trials
 - 6ce3e268 Docs: eval exit codes, quota stop, CLI snapshot, and eval:compare
 - 03d6136c Eval: add eval:compare to pool and compare two runs
@@ -96,12 +101,12 @@ Each run copies all of `dist/`, about 20 MB with the UI assets, before the first
 
 ### 04 End agents on stop signals (`stop-signals`)
 
-`spawnChild` in `children.ts` tracks every agent process, and `exitOnStopSignals` sends them SIGTERM, then SIGKILL after 5 seconds, before `run.ts` exits with 130 or 143. Muse, Claude Code, and Cursor runs all spawn through it.
+`spawnChild` in `children.ts` tracks every agent process, and `exitOnStopSignals` marks `isStopping()`, ignores duplicate signals, and sends SIGTERM then SIGKILL after 5 seconds before `run.ts` exits with 130 or 143. `run.ts` checks `isStopping()` so no retry, new case, or grader spawns during shutdown.
 
 [groups/stop-signals.md](groups/stop-signals.md)
 
 ### 05 pnpm eval:compare (`compare`)
 
-`compare.ts` parses two `summary.json` files with zod and prints min, median, and max per case and for the run total, with lost trials counted apart. It refuses runs with a different case set, producer, effort, or grader unless `--force`.
+`compare.ts` parses two `summary.json` files with zod (including `infraStop`) and prints min, median, and max per case and for the run total, with lost trials counted apart. It refuses runs with a different case set, producer, effort, or grader unless `--force`.
 
 [groups/compare.md](groups/compare.md)

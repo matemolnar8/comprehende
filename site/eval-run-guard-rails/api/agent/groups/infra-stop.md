@@ -5,12 +5,12 @@ Answer questions about this review concern.
 When no question follows this paste, explain this review concern.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify 818e31a91156cc43fc01b73dd487a58c2ef4c2eb` and `git rev-parse --verify 80124a183b7cf6cb96a99a44cc848820a06fb822` in this repository.
+   Run `git rev-parse --verify 5c8d19b8fb10155bfae6dac665737e878ccfc0dd` and `git rev-parse --verify c63f900d2b7352d78495be20b5ce8cfeef45d360` in this repository.
    Done when both objects exist.
 
 2. Load the hunks.
    A hunk ref is a pointer into the live git diff at the pinned SHAs.
-   For each hunk ref, run `git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb 80124a183b7cf6cb96a99a44cc848820a06fb822 -- <path>` and keep the hunk whose header matches the @@ range.
+   For each hunk ref, run `git diff --find-renames 5c8d19b8fb10155bfae6dac665737e878ccfc0dd c63f900d2b7352d78495be20b5ce8cfeef45d360 -- <path>` and keep the hunk whose header matches the @@ range.
    Done when every hunk ref has a matching live hunk.
 
 3. Answer from live git.
@@ -23,15 +23,15 @@ When no question follows this paste, explain this review concern.
 Repository: comprehende
 Origin: git@github.com:matemolnar8/comprehende.git
 
-base (merge-base)  818e31a91156cc43fc01b73dd487a58c2ef4c2eb
+base (merge-base)  5c8d19b8fb10155bfae6dac665737e878ccfc0dd
 
-head               80124a183b7cf6cb96a99a44cc848820a06fb822
+head               c63f900d2b7352d78495be20b5ce8cfeef45d360
 
-Named refs at pin: origin/main ... origin/t3/eval-run-guard-rails
+Named refs at pin: origin/main ... HEAD
 
 Read the diff:
 
-git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb 80124a183b7cf6cb96a99a44cc848820a06fb822
+git diff --find-renames 5c8d19b8fb10155bfae6dac665737e878ccfc0dd c63f900d2b7352d78495be20b5ce8cfeef45d360
 
 Review concern 02 of 05: Stop on quota or login (`infra-stop`)
 
@@ -62,10 +62,10 @@ Hunk refs for this concern:
 - scripts/eval/musecode.test.ts
 - scripts/eval/run.ts@23+23
 - scripts/eval/run.ts@82+86
-- scripts/eval/run.ts@119+135
-- scripts/eval/run.ts@163+214
-- scripts/eval/run.ts@269+330
-- scripts/eval/run.ts@335+415
+- scripts/eval/run.ts@163+218
+- scripts/eval/run.ts@269+334
+- scripts/eval/run.ts@317+402
+- scripts/eval/run.ts@335+425
 - scripts/eval/run.test.ts
 - scripts/eval/args.ts
 - docs/eval.md@32+32
