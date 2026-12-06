@@ -2,12 +2,12 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { THEME_FILE } from "../../src/api/theme.ts";
-import { startServer } from "../../src/server/http.ts";
-import { buildExampleFixture } from "../build-fixture.ts";
+import { THEME_FILE } from "../src/api/theme.ts";
+import { startServer } from "../src/server/http.ts";
+import { buildExampleFixture } from "../scripts/build-fixture.ts";
 import { UI_TEST_URL_ENV } from "./helpers.ts";
 
-const packageRoot = join(import.meta.dirname, "../..");
+const packageRoot = join(import.meta.dirname, "..");
 
 // The fixture repo's project theme. The UI must paint it from the first frame that shows the review.
 const THEME = { light: { background: "#fdf6e3" } };

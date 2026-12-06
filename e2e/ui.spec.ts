@@ -11,9 +11,9 @@ import {
   MIXED_GROUP_GUIDE,
   MIXED_GROUP_IMAGES,
   MIXED_GROUP_LEGACY,
-} from "../../src/test/covering-document.ts";
-import { EXAMPLE_IMAGES, IMAGE_BASE_RGB, IMAGE_HEAD_RGB } from "../../src/test/example-repo.ts";
-import { decodePng } from "../../src/test/png.ts";
+} from "../src/test/covering-document.ts";
+import { EXAMPLE_IMAGES, IMAGE_BASE_RGB, IMAGE_HEAD_RGB } from "../src/test/example-repo.ts";
+import { decodePng } from "../src/test/png.ts";
 import { PHONE, THEME_BACKGROUND, frames, group, open } from "./helpers.ts";
 
 test("letter shortcuts work with Caps Lock on", async ({ page }) => {

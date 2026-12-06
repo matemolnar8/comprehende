@@ -8,8 +8,8 @@ import {
   MIXED_GROUP_APP,
   MIXED_GROUP_GUIDE,
   MIXED_GROUP_IMAGES,
-} from "../../src/test/covering-document.ts";
-import { THEME_STORAGE_KEY, type ResolvedTheme } from "../../src/ui/lib/theme.ts";
+} from "../src/test/covering-document.ts";
+import { THEME_STORAGE_KEY, type ResolvedTheme } from "../src/ui/lib/theme.ts";
 import { PHONE, frames, group, open } from "./helpers.ts";
 
 test.skip(

@@ -1,12 +1,12 @@
 import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
-  testDir: "./scripts/ui-browser",
+  testDir: "./e2e",
   testMatch: "**/*.spec.ts",
   // Tests stay read-only against the shared fixture server.
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
-  globalSetup: "./scripts/ui-browser/global-setup.ts",
+  globalSetup: "./e2e/global-setup.ts",
   snapshotPathTemplate: "{testDir}/__screenshots__/{arg}.png",
   expect: {
     toHaveScreenshot: {
