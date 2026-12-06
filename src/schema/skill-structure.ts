@@ -25,8 +25,13 @@ const NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "sev
 const STEP_REF =
   /\b(?:(Workflow|Refresh) )?[Ss]teps?[ -](\d+(?:(?:, |,? and |,? or )\d+)*)(?: of the (Workflow|Refresh))?/g;
 const REFERENCE_LINK = /references\/([\w.-]+\.md)/g;
-const CLI_CALL =
-  /(?:npx comprehende@[^\s`]+|<cli>) +([a-z][\w-]*)((?: +--[\w-]+(?: +(?:"[^"]*"|<[^>]+>|[^\s`"-][^\s`]*))?)*)/g;
+const FLAG = String.raw` +--[\w-]+(?: +(?:"[^"]*"|<[^>]+>|[^\s\`"-][^\s\`]*))?`;
+const CLI_CALL = new RegExp(
+  String.raw`(?:npx comprehende@[^\s\`]+|<cli>) +([a-z][\w-]*)((?:${FLAG})*)`,
+  "g",
+);
+/** A code span that opens with a command and flags, such as `show --hunk "<ref>"`. */
+const SHORT_CLI_CALL = new RegExp(String.raw`\`([a-z][\w-]*)((?:${FLAG})+)`, "g");
 
 /**
  * Checks that the skill's cross-references hold: step references, reachable
@@ -43,7 +48,7 @@ export function skillStructureErrors(files: ReadonlyMap<string, string>): string
 
   for (const [path, text] of markdown) {
     const own = path === "SKILL.md" ? workflow : numberedSteps(text);
-    const numbers = [...own.keys()];
+    const numbers = own.map(([n]) => n);
     if (numbers.some((n, i) => n !== i + 1)) {
       errors.push(`${path}: steps are numbered ${numbers.join(", ")}, not 1 to ${numbers.length}`);
     }
@@ -52,13 +57,18 @@ export function skillStructureErrors(files: ReadonlyMap<string, string>): string
       const steps = scope === "Workflow" ? workflow : scope === "Refresh" ? refresh : own;
       const label = scope === "Refresh" ? "Refresh" : scope === undefined ? path : "the Workflow";
       for (const n of (match[2] ?? "").split(/\D+/).map(Number)) {
-        if (!steps.has(n)) {
+        if (!steps.some(([step]) => step === n)) {
           errors.push(`${path}: "${match[0]}" names step ${n}, but ${label} has no step ${n}`);
         }
       }
     }
     for (const [, command = "", flags = ""] of text.matchAll(CLI_CALL)) {
       errors.push(...cliCallErrors(path, command, flags));
+    }
+    for (const [, command = "", flags = ""] of text.matchAll(SHORT_CLI_CALL)) {
+      if (isCommand(command)) {
+        errors.push(...cliCallErrors(path, command, flags));
+      }
     }
     if (path !== "SKILL.md" && listedCliPins(text).length > 0) {
       errors.push(
@@ -76,14 +86,14 @@ export function skillStructureErrors(files: ReadonlyMap<string, string>): string
   return errors;
 }
 
-/** Top-level `N. ` list items, keyed by N, each with the text up to the next item. */
-function numberedSteps(markdown: string): Map<number, string> {
-  const steps = new Map<number, string>();
-  const parts = markdown.split(/^(?=\d+\. )/m).slice(1);
-  for (const part of parts) {
-    steps.set(Number.parseInt(part, 10), part);
-  }
-  return steps;
+type Steps = ReadonlyArray<readonly [number, string]>;
+
+/** Top-level `N. ` list items in order, each with its N and the text up to the next item. */
+function numberedSteps(markdown: string): Steps {
+  return markdown
+    .split(/^(?=\d+\. )/m)
+    .slice(1)
+    .map((part) => [Number.parseInt(part, 10), part] as const);
 }
 
 /** The text under `## <title>`, up to the next `## ` heading. */
@@ -96,9 +106,13 @@ function section(markdown: string, title: string): string {
   return markdown.slice(start, end === -1 ? undefined : end);
 }
 
+function isCommand(command: string): boolean {
+  const parsed = parseArgv([command]);
+  return !(parsed.kind === "error" && parsed.message.startsWith("Unknown command"));
+}
+
 function cliCallErrors(path: string, command: string, flags: string): string[] {
-  const known = parseArgv([command]);
-  if (known.kind === "error" && known.message.startsWith("Unknown command")) {
+  if (!isCommand(command)) {
     return [`${path}: \`${command}\` is not a comprehende command`];
   }
   return [...flags.matchAll(/--([\w-]+)/g)].flatMap(([flag]) => {
@@ -111,7 +125,7 @@ function cliCallErrors(path: string, command: string, flags: string): string[] {
 
 /** `powershell.md` replaces each `sh` block of a step, so its step headings and those blocks agree. */
 function stepBlockErrors(
-  steps: ReadonlyMap<number, string>,
+  steps: Steps,
   scope: "Workflow" | "Refresh",
   files: ReadonlyMap<string, string>,
 ): string[] {
@@ -119,7 +133,7 @@ function stepBlockErrors(
   if (powershell === undefined) {
     return [];
   }
-  const withBlock = [...steps].filter(([, text]) => text.includes("```sh")).map(([n]) => n);
+  const withBlock = steps.filter(([, text]) => text.includes("```sh")).map(([n]) => n);
   const headings = [...powershell.matchAll(new RegExp(`^## ${scope} step (\\d+)$`, "gm"))].map(
     (match) => Number(match[1]),
   );

@@ -16,7 +16,7 @@ const SKILL = `# Skill
 
 When asked to refresh, read \`references/refresh.md\`.
 
-1. **Read.** Run \`npx comprehende@1.0.0 show --base <base> --head <head> --batch <n>\`.
+1. **Read.** Run \`npx comprehende@1.0.0 show --base <base> --head <head> --batch <n>\`, then \`show --hunk "<ref>"\` per cut hunk.
 
 2. **Write.** Then check, as in step 1:
 
@@ -80,6 +80,10 @@ describe("skill structure", () => {
       "SKILL.md: steps are numbered 1, 3, not 1 to 2",
       'references/refresh.md: "step 2 of the Workflow" names step 2, but the Workflow has no step 2',
     ]);
+    assert.deepEqual(
+      errorsWith({ "references/refresh.md": REFRESH.replace("2. Validate", "1. Validate") }),
+      ["references/refresh.md: steps are numbered 1, 1, not 1 to 2"],
+    );
   });
 
   it("fails a reference file SKILL.md cannot reach, and a pointer to a missing file", () => {
@@ -98,6 +102,9 @@ describe("skill structure", () => {
     );
     assert.deepEqual(errorsWith({ "SKILL.md": SKILL.replace("--batch <n>", "--batches <n>") }), [
       "SKILL.md: show does not take --batches. It takes --base, --head, --batch, --hunk, --file.",
+    ]);
+    assert.deepEqual(errorsWith({ "SKILL.md": SKILL.replace("--hunk", "--hunks") }), [
+      "SKILL.md: show does not take --hunks. It takes --base, --head, --batch, --hunk, --file.",
     ]);
   });
 
