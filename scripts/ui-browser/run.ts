@@ -303,27 +303,31 @@ for (const engine of engines) {
       await sheet.waitFor({ state: "hidden" });
     });
 
-    // With reduced motion, `styles.css` gives every change a 0.01 ms transition, and the first
-    // frame still paints the old background. This checks the default motion setting.
-    const motion: BrowserContextOptions = { ...DESKTOP, reducedMotion: "no-preference" };
-    test("the project theme paints from the first frame", motion, async (page) => {
-      // A mutation callback runs after the task that commits the review, before any paint. A
-      // background that is not the theme's by then flashes the built-in colours.
-      await page.addInitScript(() => {
-        const seen = new Set<string>();
-        new MutationObserver(() => {
-          if (document.querySelector("[aria-busy]") !== null) {
-            seen.add(getComputedStyle(document.body).backgroundColor);
-            document.documentElement.dataset.paints = [...seen].join("|");
-          }
-        }).observe(document, { childList: true, subtree: true });
-      });
-      await open(page, "#overview");
-      assert.equal(
-        await page.evaluate(() => document.documentElement.dataset.paints),
-        THEME_BACKGROUND,
+    for (const reducedMotion of ["no-preference", "reduce"] as const) {
+      const motion: BrowserContextOptions = { ...DESKTOP, reducedMotion };
+      test(
+        `the project theme paints from the first frame (${reducedMotion} motion)`,
+        motion,
+        async (page) => {
+          // A mutation callback runs after the task that commits the review, before any paint. A
+          // background that is not the theme's by then flashes the built-in colours.
+          await page.addInitScript(() => {
+            const seen = new Set<string>();
+            new MutationObserver(() => {
+              if (document.querySelector("[aria-busy]") !== null) {
+                seen.add(getComputedStyle(document.body).backgroundColor);
+                document.documentElement.dataset.paints = [...seen].join("|");
+              }
+            }).observe(document, { childList: true, subtree: true });
+          });
+          await open(page, "#overview");
+          assert.equal(
+            await page.evaluate(() => document.documentElement.dataset.paints),
+            THEME_BACKGROUND,
+          );
+        },
       );
-    });
+    }
   });
 }
 
