@@ -40,6 +40,7 @@
     "test": "vp test run",
     "eval": "pnpm build && vpx scripts/eval/run.ts",
     "eval:add": "vpx scripts/eval/add-case.ts",
+    "eval:compare": "vpx scripts/eval/compare.ts",
     "fixture": "vpx scripts/build-fixture.ts",
     "fixture:smoke": "vpx scripts/fixture-smoke.ts",
     "ui:screenshots": "vpx scripts/ui-screenshots.ts",

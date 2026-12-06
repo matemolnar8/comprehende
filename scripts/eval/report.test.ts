@@ -158,12 +158,18 @@ describe("repeated runs", () => {
     caseResult({ id: "comprehende-57", trial: 1, site: "x" }),
     caseResult({ id: "comprehende-57", trial: 2, checks: failing }),
     caseResult({ id: "comprehende-57", trial: 3 }),
+    caseResult({
+      id: "comprehende-57",
+      trial: 4,
+      producerError: "quota exhausted",
+      checks: undefined,
+    }),
     caseResult({ id: "comprehende-50", trial: 1 }),
   ];
 
-  it("counts passes per case and names the failed trials", () => {
+  it("counts passes per case and names the failed and lost trials", () => {
     assert.deepEqual(formatTrialTotals(trials), [
-      "comprehende-57  pass 2/3  failed t2",
+      "comprehende-57  pass 2/4  failed t2  lost t4",
       "comprehende-50  pass 1/1",
     ]);
   });

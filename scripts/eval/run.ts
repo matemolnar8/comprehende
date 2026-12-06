@@ -23,8 +23,10 @@ import {
   cloneCaseFromCache,
   thisRepoMirror,
 } from "./clone.ts";
+import { exitOnStopSignals, isStopping } from "./children.ts";
 import { claimBullets, runRubricGrader } from "./graders.ts";
-import { contributorModel } from "./musecode.ts";
+import { classifyInfraError, formatInfraStop, type InfraStop } from "./infra.ts";
+import { checkMuseAllowance, contributorModel } from "./musecode.ts";
 import { parseGithubRepoRemote } from "./github.ts";
 import { writeGradingPacket } from "./packet.ts";
 import { producerModelId, producerPrompt, runProducer, type Producer } from "./producer.ts";
@@ -34,14 +36,16 @@ import {
   formatBaselineDelta,
   formatCaseLine,
   formatRunTotals,
+  formatTrialCounts,
   formatTrialTotals,
   producerFailureReason,
+  runExitCode,
   writeCaseArtifacts,
   type CaseResult,
   type RunSummary,
 } from "./result.ts";
 import { writeEvalReport } from "./report.ts";
-import { snapshotSkill } from "./skill.ts";
+import { snapshotCli, snapshotSkill } from "./skill.ts";
 
 /** A run either produces new reviews with one skill snapshot, or rescores saved reviews. */
 type CaseMode =
@@ -82,66 +86,116 @@ export async function runEval(argv: string[], packageRoot = findPackageRoot()): 
     console.error("no eval cases matched");
     return 1;
   }
+  const producesWithMuse = rescoreDir === undefined && request.producer.agent === "muse";
+  if (apiKey === "" && (producesWithMuse || gradersOn)) {
+    const allowance = await checkMuseAllowance(packageRoot);
+    console.error(allowance.message);
+    if (!allowance.ok) {
+      return 2;
+    }
+  }
   const stamp = new Date().toISOString().replaceAll(/[:.]/g, "-");
   const runDir = join(packageRoot, "eval/runs", stamp);
   await mkdir(runDir, { recursive: true });
-  let mode: CaseMode;
+  // A rescore without dist/ still runs the checks; only the exported site needs dist/ui.
+  const cliDir = join(runDir, "cli");
+  const cli = existsSync(join(packageRoot, "dist/cli/main.js"))
+    ? await snapshotCli(packageRoot, cliDir)
+    : undefined;
   let skillTree: string;
-  if (rescoreDir === undefined) {
-    const cliPath = resolve(packageRoot, "dist/cli/main.js");
-    if (!existsSync(cliPath)) {
-      console.error("dist/cli/main.js is missing. Run pnpm build, or use pnpm eval.");
-      return 1;
-    }
-    const source =
-      request.skill === undefined ? skillPaths(packageRoot).nextSkill : resolve(request.skill);
-    const skillDir = join(runDir, "skill");
-    skillTree = await snapshotSkill(source, skillDir, cliPath);
-    if (request.skill === undefined) {
-      const committed = await git(packageRoot, ["rev-parse", "HEAD:skills-next/comprehende"], {
-        allowFail: true,
-      });
-      if (committed.trim() !== skillTree) {
-        console.error(
-          "skills-next/comprehende has uncommitted edits. This run uses them. skillTree in summary.json is the tree of the edited copy.",
-        );
+  let runs: { item: (typeof selected)[number]; trial: number | undefined }[];
+  let stop: InfraStop | undefined;
+  let ran: (CaseResult | undefined)[];
+  try {
+    let mode: CaseMode;
+    if (rescoreDir === undefined) {
+      if (cli === undefined) {
+        console.error("dist/cli/main.js is missing. Run pnpm build, or use pnpm eval.");
+        return 1;
       }
+      const source =
+        request.skill === undefined ? skillPaths(packageRoot).nextSkill : resolve(request.skill);
+      const skillDir = join(runDir, "skill");
+      skillTree = await snapshotSkill(source, skillDir, cli.cliPath);
+      if (request.skill === undefined) {
+        const committed = await git(packageRoot, ["rev-parse", "HEAD:skills-next/comprehende"], {
+          allowFail: true,
+        });
+        if (committed.trim() !== skillTree) {
+          console.error(
+            "skills-next/comprehende has uncommitted edits. This run uses them. skillTree in summary.json is the tree of the edited copy.",
+          );
+        }
+      }
+      mode = { kind: "produce", cliPath: cli.cliPath, skillMd: join(skillDir, "SKILL.md") };
+    } else {
+      skillTree = (await readSummary(rescoreDir).catch(() => undefined))?.skillTree ?? "unknown";
+      mode = { kind: "rescore", dir: rescoreDir };
     }
-    mode = { kind: "produce", cliPath, skillMd: join(skillDir, "SKILL.md") };
-  } else {
-    skillTree = (await readSummary(rescoreDir).catch(() => undefined))?.skillTree ?? "unknown";
-    mode = { kind: "rescore", dir: rescoreDir };
+    const cacheDir = await evalCacheDir(packageRoot);
+    runs = selected.flatMap((item) =>
+      Array.from({ length: request.repeat }, (_, index) => ({
+        item,
+        trial: request.repeat > 1 ? index + 1 : undefined,
+      })),
+    );
+    ran = await mapPool(
+      runs,
+      request.jobs,
+      () => stop !== undefined || isStopping(),
+      async ({ item, trial }) => {
+        const result = await evalOneCase({
+          packageRoot,
+          runDir,
+          cacheDir,
+          spec: item.spec,
+          trial,
+          rubric: item.rubric,
+          caseDir: item.dir,
+          producer: request.producer,
+          graderModel: request.graderModel,
+          graders: gradersOn,
+          apiKey,
+          mode,
+          uiRoot: cli?.uiRoot,
+          keep: request.keep,
+        });
+        console.log(formatCaseLine(result));
+        if (result.infraStop !== undefined && stop === undefined) {
+          stop = result.infraStop;
+          console.error(
+            `${caseKey(result)} hit a ${stop.provider} ${stop.kind} failure. No new trials will start.`,
+          );
+        }
+        return result;
+      },
+    );
+  } finally {
+    // The kept clones' resumed sessions may still run the snapshot.
+    if (!request.keep) {
+      await rm(cliDir, { recursive: true, force: true });
+    }
   }
-  const cacheDir = await evalCacheDir(packageRoot);
-  const runs = selected.flatMap((item) =>
-    Array.from({ length: request.repeat }, (_, index) => ({
-      item,
-      trial: request.repeat > 1 ? index + 1 : undefined,
-    })),
+  const notRun =
+    stop === undefined
+      ? "not run"
+      : `not run: the run stopped after a ${stop.provider} ${stop.kind} failure`;
+  const cases = runs.map(
+    ({ item, trial }, index): CaseResult =>
+      ran[index] ?? {
+        id: item.spec.id,
+        trial,
+        ok: false,
+        durationMs: 0,
+        tokens: 0,
+        producerError: notRun,
+      },
   );
-  const cases = await mapPool(runs, request.jobs, async ({ item, trial }) => {
-    const result = await evalOneCase({
-      packageRoot,
-      runDir,
-      cacheDir,
-      spec: item.spec,
-      trial,
-      rubric: item.rubric,
-      caseDir: item.dir,
-      producer: request.producer,
-      graderModel: request.graderModel,
-      graders: gradersOn,
-      apiKey,
-      mode,
-      keep: request.keep,
-    });
-    console.log(formatCaseLine(result));
-    return result;
-  });
   const summary: RunSummary = {
     stamp,
     skillTree,
     skill: request.skill,
+    cliVersion: cli?.version,
     producerModel: contributorModel(producerModelId(request.producer)),
     producerEffort: request.producer.agent === "claude" ? request.producer.effort : undefined,
     graderModel: contributorModel(request.graderModel),
@@ -154,6 +208,7 @@ export async function runEval(argv: string[], packageRoot = findPackageRoot()): 
     }
   }
   console.log(formatRunTotals(summary));
+  console.log(formatTrialCounts(cases));
   await writeFile(join(runDir, "summary.json"), `${JSON.stringify(summary, null, 2)}\n`);
   const reportPath = await writeEvalReport(runDir, summary);
   console.error(`wrote ${reportPath}`);
@@ -163,19 +218,27 @@ export async function runEval(argv: string[], packageRoot = findPackageRoot()): 
   if (request.json) {
     console.log(JSON.stringify(summary, null, 2));
   }
-  return summary.cases.some(caseFailed) ? 1 : 0;
+  if (stop !== undefined) {
+    const skipped = ran.filter((result) => result === undefined).length;
+    console.error(formatInfraStop(stop, apiKey !== "", skipped));
+  }
+  return runExitCode(cases);
 }
 
-/** Like Promise.all over items, with at most `size` calls in flight. Keeps input order. */
-async function mapPool<T, R>(
+/**
+ * Like Promise.all over items, with at most `size` calls in flight. Keeps input order. Once
+ * `stopped` returns true no new call starts, and each item that did not start is undefined.
+ */
+export async function mapPool<T, R>(
   items: readonly T[],
   size: number,
+  stopped: () => boolean,
   fn: (item: T) => Promise<R>,
-): Promise<R[]> {
+): Promise<(R | undefined)[]> {
   const queue = [...items.entries()];
-  const out: R[] = [];
+  const out = Array.from(items, (): R | undefined => undefined);
   const worker = async (): Promise<void> => {
-    for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+    for (let next = queue.shift(); next !== undefined && !stopped(); next = queue.shift()) {
       const [index, item] = next;
       out[index] = await fn(item);
     }
@@ -197,6 +260,8 @@ async function evalOneCase(opts: {
   graders: boolean;
   apiKey: string;
   mode: CaseMode;
+  /** The snapshot's dist/ui, for the exported site. */
+  uiRoot: string | undefined;
   keep: boolean;
 }): Promise<CaseResult> {
   const started = Date.now();
@@ -269,14 +334,34 @@ async function evalOneCase(opts: {
         }).catch((error: unknown) => ({
           thrown: error instanceof Error ? error.message : String(error),
         }));
+      const attemptError = (
+        attempt: Awaited<ReturnType<typeof runProducerOnce>>,
+      ): string | undefined => {
+        if ("thrown" in attempt) {
+          return attempt.thrown;
+        }
+        if (attempt.status !== "finished" || attempt.error !== undefined) {
+          return attempt.error ?? `producer status ${attempt.status}`;
+        }
+        return undefined;
+      };
       let producer = await runProducerOnce();
-      // Retry once when the agent run itself failed and wrote no review.
+      // Retry once when the agent run itself failed and wrote no review, unless the failure
+      // was a quota or login error, which a retry only repeats.
       // Validate and size gates still fail the case without a retry.
-      const attemptFailed =
-        "thrown" in producer || producer.status !== "finished" || producer.error !== undefined;
-      if (attemptFailed && !existsSync(reviewPath)) {
+      const firstError = attemptError(producer);
+      if (
+        !isStopping() &&
+        firstError !== undefined &&
+        !existsSync(reviewPath) &&
+        classifyInfraError(opts.producer.agent, firstError) === undefined
+      ) {
         console.error(`${key} producer attempt 1 failed, retrying once`);
         producer = await runProducerOnce();
+      }
+      const producerError = attemptError(producer);
+      if (producerError !== undefined) {
+        result.infraStop = classifyInfraError(opts.producer.agent, producerError);
       }
       if ("thrown" in producer) {
         result.producerError = producer.thrown;
@@ -317,7 +402,12 @@ async function evalOneCase(opts: {
       } catch (error) {
         result.validateError ??= error instanceof Error ? error.message : String(error);
       }
-      if (document !== undefined && opts.graders) {
+      if (
+        document !== undefined &&
+        opts.graders &&
+        result.infraStop === undefined &&
+        !isStopping()
+      ) {
         try {
           const ctx = await openReview(repoCwd, document);
           const packetPath = join(caseOut, "packet.md");
@@ -335,10 +425,18 @@ async function evalOneCase(opts: {
               packet,
             });
             result.rubric = rubric;
+            if (rubric.run.status !== "finished") {
+              result.infraStop ??= classifyInfraError("muse", rubric.run.error ?? "");
+            }
             await writeFile(join(caseOut, "rubric.json"), `${JSON.stringify(rubric, null, 2)}\n`);
           }
           const site = join(caseOut, "site");
-          await exportStaticSite({ cwd: repoCwd, dataPath: reviewPath, outDir: site });
+          await exportStaticSite({
+            cwd: repoCwd,
+            dataPath: reviewPath,
+            outDir: site,
+            uiRoot: opts.uiRoot,
+          });
           result.site = site;
         } catch (error) {
           result.artifactError = error instanceof Error ? error.message : String(error);
@@ -378,5 +476,6 @@ async function printBaseline(baselineDir: string, summary: RunSummary): Promise<
 }
 
 if (import.meta.main) {
+  exitOnStopSignals();
   process.exitCode = await runEval(process.argv.slice(2));
 }

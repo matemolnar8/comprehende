@@ -34,7 +34,7 @@ Bugbot reads this file. Each rule here is a judgement call. A fixed pattern belo
 
 ## Eval harness
 
-- Only a producer failure, `validate`, and the deterministic checks change the exit code. A grader, packet, or export failure goes on `artifactError` (#68, #92).
+- Only a lost trial (no review, or a grader run that did not finish), `validate`, and the deterministic checks change the exit code. A lost trial exits 2, so a quota or login failure never reads as a skill regression. A packet or export failure goes on `artifactError` (#68, #92, #224).
 - Lints are reported. They do not go in `failures` (#92).
 - A missing expect field silently skips its check. Flag a case that drops one.
 - No conflict markers in a checked-in file. A broken `case.json` fails every eval run (#116).

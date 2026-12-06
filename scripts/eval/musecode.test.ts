@@ -4,6 +4,7 @@ import {
   contributorMode,
   contributorModel,
   parseExportUsage,
+  parseMuseAllowance,
   parseMuseExecJsonl,
 } from "./musecode.ts";
 
@@ -156,5 +157,42 @@ describe("muse export usage", () => {
       ...zero,
       completions: 1,
     });
+  });
+});
+
+describe("parseMuseAllowance", () => {
+  it("refuses a spent window and prints each window", () => {
+    const allowance = parseMuseAllowance(
+      JSON.stringify({
+        allowance: {
+          window: { used_percent: 100, resets_at_ms: 1_765_000_000_000 },
+          weekly: { used_percent: 41.6 },
+        },
+        asOfMs: 1,
+        schemaVersion: 1,
+      }),
+    );
+    assert.equal(allowance?.exhausted, true);
+    assert.match(allowance?.line ?? "", /window 100% used, resets .*; weekly 42% used$/);
+  });
+
+  it("lets a run start with room left or no data yet", () => {
+    assert.equal(
+      parseMuseAllowance(JSON.stringify({ allowance: { window: { used_percent: 12 } } }))
+        ?.exhausted,
+      false,
+    );
+    const none = parseMuseAllowance(
+      '{"allowance":null,"hint":"no use in this window yet","reason":"server_sent_no_usage","schemaVersion":1}',
+    );
+    assert.deepEqual(none, {
+      exhausted: false,
+      line: "Muse subscription: no usage data (no use in this window yet)",
+    });
+  });
+
+  it("gives up on output it does not know", () => {
+    assert.equal(parseMuseAllowance("not json"), undefined);
+    assert.equal(parseMuseAllowance(JSON.stringify({ allowance: { tier: "pro" } })), undefined);
   });
 });

@@ -213,6 +213,7 @@ export async function runRubricGrader(opts: {
   packet: string;
 }): Promise<RubricResult> {
   const prompt = rubricPrompt(opts);
+  // A timeout throws. Turn it into an error status so the trial counts as lost.
   const runOnce = (text: string): Promise<AgentRunResult> =>
     runMuseCodeAgent({
       cwd: opts.repoCwd,
@@ -221,7 +222,15 @@ export async function runRubricGrader(opts: {
       apiKey: opts.apiKey,
       readOnly: true,
       timeoutMs: GRADER_TIMEOUT_MS,
-    });
+    }).catch((error: unknown): AgentRunResult => ({
+      text: "",
+      status: "error",
+      durationMs: 0,
+      tokens: 0,
+      steps: 0,
+      toolCalls: [],
+      error: error instanceof Error ? error.message : String(error),
+    }));
   const parse = (run: AgentRunResult): RubricOutput =>
     parseRubricReply(run.text, opts.rubric, opts.bullets);
   const first = await runOnce(prompt);

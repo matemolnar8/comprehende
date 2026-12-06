@@ -26,7 +26,7 @@ Options:
   --no-graders            Skip the rubric grader
   -h, --help
 
-Runs use the muse CLI login (subscription) by default. --use-api-key spends MUSE_CODE_API_KEY from the environment or .env (a worktree also reads the main checkout's .env) instead; CI passes it. Writes eval/runs/<stamp>/index.html. Exit 1 when validate fails or a deterministic expect misses. Prose lint is advisory.
+Runs use the muse CLI login (subscription) by default. --use-api-key spends MUSE_CODE_API_KEY from the environment or .env (a worktree also reads the main checkout's .env) instead; CI passes it. Before a run that spends the Muse subscription, muse usage must show quota left. A quota or login failure stops the run: no new trials start. Writes eval/runs/<stamp>/index.html. Exit 2 when muse usage shows no quota left or a trial is lost (no review, or a grader run that did not finish), else exit 1 when validate fails or a deterministic expect misses. Prose lint is advisory. Compare two runs with pnpm eval:compare <runDirA> <runDirB>.
 `;
 
 export const ADD_CASE_USAGE = `Usage: pnpm eval:add -- --pr <github pr url>

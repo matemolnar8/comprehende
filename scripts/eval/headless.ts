@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawnChild } from "./children.ts";
 
 export type HeadlessOutput = { code: number | "timeout"; stdout: string; stderr: string };
 
@@ -9,11 +9,7 @@ export function runHeadless(
   opts: { cwd: string; env: NodeJS.ProcessEnv; stdin?: string; timeoutMs: number },
 ): Promise<HeadlessOutput> {
   return new Promise((resolve) => {
-    const child = spawn(command, args, {
-      cwd: opts.cwd,
-      env: opts.env,
-      stdio: ["pipe", "pipe", "pipe"],
-    });
+    const child = spawnChild(command, args, { cwd: opts.cwd, env: opts.env });
     let out = "";
     let err = "";
     child.stdout.on("data", (chunk: Buffer) => {
@@ -52,9 +48,4 @@ export function toolDetail(
     return undefined;
   }
   return value.length > 200 ? `${value.slice(0, 197)}...` : value;
-}
-
-/** The last stderr line, for an error message. */
-export function lastLine(stderr: string): string | undefined {
-  return stderr.trim().split("\n").at(-1)?.slice(-500);
 }
