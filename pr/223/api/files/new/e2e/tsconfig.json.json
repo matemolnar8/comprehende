@@ -1,0 +1,1 @@
+{"path":"e2e/tsconfig.json","ref":"902d0fa437e44aa2f5aff5dc5c76e036ce4d8060","side":"new","content":"{\n  \"extends\": \"../tsconfig.json\",\n  \"compilerOptions\": {\n    \"lib\": [\"ES2024\", \"DOM\", \"DOM.Iterable\"]\n  },\n  \"include\": [\"./**/*.ts\"]\n}\n","language":"json"}

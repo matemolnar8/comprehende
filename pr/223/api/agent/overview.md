@@ -5,7 +5,7 @@ Answer questions about this git change.
 When no question follows this paste, explain this change.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify 1b94aabd2089dbb006b1c2e88631b77bd0a51bba` and `git rev-parse --verify 102ae6d535b0b8aaca64e24ccff2014320b20aac` in this repository.
+   Run `git rev-parse --verify 1b94aabd2089dbb006b1c2e88631b77bd0a51bba` and `git rev-parse --verify 902d0fa437e44aa2f5aff5dc5c76e036ce4d8060` in this repository.
    Done when both objects exist.
 
 2. Choose the relevant review concerns.
@@ -24,15 +24,16 @@ Origin: git@github.com:matemolnar8/comprehende.git
 
 base (merge-base)  1b94aabd2089dbb006b1c2e88631b77bd0a51bba
 
-head               102ae6d535b0b8aaca64e24ccff2014320b20aac
+head               902d0fa437e44aa2f5aff5dc5c76e036ce4d8060
 
 Named refs at pin: origin/main ... HEAD
 
 Read the diff:
 
-git diff --find-renames 1b94aabd2089dbb006b1c2e88631b77bd0a51bba 102ae6d535b0b8aaca64e24ccff2014320b20aac
+git diff --find-renames 1b94aabd2089dbb006b1c2e88631b77bd0a51bba 902d0fa437e44aa2f5aff5dc5c76e036ce4d8060
 
 Commits:
+- 902d0fa4 UI tests: move Playwright suite and golden baselines from scripts/ui-browser to e2e/
 - 102ae6d5 UI tests: avoid strict-mode match on image size caption and rename commitEnv
 - 6b5598aa UI tests: tighten golden pixel cap, scope to Linux, wait for Shiki tokens
 - 882767eb UI tests: set navigationTimeout to 5s beside actionTimeout
@@ -114,7 +115,7 @@ In past sessions [the owner found UI bugs](source:s1) after the agent said the w
 
 The what (medium):
 
-Adds `pnpm test:ui` on `@playwright/test` (12 behavioral tests in Chromium and WebKit plus 8 Linux Chromium golden screenshots), deterministic fixture shapes, screenshot scene/compare flags, and a reduced-motion theme fix.
+Adds `pnpm test:ui` on `@playwright/test` under `e2e/` (12 behavioral tests in Chromium and WebKit plus 8 Linux Chromium golden screenshots), deterministic fixture shapes, screenshot scene/compare flags, and a reduced-motion theme fix.
 
 ## Review concerns
 
@@ -126,7 +127,7 @@ The example repo gains resized PNGs, a Markdown guide with HTML and images, a de
 
 ### 02 Playwright test suite and CI job (`suite`)
 
-Swaps `playwright` for `@playwright/test`, serves the built fixture with a project theme via `global-setup.ts`, runs 12 behavioral tests in Chromium and WebKit (`ui.spec.ts`), and adds the release-gating `ui` CI job with failure artifact uploads.
+Swaps `playwright` for `@playwright/test`, serves the built fixture with a project theme via `e2e/global-setup.ts`, runs 12 behavioral tests in Chromium and WebKit (`e2e/ui.spec.ts`), and adds the release-gating `ui` CI job with failure artifact uploads.
 
 Attention (tradeoff):
 `publish` now needs both `check` and `ui`, with no CI retries, so a flaky browser test or golden mismatch blocks npm publish until fixed. The gain is that UI regressions cannot hide behind retries or ship unnoticed.
@@ -138,10 +139,10 @@ Depends on:
 
 ### 03 Golden screenshot regression tests (`golden-screenshots`)
 
-Adds 8 Linux Chromium golden screenshot tests in `screenshots.spec.ts` (`maxDiffPixels: 100`, waiting for Shiki worker tokens and decoded images) covering every major UI feature.
+Adds 8 Linux Chromium golden screenshot tests in `e2e/screenshots.spec.ts` (`maxDiffPixels: 100`, waiting for Shiki worker tokens and decoded images) covering every major UI feature.
 
 Attention (tradeoff):
-Golden baselines are Linux Chromium only (`screenshots.spec.ts` skips on macOS/Windows) so OS font rendering and macOS `⌘↵` keycap hints do not fail local runs or overwrite Linux CI baselines. Contributors on macOS rely on CI or a Linux machine to update baselines.
+Golden baselines are Linux Chromium only (`e2e/screenshots.spec.ts` skips on macOS/Windows) so OS font rendering and macOS `⌘↵` keycap hints do not fail local runs or overwrite Linux CI baselines. Contributors on macOS rely on CI or a Linux machine to update baselines.
 
 Depends on:
 - 02 Playwright test suite and CI job (`suite`)
