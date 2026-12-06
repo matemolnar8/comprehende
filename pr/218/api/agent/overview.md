@@ -5,7 +5,7 @@ Answer questions about this git change.
 When no question follows this paste, explain this change.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify 818e31a91156cc43fc01b73dd487a58c2ef4c2eb` and `git rev-parse --verify 05249f71cf8a0c18686218b05a7061dc1f2e10f5` in this repository.
+   Run `git rev-parse --verify 818e31a91156cc43fc01b73dd487a58c2ef4c2eb` and `git rev-parse --verify e79c7714789bc9797ba3d9bd9cd09e168803dd3b` in this repository.
    Done when both objects exist.
 
 2. Choose the relevant review concerns.
@@ -24,15 +24,17 @@ Origin: git@github.com:matemolnar8/comprehende.git
 
 base (merge-base)  818e31a91156cc43fc01b73dd487a58c2ef4c2eb
 
-head               05249f71cf8a0c18686218b05a7061dc1f2e10f5
+head               e79c7714789bc9797ba3d9bd9cd09e168803dd3b
 
-Named refs at pin: origin/main ... t3/serve-survive-restarts
+Named refs at pin: origin/main ... origin/t3/serve-survive-restarts
 
 Read the diff:
 
-git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb 05249f71cf8a0c18686218b05a7061dc1f2e10f5
+git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb e79c7714789bc9797ba3d9bd9cd09e168803dd3b
 
 Commits:
+- e79c7714 Serve: cache only start-up copies of hashed assets forever
+- 998a5a87 Serve: serve hashed assets from the start-up copy first, start mid-build
 - 05249f71 Serve: read the UI from disk, fall back to the start-up copy
 - 258a3699 Serve: survive rebuilds, a taken port, and a missing browser opener
 
@@ -42,6 +44,14 @@ Sources:
   https://github.com/matemolnar8/comprehende/commit/258a3699
 - commit Serve: read the UI from disk, fall back to the start-up copy
   https://github.com/matemolnar8/comprehende/commit/05249f71
+- commit Serve: serve hashed assets from the start-up copy first, start mid-build
+  https://github.com/matemolnar8/comprehende/commit/998a5a87
+- commit Serve: cache only start-up copies of hashed assets forever
+  https://github.com/matemolnar8/comprehende/commit/e79c7714
+- pr-comment Cursor Bugbot on PR #218
+  https://github.com/matemolnar8/comprehende/pull/218#discussion_r4815579991
+- pr-comment Cursor Bugbot on PR #218
+  https://github.com/matemolnar8/comprehende/pull/218#discussion_r4815579997
 
 The title:
 
@@ -56,16 +66,16 @@ The what (medium):
 `serve` keeps working through `pnpm build`, a taken port, and a failing browser opener.
 
 Things to check:
-- The [first commit](source:s2) says `serve` reads `dist/ui` into memory at start; the [later commit](source:s3) overrides it, and at head `serveUi` reads each file from disk first and uses the start-up copy only for files missing on disk.
+- The [first commit](source:s2) says `serve` reads `dist/ui` into memory at start; the [later commit](source:s3) overrides it. At head, `serveUi` reads from disk first, except an `/assets/` name the start-up copy holds, which [comes from memory](source:s4).
 
 ## Review concerns
 
 ### 01 UI from disk with fallback (`ui-rebuild`)
 
-`startServer` reads `dist/ui` into a map at start, and `serveUi` serves each file from disk first, then from that map.
+`startServer` reads `dist/ui` into a map at start. `serveUi` serves an `/assets/` name from that map first, and every other file from disk first, with the map as fallback.
 
 Attention (tradeoff):
-`readUi` reads every file under `dist/ui` with `readFileSync` before the server listens, and keeps all bytes in memory for the life of the process. In exchange, a request during `pnpm build` and an old page asking for a removed hashed chunk both get a 200. The 503 "UI is missing" error now fires only when no start-up copy exists and the root is gone.
+`readUi` reads every file under `dist/ui` (about 20 MB here) into memory before the server listens, and keeps it for the life of the process. In exchange, a request during `pnpm build`, a chunk the build is still writing, and an old page asking for a removed chunk all get the start-up bytes. A page opened on a later build can still miss a lazy chunk after the next build, until a reload.
 
 [groups/ui-rebuild.md](groups/ui-rebuild.md)
 
