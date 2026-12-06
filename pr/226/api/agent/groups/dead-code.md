@@ -5,12 +5,12 @@ Answer questions about this review concern.
 When no question follows this paste, explain this review concern.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify 818e31a91156cc43fc01b73dd487a58c2ef4c2eb` and `git rev-parse --verify 307cd903585ef85398010af8cf20af193a95b00c` in this repository.
+   Run `git rev-parse --verify 818e31a91156cc43fc01b73dd487a58c2ef4c2eb` and `git rev-parse --verify db136ce8e25918074a46ec6eac9be615cbadd1fa` in this repository.
    Done when both objects exist.
 
 2. Load the hunks.
    A hunk ref is a pointer into the live git diff at the pinned SHAs.
-   For each hunk ref, run `git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb 307cd903585ef85398010af8cf20af193a95b00c -- <path>` and keep the hunk whose header matches the @@ range.
+   For each hunk ref, run `git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb db136ce8e25918074a46ec6eac9be615cbadd1fa -- <path>` and keep the hunk whose header matches the @@ range.
    Done when every hunk ref has a matching live hunk.
 
 3. Answer from live git.
@@ -25,13 +25,13 @@ Origin: git@github.com:matemolnar8/comprehende.git
 
 base (merge-base)  818e31a91156cc43fc01b73dd487a58c2ef4c2eb
 
-head               307cd903585ef85398010af8cf20af193a95b00c
+head               db136ce8e25918074a46ec6eac9be615cbadd1fa
 
-Named refs at pin: origin/main ... t3/trim-tests
+Named refs at pin: origin/main ... origin/t3/trim-tests
 
 Read the diff:
 
-git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb 307cd903585ef85398010af8cf20af193a95b00c
+git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb db136ce8e25918074a46ec6eac9be615cbadd1fa
 
 Review concern 04 of 04: Code only tests used (`dead-code`)
 

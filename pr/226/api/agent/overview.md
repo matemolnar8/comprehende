@@ -5,7 +5,7 @@ Answer questions about this git change.
 When no question follows this paste, explain this change.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify 818e31a91156cc43fc01b73dd487a58c2ef4c2eb` and `git rev-parse --verify 307cd903585ef85398010af8cf20af193a95b00c` in this repository.
+   Run `git rev-parse --verify 818e31a91156cc43fc01b73dd487a58c2ef4c2eb` and `git rev-parse --verify db136ce8e25918074a46ec6eac9be615cbadd1fa` in this repository.
    Done when both objects exist.
 
 2. Choose the relevant review concerns.
@@ -24,15 +24,16 @@ Origin: git@github.com:matemolnar8/comprehende.git
 
 base (merge-base)  818e31a91156cc43fc01b73dd487a58c2ef4c2eb
 
-head               307cd903585ef85398010af8cf20af193a95b00c
+head               db136ce8e25918074a46ec6eac9be615cbadd1fa
 
-Named refs at pin: origin/main ... t3/trim-tests
+Named refs at pin: origin/main ... origin/t3/trim-tests
 
 Read the diff:
 
-git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb 307cd903585ef85398010af8cf20af193a95b00c
+git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb db136ce8e25918074a46ec6eac9be615cbadd1fa
 
 Commits:
+- db136ce8 Tests: restore four guards the trim dropped
 - 307cd903 Cleanup: delete dead code that only tests kept alive
 - 1fe0e681 Tests: drop tests that repeat the code, the types, or another test
 
@@ -57,14 +58,11 @@ Removes and loosens low-signal tests, and deletes code only tests used.
 
 Deletes tests and assertions that repeat a type zod or tsc enforces, a trivial default, a library behaviour, or another test.
 
-Attention (risk):
-Two removed assertions checked that no patch text reaches output: `agentClipboardPrompt` with no question, and `formatDigest` with a secret added line. Both functions use fixed templates today, so the checks fail only if a later change adds hunk lines. Decide if the project's no-patch-text rule deserves these guards.
-
 [groups/drops.md](groups/drops.md)
 
 ### 02 Copy pins loosened to logic (`copy-pins`)
 
-Tests that pinned whole UI strings now match only the number, path, or order the code computes, so a wording change does not fail them.
+Tests that pinned whole UI strings now match only the number, direction, path, or order the code computes, so a wording change does not fail them.
 
 [groups/copy-pins.md](groups/copy-pins.md)
 
