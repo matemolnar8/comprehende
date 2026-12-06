@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, it } from "vite-plus/test";
@@ -241,5 +241,67 @@ describe("serve API", () => {
     assert.equal(restRes.status, 200);
     const restPayload = (await restRes.json()) as { files: { path: string; complete: boolean }[] };
     assert.equal(restPayload.files.find((file) => file.path === "src/app.ts")?.complete, false);
+  });
+
+  it("takes the next free port when the requested one is in use", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-serve-port-"));
+    roots.push(root);
+    const repo = await createExampleRepo(root);
+    const dataPath = join(root, "review.json");
+    await writeCoveringDocument(dataPath, await cmdIndex(repo.root, repo.base, repo.head));
+
+    const first = await startServer({ cwd: repo.root, dataPath, port: 0 });
+    servers.push(first.server);
+    const second = await startServer({ cwd: repo.root, dataPath, port: first.port });
+    servers.push(second.server);
+
+    assert.ok(second.port > first.port);
+    assert.equal((await fetch(`${first.url}/api/health`)).status, 200);
+    assert.equal((await fetch(`${second.url}/api/health`)).status, 200);
+  });
+
+  it("serves a rebuilt UI, and the start-up copy of files the rebuild removed", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-serve-ui-"));
+    roots.push(root);
+    const repo = await createExampleRepo(root);
+    const dataPath = join(root, "review.json");
+    await writeCoveringDocument(dataPath, await cmdIndex(repo.root, repo.base, repo.head));
+    const uiRoot = join(root, "ui");
+    await mkdir(join(uiRoot, "assets"), { recursive: true });
+    await writeFile(join(uiRoot, "index.html"), "<!doctype html>\n");
+    await writeFile(join(uiRoot, "assets/chunk-old.js"), "// old\n");
+    // A build that has truncated this chunk but not yet written it when serve starts.
+    await writeFile(join(uiRoot, "assets/chunk-torn.js"), "");
+
+    const running = await startServer({ cwd: repo.root, dataPath, port: 0, uiRoot });
+    servers.push(running.server);
+    await rm(uiRoot, { recursive: true });
+
+    const index = await fetch(`${running.url}/`);
+    assert.equal(index.status, 200);
+    assert.equal(await index.text(), "<!doctype html>\n");
+    const chunk = await fetch(`${running.url}/assets/chunk-old.js`);
+    assert.equal(chunk.status, 200);
+    assert.equal(chunk.headers.get("content-type"), "text/javascript; charset=utf-8");
+    assert.equal(await chunk.text(), "// old\n");
+
+    await mkdir(join(uiRoot, "assets"), { recursive: true });
+    await writeFile(join(uiRoot, "index.html"), "<!doctype html>\n<!-- new -->\n");
+    await writeFile(join(uiRoot, "assets/chunk-old.js"), "// o");
+    await writeFile(join(uiRoot, "assets/chunk-new.js"), "// new\n");
+    await writeFile(join(uiRoot, "assets/chunk-torn.js"), "// torn\n");
+    assert.equal(await (await fetch(`${running.url}/`)).text(), "<!doctype html>\n<!-- new -->\n");
+    // A build mid-way through rewriting a hashed chunk must not win over the start-up copy.
+    const oldChunk = await fetch(`${running.url}/assets/chunk-old.js`);
+    assert.equal(await oldChunk.text(), "// old\n");
+    assert.equal(oldChunk.headers.get("cache-control"), "public, max-age=31536000, immutable");
+    // A chunk new since start-up may still be mid-write, so the browser must not keep it.
+    const newChunk = await fetch(`${running.url}/assets/chunk-new.js`);
+    assert.equal(await newChunk.text(), "// new\n");
+    assert.equal(newChunk.headers.get("cache-control"), "no-store");
+    const tornChunk = await fetch(`${running.url}/assets/chunk-torn.js`);
+    assert.equal(await tornChunk.text(), "// torn\n");
+    assert.equal(tornChunk.headers.get("cache-control"), "no-store");
+    assert.equal((await fetch(`${running.url}/assets/missing.js`)).status, 404);
   });
 });
