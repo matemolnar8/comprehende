@@ -5,6 +5,7 @@ import {
   ATTENTION_KINDS,
   FOCUS_MAX_LINES,
   NOTES_MAX,
+  QUESTIONS_MAX,
   REVIEW_SIZES,
   SOURCE_KINDS,
 } from "./types.ts";
@@ -150,15 +151,14 @@ const attentionSchema = z.strictObject(
   { error: objectError },
 );
 
-const questionsError = "must be an array of at most 2 non-empty strings";
+const questionsError = `must be an array of at most ${QUESTIONS_MAX} non-empty strings`;
 
 const questionsSchema = z
   .array(nonemptyString(), { error: questionsError })
-  .max(2, { error: questionsError })
+  .max(QUESTIONS_MAX, { error: questionsError })
   .optional()
   .meta({
-    description:
-      "At most 2 questions that ask why the change is this way, where the code and the sources leave the reason open. When a source answers one, the answer goes in why.",
+    description: `At most ${QUESTIONS_MAX} questions that ask why the change is this way, where the code and the sources leave the reason open. When a source answers one, the answer goes in why.`,
   });
 
 function lineNumber(description: string) {

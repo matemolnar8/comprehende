@@ -5,7 +5,7 @@ import { cp, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { findPackageRoot } from "../src/package-root.ts";
-import { replaceCliPin } from "../src/schema/cli-pin.ts";
+import { replaceCliPin, SKILL_UPDATE_HINT } from "../src/schema/cli-pin.ts";
 import { skillPaths } from "../src/schema/skill-paths.ts";
 
 // Installs skills-next/comprehende as the global skill so that running
@@ -29,15 +29,15 @@ const rewritten = replaceCliPin(original, `node ${cliPath}`);
 if (rewritten === original) {
   throw new Error("SKILL.md has no npx comprehende@ pin to rewrite");
 }
-const updateHint =
-  "Show `npx skills update` as an option they can run. Do not run that command. Wait for them to continue with this pin, or to update and start this skill again.";
-if (!rewritten.includes(updateHint)) {
-  throw new Error("SKILL.md update hint changed; adjust install-local-skill.ts");
+if (!rewritten.includes(SKILL_UPDATE_HINT)) {
+  throw new Error(
+    "SKILL.md update hint changed; adjust SKILL_UPDATE_HINT and install-local-skill.ts",
+  );
 }
 await writeFile(
   skillMd,
   rewritten.replace(
-    updateHint,
+    SKILL_UPDATE_HINT,
     "Do not run `npx skills update`; that replaces this local install with the published skill. Wait for them to continue with this pin.",
   ),
 );

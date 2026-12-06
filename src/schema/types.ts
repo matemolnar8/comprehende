@@ -46,6 +46,7 @@ export const ATTENTION_KINDS = ["contract", "tradeoff", "product", "risk"] as co
 
 export const FOCUS_MAX_LINES = 25;
 export const NOTES_MAX = 3;
+export const QUESTIONS_MAX = 2;
 
 export const SOURCE_KINDS = ["ticket", "pr", "pr-comment", "commit", "transcript"] as const;
 
