@@ -25,15 +25,18 @@ export function agentMdGroupHref(group: string): string {
   return `groups/${encodeURIComponent(group)}.md`;
 }
 
-function apiRel(resource: ApiResource, encodeFiles: boolean): string {
-  const filePath = (path: string): string => (encodeFiles ? encodeFilePath(path) : path);
+function apiRel(resource: ApiResource, encoded: boolean): string {
+  const filePath = (path: string): string => (encoded ? encodeFilePath(path) : path);
+  const group = (id: string): string => (encoded ? encodeURIComponent(id) : id);
   switch (resource.kind) {
     case "review":
       return "api/review.json";
     case "agent-md":
-      return agentMdRel(resource);
+      return resource.target === "overview"
+        ? "api/agent/overview.md"
+        : `api/agent/groups/${group(resource.group)}.md`;
     case "hunks":
-      return `api/hunks/${encodeURIComponent(resource.group)}.json`;
+      return `api/hunks/${group(resource.group)}.json`;
     case "file":
       return `api/files/${resource.side}/${filePath(resource.path)}.json`;
     case "blame":
@@ -136,13 +139,6 @@ function decodeSegment(segment: string): string {
   } catch {
     return segment;
   }
-}
-
-function agentMdRel(resource: Extract<ApiResource, { kind: "agent-md" }>): string {
-  if (resource.target === "overview") {
-    return "api/agent/overview.md";
-  }
-  return `api/agent/${agentMdGroupHref(resource.group)}`;
 }
 
 function jsonStem(file: string): string | undefined {

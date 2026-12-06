@@ -60,7 +60,9 @@ describe("api paths", () => {
 
     const spaced = { kind: "agent-md", target: "group", group: "weird name" } as const;
     assert.equal(apiHref(spaced), "api/agent/groups/weird%20name.md");
-    assert.equal(apiFsRel(spaced), "api/agent/groups/weird%20name.md");
+    // Decoded on disk, as for file paths: a static host maps %20 in the request onto a space.
+    assert.equal(apiFsRel(spaced), "api/agent/groups/weird name.md");
+    assert.equal(apiFsRel({ kind: "hunks", group: "weird name" }), "api/hunks/weird name.json");
     assert.deepEqual(parseApiPath("/api/agent/groups/weird%20name.md"), spaced);
   });
 });
