@@ -38,6 +38,7 @@
     "typecheck": "vp check --no-fmt --no-lint",
     "check:changed": "vpx scripts/check-changed.ts",
     "test": "vp test run",
+    "test:ui": "node scripts/ui-browser/run.ts",
     "eval": "pnpm build && vpx scripts/eval/run.ts",
     "eval:add": "vpx scripts/eval/add-case.ts",
     "fixture": "vpx scripts/build-fixture.ts",
