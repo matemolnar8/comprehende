@@ -490,6 +490,8 @@ async function spawnMuse(
       child.kill("SIGKILL");
       done({ code: "timeout", stdout, stderr });
     }, timeoutMs);
+    // A muse that exits before it reads stdin gives EPIPE here; its exit code already reports the failure.
+    child.stdin.on("error", () => {});
     if (args.includes("--api-key-stdin")) {
       child.stdin.write(apiKey, () => {
         child.stdin.end();
