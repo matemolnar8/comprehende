@@ -4,8 +4,8 @@ export type Provider = "muse" | "claude" | "cursor";
 /** A quota or login failure. Every later call to the same provider fails the same way. */
 export type InfraStop = { provider: Provider; kind: "quota" | "auth"; error: string };
 
-const QUOTA =
-  /quota exhausted|API error 429|status 429|rate limit|usage limit|(?:5|five)-hour limit|limit reached|hit your limit/i;
+/** Only a spent window. A bare 429 or rate limit can pass in seconds, so the producer's one retry takes it. */
+const QUOTA = /quota exhausted|usage limit|(?:5|five)-hour limit|hit your limit/i;
 const AUTH =
   /authentication required|authentication_error|not logged in|please (?:run \/)?log ?in|login required|invalid api key|token (?:has )?expired|unauthori[sz]ed|API error 401|status 401/i;
 

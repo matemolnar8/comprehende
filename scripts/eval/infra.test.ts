@@ -30,6 +30,8 @@ describe("classifyInfraError", () => {
       "agent timed out after 2700000ms",
       "producer did not write /tmp/out/review.json",
       "muse exec exited 1",
+      "API error 429: rate limit exceeded, retry after 2s",
+      "Context limit reached",
     ]) {
       assert.equal(classifyInfraError("muse", error), undefined, error);
     }
@@ -49,6 +51,14 @@ describe("errorLine", () => {
       "boom: bad tool",
     );
     assert.equal(errorLine(""), undefined);
+  });
+
+  it("skips a rate limit the agent retried past", () => {
+    const stderr = "muse: API error 429: rate limited, retrying\nboom: bad tool\n";
+    assert.equal(
+      errorLine(stderr, (line) => !line.startsWith("muse:")),
+      "boom: bad tool",
+    );
   });
 });
 
