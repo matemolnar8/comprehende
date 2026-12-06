@@ -104,9 +104,11 @@ describe("parseArgv", () => {
     );
   });
 
-  it("keeps the first of repeated flags", () => {
-    const req = parseArgv(["show", "--hunk", "a.ts@1+1", "--hunk", "b.ts@2+2"], "/repo");
-    assert.equal(req.kind === "command" && req.command === "show" && req.hunk, "a.ts@1+1");
+  it("rejects a repeated flag instead of dropping a read", () => {
+    assert.deepEqual(parseArgv(["show", "--hunk", "a.ts@1+1", "--hunk", "b.ts@2+2"]), {
+      kind: "error",
+      message: "--hunk given more than once. Run show once per --hunk.",
+    });
   });
 
   it("rejects flags the command does not take", () => {
