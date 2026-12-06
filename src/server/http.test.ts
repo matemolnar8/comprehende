@@ -270,6 +270,8 @@ describe("serve API", () => {
     await mkdir(join(uiRoot, "assets"), { recursive: true });
     await writeFile(join(uiRoot, "index.html"), "<!doctype html>\n");
     await writeFile(join(uiRoot, "assets/chunk-old.js"), "// old\n");
+    // A build that has truncated this chunk but not yet written it when serve starts.
+    await writeFile(join(uiRoot, "assets/chunk-torn.js"), "");
 
     const running = await startServer({ cwd: repo.root, dataPath, port: 0, uiRoot });
     servers.push(running.server);
@@ -287,6 +289,7 @@ describe("serve API", () => {
     await writeFile(join(uiRoot, "index.html"), "<!doctype html>\n<!-- new -->\n");
     await writeFile(join(uiRoot, "assets/chunk-old.js"), "// o");
     await writeFile(join(uiRoot, "assets/chunk-new.js"), "// new\n");
+    await writeFile(join(uiRoot, "assets/chunk-torn.js"), "// torn\n");
     assert.equal(await (await fetch(`${running.url}/`)).text(), "<!doctype html>\n<!-- new -->\n");
     // A build mid-way through rewriting a hashed chunk must not win over the start-up copy.
     const oldChunk = await fetch(`${running.url}/assets/chunk-old.js`);
@@ -296,6 +299,9 @@ describe("serve API", () => {
     const newChunk = await fetch(`${running.url}/assets/chunk-new.js`);
     assert.equal(await newChunk.text(), "// new\n");
     assert.equal(newChunk.headers.get("cache-control"), "no-store");
+    const tornChunk = await fetch(`${running.url}/assets/chunk-torn.js`);
+    assert.equal(await tornChunk.text(), "// torn\n");
+    assert.equal(tornChunk.headers.get("cache-control"), "no-store");
     assert.equal((await fetch(`${running.url}/assets/missing.js`)).status, 404);
   });
 });

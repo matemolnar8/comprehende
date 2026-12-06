@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { createReadStream, existsSync, statSync } from "node:fs";
+import { open, readdir, type FileHandle } from "node:fs/promises";
 import { extname, join, relative, sep } from "node:path";
 import { ApiError } from "../api/error.ts";
 import {
@@ -56,7 +56,7 @@ export type RunningServer = {
 /** Starts on `opts.port`, or on the next free port when it is taken. `port: 0` picks any free port. */
 export async function startServer(opts: ServeOptions): Promise<RunningServer> {
   const uiRoot = opts.uiRoot ?? join(findPackageRoot(), "dist/ui");
-  const ui = { root: uiRoot, startup: readUi(uiRoot) };
+  const ui = { root: uiRoot, startup: await readUi(uiRoot) };
   const pin = opts.pin ?? (await pinReviewSource(opts.cwd, opts.dataPath));
   const bound: ServeOptions = { ...opts, pin };
   const server = createServer((req, res) => {
@@ -74,37 +74,59 @@ export async function startServer(opts: ServeOptions): Promise<RunningServer> {
  */
 type Ui = { root: string; startup: ReadonlyMap<string, Buffer> };
 
-/** Skips what a running build removes while we read, so `serve` can start mid-build. */
-function readUi(root: string): Map<string, Buffer> {
+/** Skips what a running build removes or is still writing, so `serve` can start mid-build. */
+async function readUi(root: string): Promise<Map<string, Buffer>> {
   const files = new Map<string, Buffer>();
   let entries;
   try {
-    entries = readdirSync(root, { recursive: true, withFileTypes: true });
+    entries = await readdir(root, { recursive: true, withFileTypes: true });
   } catch {
     return files;
   }
   for (const entry of entries) {
     if (entry.isFile()) {
       const abs = join(entry.parentPath, entry.name);
-      try {
-        files.set(relative(root, abs).split(sep).join("/"), readFileSync(abs));
-      } catch {
-        // Removed by a build since the listing.
+      const body = await readWhole(abs);
+      if (body !== undefined) {
+        files.set(relative(root, abs).split(sep).join("/"), body);
       }
     }
   }
   return files;
 }
 
+/**
+ * Returns undefined for a file that is missing, empty, or grew while we read it:
+ * a build truncates each file before it writes it.
+ */
+async function readWhole(abs: string): Promise<Buffer | undefined> {
+  let file: FileHandle | undefined;
+  try {
+    file = await open(abs);
+    const body = await file.readFile();
+    return body.length > 0 && body.length === (await file.stat()).size ? body : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    await file?.close();
+  }
+}
+
 async function listen(server: Server, port: number): Promise<RunningServer> {
   for (let attempt = 0; ; attempt++) {
     try {
       await new Promise<void>((resolveListen, reject) => {
-        server.once("error", reject);
-        server.listen(port + attempt, LOOPBACK_HOST, () => {
-          server.off("error", reject);
+        const onError = (error: Error): void => {
+          server.off("listening", onListening);
+          reject(error);
+        };
+        const onListening = (): void => {
+          server.off("error", onError);
           resolveListen();
-        });
+        };
+        server.once("error", onError);
+        server.once("listening", onListening);
+        server.listen(port + attempt, LOOPBACK_HOST);
       });
       break;
     } catch (error) {
@@ -199,8 +221,7 @@ async function serveFileFromRoot(res: ServerResponse, root: string, path: string
 async function serveUi(res: ServerResponse, ui: Ui, pathname: string): Promise<void> {
   const path = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
   // A hashed name changes with its content, so the start-up copy is right for every name it
-  // holds, and it never catches a file the build is still writing. Only such a copy is safe to
-  // cache forever.
+  // holds, and safe to cache forever. A disk read can still race a write, so it gets no-store.
   const startupAsset = pathname.startsWith("/assets/") ? ui.startup.get(path) : undefined;
   const body = startupAsset ?? (await readUiFile(ui.root, path)) ?? ui.startup.get(path);
   if (body === undefined) {
@@ -225,11 +246,13 @@ async function readUiFile(root: string, path: string): Promise<Buffer | undefine
   if (!isSafePath(path)) {
     throw new ApiError(400, "invalid path");
   }
+  let abs: string;
   try {
-    return await readFile(resolveInsideRoot(root, path));
+    abs = resolveInsideRoot(root, path);
   } catch {
     return undefined;
   }
+  return readWhole(abs);
 }
 
 /** Static file server for an exported site. No git. Used by tests to prove the folder is self-contained. */
