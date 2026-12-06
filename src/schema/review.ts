@@ -207,7 +207,7 @@ const noteSchema = z.strictObject(
 const groupIdSchema = z
   .string({ error: () => "must be a string" })
   .regex(GROUP_ID_PATTERN, {
-    error: "must be a lowercase slug of letters, digits, and hyphens (e.g. auth-fix)",
+    error: "must be a lowercase slug of letters, digits, and hyphens (for example, auth-fix)",
   })
   .refine((value) => !WINDOWS_RESERVED_GROUP_ID_PATTERN.test(value), {
     error:
