@@ -5,7 +5,7 @@ Answer questions about this git change.
 When no question follows this paste, explain this change.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify 818e31a91156cc43fc01b73dd487a58c2ef4c2eb` and `git rev-parse --verify 380f1b23a3379a0488913860a9f18db0c01b1e4a` in this repository.
+   Run `git rev-parse --verify 818e31a91156cc43fc01b73dd487a58c2ef4c2eb` and `git rev-parse --verify 3ef88cde6630166a8011456cf183a54ed968a1b3` in this repository.
    Done when both objects exist.
 
 2. Choose the relevant review concerns.
@@ -24,15 +24,16 @@ Origin: git@github.com:matemolnar8/comprehende.git
 
 base (merge-base)  818e31a91156cc43fc01b73dd487a58c2ef4c2eb
 
-head               380f1b23a3379a0488913860a9f18db0c01b1e4a
+head               3ef88cde6630166a8011456cf183a54ed968a1b3
 
-Named refs at pin: origin/main ... t3/add-ui-browser-tests-fixtures
+Named refs at pin: origin/main ... origin/t3/add-ui-browser-tests-fixtures
 
 Read the diff:
 
-git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb 380f1b23a3379a0488913860a9f18db0c01b1e4a
+git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb 3ef88cde6630166a8011456cf183a54ed968a1b3
 
 Commits:
+- 3ef88cde Screenshots: refuse a --compare folder inside --out; tidy test:ui checks
 - 380f1b23 CI: a release waits for the browser suite
 - c7111f0d UI: reduced motion no longer flashes the built-in theme
 - e68b916b Docs: UI changes run pnpm test:ui
