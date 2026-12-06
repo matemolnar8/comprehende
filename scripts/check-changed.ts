@@ -13,10 +13,10 @@ import { dirname, resolve } from "node:path";
 
 const BASE = "origin/main";
 
-/** Stdout of a git command. `git grep` exits 1 when nothing matches, so only a status above 1 throws. */
+/** Stdout of a git command. `git grep` exits 1 when nothing matches, which is not a failure. */
 function git(args: string[]): string {
   const result = spawnSync("git", args, { encoding: "utf8" });
-  if (result.status === null || result.status > 1) {
+  if (result.status !== 0 && !(args[0] === "grep" && result.status === 1)) {
     throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
   }
   return result.stdout;
@@ -38,30 +38,44 @@ function run(args: string[]): boolean {
 }
 
 const mergeBase = git(["merge-base", BASE, "HEAD"]).trim();
-if (mergeBase === "") {
-  throw new Error(`No merge-base with ${BASE}. Run git fetch origin main.`);
-}
-// Deleted files stay in this list: a test can still read one.
+// Deleted files stay in this list: a test can still read one. `--no-renames` keeps a renamed
+// file's old path for the same reason.
 const changed = [
   ...new Set([
-    ...gitPaths(["diff", "-z", "--name-only", mergeBase]),
+    ...gitPaths(["diff", "-z", "--name-only", "--no-renames", mergeBase]),
     ...gitPaths(["ls-files", "-z", "--others", "--exclude-standard"]),
   ]),
 ];
 const files = changed.filter((file) => existsSync(file));
 const isCode = (file: string) => /\.(ts|tsx)$/.test(file);
 
-// A changed SKILL.md also matches code that names its directory, such as `skills-next/comprehende`.
-// A one-word directory such as `docs` matches unrelated code, so only nested directories count.
+// Code can name a changed file by a directory above it, such as `skills-next/comprehende` for
+// SKILL.md. A one-word directory such as `docs` matches unrelated code, so it is left out.
+function nestedDirs(file: string): string[] {
+  const dirs: string[] = [];
+  for (let dir = dirname(file); dir.includes("/"); dir = dirname(dir)) dirs.push(dir);
+  return dirs;
+}
 const needles = changed
   .filter((file) => !isCode(file))
-  .flatMap((file) => (dirname(file).includes("/") ? [file, dirname(file)] : [file]));
+  .flatMap((file) => [file, ...nestedDirs(file)]);
 // A test can reach a file through a path helper, so search all code: a test file is related to
 // itself, and a helper brings in the tests that import it. Config files are left out, because
 // Vitest reruns the full suite when `related` gets a Vite config.
-const naming = needles.flatMap((needle) =>
-  gitPaths(["grep", "-z", "-l", "-F", "-e", needle, "--", "*.ts", "*.tsx", ":!*.config.ts"]),
-);
+const naming =
+  needles.length === 0
+    ? []
+    : gitPaths([
+        "grep",
+        "-z",
+        "-l",
+        "-F",
+        ...needles.flatMap((needle) => ["-e", needle]),
+        "--",
+        "*.ts",
+        "*.tsx",
+        ":!*.config.ts",
+      ]);
 
 const steps = [
   ...(files.length > 0
