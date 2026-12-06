@@ -1,6 +1,11 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 
 const live = new Set<ChildProcessWithoutNullStreams>();
+let stopping = false;
+
+export function isStopping(): boolean {
+  return stopping;
+}
 
 /** `spawn` with piped stdio that tracks the child until it exits, so a stop signal can end it. */
 export function spawnChild(
@@ -56,12 +61,19 @@ export async function killChildren(graceMs = 5000): Promise<void> {
  * SIGTERM leaves the children running, still spending quota.
  */
 export function exitOnStopSignals(): void {
+  const onSignal = (signal: "SIGINT" | "SIGTERM"): void => {
+    if (stopping) {
+      return;
+    }
+    stopping = true;
+    console.error(`${signal}: stopping ${live.size} agent processes`);
+    void killChildren().finally(() => {
+      process.exit(signal === "SIGINT" ? 130 : 143);
+    });
+  };
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
-    process.once(signal, () => {
-      console.error(`${signal}: stopping ${live.size} agent processes`);
-      void killChildren().finally(() => {
-        process.exit(signal === "SIGINT" ? 130 : 143);
-      });
+    process.on(signal, () => {
+      onSignal(signal);
     });
   }
 }

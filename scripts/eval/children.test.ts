@@ -49,4 +49,43 @@ describe("children", () => {
     assert.equal(code, 143);
     assert.equal(alive(pid), false);
   });
+
+  it("marks stopping on the first signal and ignores a second signal during shutdown", async () => {
+    const script = `
+      import { once } from "node:events";
+      import { exitOnStopSignals, isStopping, spawnChild } from ${JSON.stringify(childrenModule)};
+      exitOnStopSignals();
+      const child = spawnChild(
+        process.execPath,
+        ["-e", "process.on('SIGTERM', () => setTimeout(() => process.exit(0), 200)); console.log('child-ready'); setInterval(() => {}, 1000)"],
+        { cwd: process.cwd() },
+      );
+      child.once("exit", () => {
+        console.log("stopping=" + isStopping());
+      });
+      await once(child.stdout, "data");
+      console.log("ready");
+      setInterval(() => {}, 1000);
+    `;
+    const runner = spawn(process.execPath, ["--input-type=module", "-e", script], {
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let out = "";
+    let err = "";
+    runner.stdout.on("data", (chunk: Buffer) => {
+      out += chunk.toString();
+    });
+    runner.stderr.on("data", (chunk: Buffer) => {
+      err += chunk.toString();
+    });
+    await once(runner.stdout, "data");
+    const exited = once(runner, "exit");
+    runner.kill("SIGTERM");
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    runner.kill("SIGINT");
+    const [code] = (await exited) as [number | null];
+    assert.equal(code, 143);
+    assert.match(out, /stopping=true/);
+    assert.equal(err.match(/stopping \d+ agent processes/g)?.length, 1);
+  });
 });

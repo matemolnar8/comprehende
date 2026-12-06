@@ -94,6 +94,22 @@ describe("compareLines", () => {
     assert.deepEqual(row(lines, "total", "pass"), ["5/5", "2/2"]);
     assert.deepEqual(row(lines, "total", "lost"), ["1", "0"]);
   });
+
+  it("counts a trial with infraStop after writing review.json as lost, not scored", () => {
+    const postReviewQuota = {
+      ...trial("x", 2, 1, 50),
+      ok: false,
+      producerError: "Subscription quota exhausted",
+      infraStop: { provider: "muse", kind: "quota", error: "Subscription quota exhausted" },
+    };
+    const a = summary({}, [trial("x", 1, 4, 100), postReviewQuota]);
+    const b = summary({}, [trial("x", 1, 4, 100)]);
+    const lines = compareLines(a, b);
+    assert.deepEqual(row(lines, "x", "pass"), ["1/1", "1/1"]);
+    assert.deepEqual(row(lines, "x", "must"), ["4/4/4 of 4", "4/4/4 of 4"]);
+    assert.deepEqual(row(lines, "x", "lost"), ["1", "0"]);
+    assert.deepEqual(row(lines, "total", "lost"), ["1", "0"]);
+  });
 });
 
 describe("runCompare", () => {

@@ -1,8 +1,16 @@
+import * as z from "zod";
+
 /** The agent CLIs a run spends: the producer's, and Muse for the grader. */
-export type Provider = "muse" | "claude" | "cursor";
+export const providerSchema = z.enum(["muse", "claude", "cursor"]);
+export type Provider = z.infer<typeof providerSchema>;
 
 /** A quota or login failure. Every later call to the same provider fails the same way. */
-export type InfraStop = { provider: Provider; kind: "quota" | "auth"; error: string };
+export const infraStopSchema = z.object({
+  provider: providerSchema,
+  kind: z.enum(["quota", "auth"]),
+  error: z.string(),
+});
+export type InfraStop = z.infer<typeof infraStopSchema>;
 
 /** Only a spent window. A bare 429 or rate limit can pass in seconds, so the producer's one retry takes it. */
 const QUOTA = /quota exhausted|usage limit|(?:5|five)-hour limit|hit your limit/i;

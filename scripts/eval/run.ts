@@ -23,7 +23,7 @@ import {
   cloneCaseFromCache,
   thisRepoMirror,
 } from "./clone.ts";
-import { exitOnStopSignals } from "./children.ts";
+import { exitOnStopSignals, isStopping } from "./children.ts";
 import { claimBullets, runRubricGrader } from "./graders.ts";
 import { classifyInfraError, formatInfraStop, type InfraStop } from "./infra.ts";
 import { checkMuseAllowance, contributorModel } from "./musecode.ts";
@@ -102,76 +102,80 @@ export async function runEval(argv: string[], packageRoot = findPackageRoot()): 
   const cli = existsSync(join(packageRoot, "dist/cli/main.js"))
     ? await snapshotCli(packageRoot, cliDir)
     : undefined;
-  let mode: CaseMode;
   let skillTree: string;
-  if (rescoreDir === undefined) {
-    if (cli === undefined) {
-      console.error("dist/cli/main.js is missing. Run pnpm build, or use pnpm eval.");
-      return 1;
-    }
-    const source =
-      request.skill === undefined ? skillPaths(packageRoot).nextSkill : resolve(request.skill);
-    const skillDir = join(runDir, "skill");
-    skillTree = await snapshotSkill(source, skillDir, cli.cliPath);
-    if (request.skill === undefined) {
-      const committed = await git(packageRoot, ["rev-parse", "HEAD:skills-next/comprehende"], {
-        allowFail: true,
-      });
-      if (committed.trim() !== skillTree) {
-        console.error(
-          "skills-next/comprehende has uncommitted edits. This run uses them. skillTree in summary.json is the tree of the edited copy.",
-        );
-      }
-    }
-    mode = { kind: "produce", cliPath: cli.cliPath, skillMd: join(skillDir, "SKILL.md") };
-  } else {
-    skillTree = (await readSummary(rescoreDir).catch(() => undefined))?.skillTree ?? "unknown";
-    mode = { kind: "rescore", dir: rescoreDir };
-  }
-  const cacheDir = await evalCacheDir(packageRoot);
-  const runs = selected.flatMap((item) =>
-    Array.from({ length: request.repeat }, (_, index) => ({
-      item,
-      trial: request.repeat > 1 ? index + 1 : undefined,
-    })),
-  );
+  let runs: { item: (typeof selected)[number]; trial: number | undefined }[];
   let stop: InfraStop | undefined;
-  const ran = await mapPool(
-    runs,
-    request.jobs,
-    () => stop !== undefined,
-    async ({ item, trial }) => {
-      const result = await evalOneCase({
-        packageRoot,
-        runDir,
-        cacheDir,
-        spec: item.spec,
-        trial,
-        rubric: item.rubric,
-        caseDir: item.dir,
-        producer: request.producer,
-        graderModel: request.graderModel,
-        graders: gradersOn,
-        apiKey,
-        mode,
-        uiRoot: cli?.uiRoot,
-        keep: request.keep,
-      });
-      console.log(formatCaseLine(result));
-      if (result.infraStop !== undefined && stop === undefined) {
-        stop = result.infraStop;
-        console.error(
-          `${caseKey(result)} hit a ${stop.provider} ${stop.kind} failure. No new trials will start.`,
-        );
+  let ran: (CaseResult | undefined)[];
+  try {
+    let mode: CaseMode;
+    if (rescoreDir === undefined) {
+      if (cli === undefined) {
+        console.error("dist/cli/main.js is missing. Run pnpm build, or use pnpm eval.");
+        return 1;
       }
-      return result;
-    },
-  ).finally(async () => {
+      const source =
+        request.skill === undefined ? skillPaths(packageRoot).nextSkill : resolve(request.skill);
+      const skillDir = join(runDir, "skill");
+      skillTree = await snapshotSkill(source, skillDir, cli.cliPath);
+      if (request.skill === undefined) {
+        const committed = await git(packageRoot, ["rev-parse", "HEAD:skills-next/comprehende"], {
+          allowFail: true,
+        });
+        if (committed.trim() !== skillTree) {
+          console.error(
+            "skills-next/comprehende has uncommitted edits. This run uses them. skillTree in summary.json is the tree of the edited copy.",
+          );
+        }
+      }
+      mode = { kind: "produce", cliPath: cli.cliPath, skillMd: join(skillDir, "SKILL.md") };
+    } else {
+      skillTree = (await readSummary(rescoreDir).catch(() => undefined))?.skillTree ?? "unknown";
+      mode = { kind: "rescore", dir: rescoreDir };
+    }
+    const cacheDir = await evalCacheDir(packageRoot);
+    runs = selected.flatMap((item) =>
+      Array.from({ length: request.repeat }, (_, index) => ({
+        item,
+        trial: request.repeat > 1 ? index + 1 : undefined,
+      })),
+    );
+    ran = await mapPool(
+      runs,
+      request.jobs,
+      () => stop !== undefined || isStopping(),
+      async ({ item, trial }) => {
+        const result = await evalOneCase({
+          packageRoot,
+          runDir,
+          cacheDir,
+          spec: item.spec,
+          trial,
+          rubric: item.rubric,
+          caseDir: item.dir,
+          producer: request.producer,
+          graderModel: request.graderModel,
+          graders: gradersOn,
+          apiKey,
+          mode,
+          uiRoot: cli?.uiRoot,
+          keep: request.keep,
+        });
+        console.log(formatCaseLine(result));
+        if (result.infraStop !== undefined && stop === undefined) {
+          stop = result.infraStop;
+          console.error(
+            `${caseKey(result)} hit a ${stop.provider} ${stop.kind} failure. No new trials will start.`,
+          );
+        }
+        return result;
+      },
+    );
+  } finally {
     // The kept clones' resumed sessions may still run the snapshot.
     if (!request.keep) {
       await rm(cliDir, { recursive: true, force: true });
     }
-  });
+  }
   const notRun =
     stop === undefined
       ? "not run"
@@ -347,6 +351,7 @@ async function evalOneCase(opts: {
       // Validate and size gates still fail the case without a retry.
       const firstError = attemptError(producer);
       if (
+        !isStopping() &&
         firstError !== undefined &&
         !existsSync(reviewPath) &&
         classifyInfraError(opts.producer.agent, firstError) === undefined
@@ -397,7 +402,12 @@ async function evalOneCase(opts: {
       } catch (error) {
         result.validateError ??= error instanceof Error ? error.message : String(error);
       }
-      if (document !== undefined && opts.graders) {
+      if (
+        document !== undefined &&
+        opts.graders &&
+        result.infraStop === undefined &&
+        !isStopping()
+      ) {
         try {
           const ctx = await openReview(repoCwd, document);
           const packetPath = join(caseOut, "packet.md");

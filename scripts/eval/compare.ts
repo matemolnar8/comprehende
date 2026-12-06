@@ -3,6 +3,7 @@
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import * as z from "zod";
+import { infraStopSchema } from "./infra.ts";
 import { caseFailed, formatDuration, formatTokens, trialLost } from "./result.ts";
 
 export const COMPARE_USAGE = `Usage: pnpm eval:compare <runDirA> <runDirB> [--force]
@@ -22,6 +23,7 @@ const trialSchema = z.object({
   tokens: z.number(),
   producerError: z.string().optional(),
   validateError: z.string().optional(),
+  infraStop: infraStopSchema.optional(),
   checks: z.object({ words: z.number().optional(), failures: z.array(z.unknown()) }).optional(),
   rubric: z
     .object({
