@@ -5,12 +5,12 @@ Answer questions about this review concern.
 When no question follows this paste, explain this review concern.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify 818e31a91156cc43fc01b73dd487a58c2ef4c2eb` and `git rev-parse --verify 3ef88cde6630166a8011456cf183a54ed968a1b3` in this repository.
+   Run `git rev-parse --verify 1b94aabd2089dbb006b1c2e88631b77bd0a51bba` and `git rev-parse --verify 102ae6d535b0b8aaca64e24ccff2014320b20aac` in this repository.
    Done when both objects exist.
 
 2. Load the hunks.
    A hunk ref is a pointer into the live git diff at the pinned SHAs.
-   For each hunk ref, run `git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb 3ef88cde6630166a8011456cf183a54ed968a1b3 -- <path>` and keep the hunk whose header matches the @@ range.
+   For each hunk ref, run `git diff --find-renames 1b94aabd2089dbb006b1c2e88631b77bd0a51bba 102ae6d535b0b8aaca64e24ccff2014320b20aac -- <path>` and keep the hunk whose header matches the @@ range.
    Done when every hunk ref has a matching live hunk.
 
 3. Answer from live git.
@@ -23,35 +23,40 @@ When no question follows this paste, explain this review concern.
 Repository: comprehende
 Origin: git@github.com:matemolnar8/comprehende.git
 
-base (merge-base)  818e31a91156cc43fc01b73dd487a58c2ef4c2eb
+base (merge-base)  1b94aabd2089dbb006b1c2e88631b77bd0a51bba
 
-head               3ef88cde6630166a8011456cf183a54ed968a1b3
+head               102ae6d535b0b8aaca64e24ccff2014320b20aac
 
-Named refs at pin: origin/main ... origin/t3/add-ui-browser-tests-fixtures
+Named refs at pin: origin/main ... HEAD
 
 Read the diff:
 
-git diff --find-renames 818e31a91156cc43fc01b73dd487a58c2ef4c2eb 3ef88cde6630166a8011456cf183a54ed968a1b3
+git diff --find-renames 1b94aabd2089dbb006b1c2e88631b77bd0a51bba 102ae6d535b0b8aaca64e24ccff2014320b20aac
 
-Review concern 02 of 04: Browser suite and CI job (`suite`)
+Review concern 02 of 05: Playwright test suite and CI job (`suite`)
 
 Part: Browser suite
 
 The what:
 
-`scripts/ui-browser/run.ts` serves the fixture with a project theme and runs 12 tests per engine; the new `ui` CI job runs it and `publish` waits for it.
+Swaps `playwright` for `@playwright/test`, serves the built fixture with a project theme via `global-setup.ts`, runs 12 behavioral tests in Chromium and WebKit (`ui.spec.ts`), and adds the release-gating `ui` CI job with failure artifact uploads.
 
 Attention (tradeoff):
-`publish` now needs both `check` and `ui`, so a release from `main` waits for Chromium and WebKit. A flaky browser test blocks the npm publish until a rerun passes. The gain is that a UI regression the suite catches cannot ship.
+`publish` now needs both `check` and `ui`, with no CI retries, so a flaky browser test or golden mismatch blocks npm publish until fixed. The gain is that UI regressions cannot hide behind retries or ship unnoticed.
 
 Depends on:
-- 01 Fixture shapes that broke the UI (`fixture`)
+- 01 Deterministic fixture shapes that broke the UI (`fixture`)
 
 Hunk refs for this concern:
-- scripts/ui-browser/run.ts
+- playwright.config.ts
+- scripts/ui-browser/global-setup.ts
+- scripts/ui-browser/helpers.ts
+- scripts/ui-browser/ui.spec.ts
 - scripts/ui-browser/tsconfig.json
 - package.json
 - .github/workflows/ci.yml
+- .gitignore
+- tsconfig.json
 - src/test/png.ts
 - src/test/png.test.ts
 - AGENTS.md

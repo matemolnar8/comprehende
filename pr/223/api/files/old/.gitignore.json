@@ -1,0 +1,1 @@
+{"path":".gitignore","ref":"818e31a91156cc43fc01b73dd487a58c2ef4c2eb","side":"old","content":"node_modules/\ndist/\n*.log\n.DS_Store\n.env\n.env.*\n!.env.example\nfixtures/repo/\nfixtures/example/review.json\nfixtures/site/\nfixtures/screenshots/\nfixtures/screenshot-repos/\neval/.cache/\neval/runs/\n*.tgz\n","language":"plaintext"}
