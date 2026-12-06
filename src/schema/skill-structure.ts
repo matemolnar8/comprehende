@@ -1,5 +1,5 @@
 import { parseArgv } from "../cli/args.ts";
-import { listedCliPins } from "./cli-pin.ts";
+import { listedCliPins, SKILL_UPDATE_HINT } from "./cli-pin.ts";
 import { FOCUS_MAX_LINES, NOTES_MAX, QUESTIONS_MAX } from "./types.ts";
 
 /**
@@ -83,6 +83,11 @@ export function skillStructureErrors(files: ReadonlyMap<string, string>): string
   );
   errors.push(...reachabilityErrors(files));
   errors.push(...limitErrors(skillMd));
+  if (!skillMd.includes(SKILL_UPDATE_HINT)) {
+    errors.push(
+      "SKILL.md update hint changed; adjust SKILL_UPDATE_HINT and scripts/install-local-skill.ts",
+    );
+  }
   return errors;
 }
 

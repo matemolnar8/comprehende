@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
+import { SKILL_UPDATE_HINT } from "./cli-pin.ts";
 import { skillStructureErrors } from "./skill-structure.ts";
 import { loadWorkingTreeSkillSync, skillSyncErrors } from "./skill-sync.ts";
 
@@ -27,6 +28,8 @@ When asked to refresh, read \`references/refresh.md\`.
 ## Fields
 
 ${LIMITS}
+
+${SKILL_UPDATE_HINT}
 `;
 
 const REFRESH = `# Refresh
@@ -143,5 +146,11 @@ describe("skill structure", () => {
         'references/powershell.md has "## Workflow step" headings for 1, but the Workflow steps with a sh block are 2',
       ],
     );
+  });
+
+  it("fails when the update hint rewritten by install-local-skill.ts changes", () => {
+    assert.deepEqual(errorsWith({ "SKILL.md": SKILL.replace("Do not run that command.", "") }), [
+      "SKILL.md update hint changed; adjust SKILL_UPDATE_HINT and scripts/install-local-skill.ts",
+    ]);
   });
 });

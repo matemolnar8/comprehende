@@ -2,6 +2,10 @@ export function cliPin(version: string): string {
   return `npx comprehende@${version}`;
 }
 
+/** Sentence in SKILL.md that `scripts/install-local-skill.ts` rewrites for local dev installs. */
+export const SKILL_UPDATE_HINT =
+  "Show `npx skills update` as an option they can run. Do not run that command. Wait for them to continue with this pin, or to update and start this skill again.";
+
 const PIN = /npx comprehende@([^\s`]+)/g;
 
 export function listedCliPins(markdown: string): string[] {
