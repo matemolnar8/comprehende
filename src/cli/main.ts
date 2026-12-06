@@ -71,6 +71,9 @@ export async function run(argv: string[]): Promise<number> {
         warnReview(ctx, "serve continues; git wins, unassigned/stale are visible");
         const running = await startServer({ cwd: request.cwd, dataPath, port: request.port, pin });
         console.log(running.url);
+        if (request.port !== 0 && running.port !== request.port) {
+          console.error(`port ${request.port} is in use; serving on ${running.port}`);
+        }
         console.error(`serving ${dataPath}  cwd=${request.cwd}  localhost only`);
         noteThemes(ctx.themes);
         if (request.open) {
@@ -190,7 +193,15 @@ function openUrl(url: string): void {
   const command =
     process.platform === "darwin" ? "open" : process.platform === "win32" ? "cmd" : "xdg-open";
   const args = process.platform === "win32" ? ["/c", "start", "", url] : [url];
-  spawn(command, args, { stdio: "ignore", detached: true }).unref();
+  const opener = spawn(command, args, { stdio: "ignore", detached: true });
+  const fail = (): void => console.error(`could not open a browser (${command}); open ${url}`);
+  opener.on("error", fail);
+  opener.on("exit", (code) => {
+    if (code !== 0) {
+      fail();
+    }
+  });
+  opener.unref();
 }
 
 // Node before 24.2 leaves import.meta.main undefined; without this the CLI would exit 0 silently.

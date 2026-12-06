@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { createReadStream, existsSync, statSync } from "node:fs";
-import { extname, join } from "node:path";
+import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { extname, join, relative, sep } from "node:path";
 import { ApiError } from "../api/error.ts";
 import {
   openReview,
@@ -23,6 +23,9 @@ export type ServeOptions = {
 };
 
 const LOOPBACK_HOST = "127.0.0.1";
+const LOOPBACK_ORIGIN = `http://${LOOPBACK_HOST}`;
+/** How many ports from the requested one serve tries before it gives up. */
+const PORT_ATTEMPTS = 20;
 
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -49,36 +52,74 @@ export type RunningServer = {
   url: string;
 };
 
+/** Starts on `opts.port`, or on the next free port when it is taken. `port: 0` picks any free port. */
 export async function startServer(opts: ServeOptions): Promise<RunningServer> {
-  const uiRoot = opts.uiRoot ?? join(findPackageRoot(), "dist/ui");
+  const ui = readUi(opts.uiRoot ?? join(findPackageRoot(), "dist/ui"));
   const pin = opts.pin ?? (await pinReviewSource(opts.cwd, opts.dataPath));
   const bound: ServeOptions = { ...opts, pin };
   const server = createServer((req, res) => {
-    void handle(req, res, bound, uiRoot);
+    void handle(req, res, bound, ui);
   });
+  return listen(server, opts.port);
+}
 
-  await new Promise<void>((resolveListen, reject) => {
-    server.listen(opts.port, LOOPBACK_HOST, () => resolveListen());
-    server.once("error", reject);
-  });
+type UiFiles = ReadonlyMap<string, Buffer>;
 
+/**
+ * Reads the whole UI into memory once. `pnpm build` empties `dist/ui` and
+ * replaces the hashed chunks, which would break a running serve and the page
+ * it already loaded.
+ */
+function readUi(root: string): UiFiles | undefined {
+  if (!existsSync(root)) {
+    return undefined;
+  }
+  const files = new Map<string, Buffer>();
+  for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
+    if (entry.isFile()) {
+      const abs = join(entry.parentPath, entry.name);
+      files.set(relative(root, abs).split(sep).join("/"), readFileSync(abs));
+    }
+  }
+  return files;
+}
+
+async function listen(server: Server, port: number): Promise<RunningServer> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await new Promise<void>((resolveListen, reject) => {
+        server.once("error", reject);
+        server.listen(port + attempt, LOOPBACK_HOST, () => {
+          server.off("error", reject);
+          resolveListen();
+        });
+      });
+      break;
+    } catch (error) {
+      if (port === 0 || attempt + 1 >= PORT_ATTEMPTS || !isAddressInUse(error)) {
+        throw error;
+      }
+    }
+  }
   const address = server.address();
   if (address === null || typeof address === "string") {
     throw new Error(`server failed to bind ${LOOPBACK_HOST}`);
   }
-  const url = `http://${LOOPBACK_HOST}:${address.port}`;
-  return { server, port: address.port, url };
+  return { server, port: address.port, url: `${LOOPBACK_ORIGIN}:${address.port}` };
+}
+
+function isAddressInUse(error: unknown): boolean {
+  return error instanceof Error && "code" in error && error.code === "EADDRINUSE";
 }
 
 async function handle(
   req: IncomingMessage,
   res: ServerResponse,
   opts: ServeOptions,
-  uiRoot: string,
+  ui: UiFiles | undefined,
 ): Promise<void> {
   try {
-    const host = req.headers.host ?? `${LOOPBACK_HOST}:${opts.port}`;
-    const url = new URL(req.url ?? "/", `http://${host}`);
+    const url = new URL(req.url ?? "/", LOOPBACK_ORIGIN);
     if (req.method !== "GET") {
       json(res, 405, { error: "method not allowed" });
       return;
@@ -93,7 +134,7 @@ async function handle(
       sendSnapshot(res, 200, await renderResource(ctx, resource));
       return;
     }
-    await serveStatic(res, uiRoot, url.pathname);
+    serveUi(res, ui, url.pathname);
   } catch (error) {
     const status = error instanceof ApiError ? error.status : 500;
     const message = error instanceof Error ? error.message : String(error);
@@ -126,44 +167,43 @@ function json(res: ServerResponse, status: number, body: unknown): void {
   res.end(payload);
 }
 
-async function serveFileFromRoot(
-  res: ServerResponse,
-  root: string,
-  relative: string,
-  opts?: { immutable?: boolean },
-): Promise<void> {
-  if (!isSafePath(relative)) {
+async function serveFileFromRoot(res: ServerResponse, root: string, path: string): Promise<void> {
+  if (!isSafePath(path)) {
     throw new ApiError(400, "invalid path");
   }
   let abs: string;
   try {
-    abs = resolveInsideRoot(root, relative);
+    abs = resolveInsideRoot(root, path);
   } catch {
     throw new ApiError(400, "invalid path");
   }
   if (!existsSync(abs) || !statSync(abs).isFile()) {
     throw new ApiError(404, "not found");
   }
-  const stream = createReadStream(abs);
-  const headers: Record<string, string> = {
-    "content-type": MIME[extname(abs)] ?? "application/octet-stream",
-  };
-  if (opts !== undefined) {
-    headers["cache-control"] = opts.immutable ? "public, max-age=31536000, immutable" : "no-store";
-  }
-  res.writeHead(200, headers);
-  stream.pipe(res);
+  res.writeHead(200, { "content-type": MIME[extname(abs)] ?? "application/octet-stream" });
+  createReadStream(abs).pipe(res);
 }
 
-async function serveStatic(res: ServerResponse, uiRoot: string, pathname: string): Promise<void> {
-  if (!existsSync(uiRoot)) {
+function serveUi(res: ServerResponse, ui: UiFiles | undefined, pathname: string): void {
+  if (ui === undefined) {
     throw new ApiError(
       503,
       "UI is missing from this install. Reinstall comprehende from npm, or from a git checkout run `pnpm build`.",
     );
   }
-  const relative = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-  await serveFileFromRoot(res, uiRoot, relative, { immutable: pathname.startsWith("/assets/") });
+  const path = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
+  const body = ui.get(path);
+  if (body === undefined) {
+    throw new ApiError(404, "not found");
+  }
+  res.writeHead(200, {
+    "content-type": MIME[extname(path)] ?? "application/octet-stream",
+    "cache-control": pathname.startsWith("/assets/")
+      ? "public, max-age=31536000, immutable"
+      : "no-store",
+    "content-length": body.byteLength,
+  });
+  res.end(body);
 }
 
 /** Static file server for an exported site. No git. Used by tests to prove the folder is self-contained. */
@@ -175,8 +215,7 @@ export async function startStaticSite(root: string, port = 0): Promise<RunningSe
           json(res, 405, { error: "method not allowed" });
           return;
         }
-        const host = req.headers.host ?? LOOPBACK_HOST;
-        const url = new URL(req.url ?? "/", `http://${host}`);
+        const url = new URL(req.url ?? "/", LOOPBACK_ORIGIN);
         const relative =
           url.pathname === "/"
             ? "index.html"
@@ -190,13 +229,5 @@ export async function startStaticSite(root: string, port = 0): Promise<RunningSe
     })();
   });
 
-  await new Promise<void>((resolveListen, reject) => {
-    server.listen(port, LOOPBACK_HOST, () => resolveListen());
-    server.once("error", reject);
-  });
-  const address = server.address();
-  if (address === null || typeof address === "string") {
-    throw new Error(`static site failed to bind ${LOOPBACK_HOST}`);
-  }
-  return { server, port: address.port, url: `http://${LOOPBACK_HOST}:${address.port}` };
+  return listen(server, port);
 }
