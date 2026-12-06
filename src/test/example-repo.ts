@@ -4,6 +4,9 @@ import { git } from "../git/exec.ts";
 import { initEmptyRepo } from "./init-repo.ts";
 import { encodePng } from "./png.ts";
 
+const BASE_COMMIT_DATE = "2026-01-15T12:00:00Z";
+const HEAD_COMMIT_DATE = "2026-01-16T12:00:00Z";
+
 export const SECRET_ADD = "UNIQUE_ADDED_LINE_CONTENT_7f3a";
 export const SECRET_DEL = "UNIQUE_REMOVED_LINE_CONTENT_9c1b";
 
@@ -92,7 +95,7 @@ export async function createExampleRepo(root: string): Promise<ExampleRepo> {
   await writeImages(root, "base", IMAGE_BASE_RGB);
 
   await git(root, ["add", "."]);
-  await git(root, ["commit", "-m", "Initial example #1"]);
+  await git(root, ["commit", "-m", "Initial example #1"], { env: commitDateEnv(BASE_COMMIT_DATE) });
   const base = (await git(root, ["rev-parse", "HEAD"])).trim();
 
   await writeFile(join(root, "src/app.ts"), appFile("beta", SECRET_ADD), "utf8");
@@ -137,9 +140,15 @@ export async function createExampleRepo(root: string): Promise<ExampleRepo> {
   await writeImages(root, "head", IMAGE_HEAD_RGB);
 
   await git(root, ["add", "-A"]);
-  await git(root, ["commit", "-m", "Split app hunks, rename util, widen Id"]);
+  await git(root, ["commit", "-m", "Split app hunks, rename util, widen Id"], {
+    env: commitDateEnv(HEAD_COMMIT_DATE),
+  });
   const head = (await git(root, ["rev-parse", "HEAD"])).trim();
   return { root, base, head };
+}
+
+function commitDateEnv(iso: string): NodeJS.ProcessEnv {
+  return { GIT_AUTHOR_DATE: iso, GIT_COMMITTER_DATE: iso };
 }
 
 async function writeImages(

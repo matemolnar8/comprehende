@@ -14,14 +14,7 @@ import {
 } from "../../src/test/covering-document.ts";
 import { EXAMPLE_IMAGES, IMAGE_BASE_RGB, IMAGE_HEAD_RGB } from "../../src/test/example-repo.ts";
 import { decodePng } from "../../src/test/png.ts";
-import { THEME_BACKGROUND, UI_TEST_URL_ENV } from "./global-setup.ts";
-
-// Touch input, so the coarse-pointer styles apply.
-const PHONE = {
-  viewport: { width: 390, height: 844 },
-  isMobile: true,
-  hasTouch: true,
-} as const;
+import { PHONE, THEME_BACKGROUND, frames, group, open } from "./helpers.ts";
 
 test("letter shortcuts work with Caps Lock on", async ({ page }) => {
   await open(page, group(MIXED_GROUP_APP));
@@ -108,7 +101,6 @@ test("image cards fit the larger image in each direction", async ({ page }) => {
     await card.scrollIntoViewIfNeeded();
     await expect(card.getByText(`${width} × ${height} px`)).toBeVisible();
     const box = await card.locator('img[alt="Head"]').boundingBox();
-    expect(box, path).not.toBeNull();
     if (box === null) {
       throw new Error(`${path} missing Head image bounding box`);
     }
@@ -239,35 +231,6 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
       );
     });
   });
-}
-
-function serverUrl(): string {
-  const url = process.env[UI_TEST_URL_ENV];
-  if (url === undefined || url === "") {
-    throw new Error(`${UI_TEST_URL_ENV} is not set; expected globalSetup to start the server`);
-  }
-  return url;
-}
-
-function group(id: string): string {
-  return `#group/${encodeURIComponent(id)}`;
-}
-
-async function open(page: Page, hash: string): Promise<void> {
-  await page.goto(`${serverUrl()}/${hash}`);
-  await page.locator('[aria-busy="false"]').first().waitFor();
-}
-
-function frames(page: Page, count: number): Promise<void> {
-  return page.evaluate(
-    (n) =>
-      new Promise<void>((resolve) => {
-        const step = (left: number) =>
-          left === 0 ? resolve() : requestAnimationFrame(() => step(left - 1));
-        step(n);
-      }),
-    count,
-  );
 }
 
 function imageCard(page: Page, path: string): Locator {

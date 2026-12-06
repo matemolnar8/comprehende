@@ -13,5 +13,4 @@ fixtures/screenshot-repos/
 eval/.cache/
 eval/runs/
 test-results/
-playwright-report/
 *.tgz
