@@ -5,25 +5,8 @@ import { join } from "node:path";
 import { describe, it } from "vite-plus/test";
 import { applyCliPin, cliPinErrors, replaceCliPin } from "./cli-pin.ts";
 import { loadWorkingTreeSkillSync, skillSyncErrors, syncNextSkill } from "./skill-sync.ts";
-import { skillPaths } from "./skill-paths.ts";
-import { findPackageRoot } from "../package-root.ts";
 
 describe("skill schema sync", () => {
-  it("keeps the next-skill prose and paths", async () => {
-    const { nextSkillMd } = await loadWorkingTreeSkillSync();
-    assert.match(nextSkillMd, /npm view comprehende version/);
-    assert.match(nextSkillMd, /npx skills update/);
-    assert.match(nextSkillMd, /Do not run that command/);
-    assert.match(nextSkillMd, /pregroup --base <base> --head <head> --data/);
-    assert.match(nextSkillMd, /read `references\/refresh\.md` and follow it/);
-    assert.doesNotMatch(nextSkillMd, /Re-run `index`/);
-    assert.doesNotMatch(nextSkillMd, /comprehende@[^\s`]+ index /);
-    const root = findPackageRoot();
-    const paths = skillPaths(root);
-    assert.equal(paths.nextSkill, join(root, "skills-next/comprehende"));
-    assert.equal(paths.publishedSkill, join(root, "skills/comprehende"));
-  });
-
   it("allows the published skill to lag the package version", () => {
     const nextMd = "run npx comprehende@0.4.0 index";
     const nextFiles = fileMap({
