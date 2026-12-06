@@ -6,6 +6,7 @@ const ok = {};
 const failedExpect = { checks: { failures: [{ check: "size" }] } };
 const noReview = { producerError: "API error 429: Subscription quota exhausted" };
 const erroredWithReview = { producerError: "exited 1", checks: { failures: [{ check: "size" }] } };
+const quotaWithReview = { ...erroredWithReview, infraStop: { kind: "quota" } };
 const graderLost = { rubric: { run: { status: "error" } } };
 
 describe("lost trials", () => {
@@ -14,6 +15,7 @@ describe("lost trials", () => {
     assert.equal(trialLost(graderLost), true);
     assert.equal(trialLost(failedExpect), false);
     assert.equal(trialLost(erroredWithReview), false);
+    assert.equal(trialLost(quotaWithReview), true);
     assert.equal(
       formatTrialCounts([ok, failedExpect, noReview, graderLost]),
       "trials 4  ok 1  failed 1  lost 2",

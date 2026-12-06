@@ -52,6 +52,7 @@ type Outcome = {
   validateError?: string;
   checks?: { failures: readonly unknown[] };
   rubric?: { run: { status: string } };
+  infraStop?: unknown;
 };
 
 export function caseFailed(result: Outcome): boolean {
@@ -62,11 +63,12 @@ export function caseFailed(result: Outcome): boolean {
 }
 
 /**
- * A lost trial measured nothing: a producer error left no review to check (quota, login, or
- * timeout), or a grader run did not finish. A failed expect is a measurement, not a loss.
+ * A lost trial measured nothing: a quota or login failure, a producer error that left no review
+ * to check, or a grader run that did not finish. A failed expect is a measurement, not a loss.
  */
 export function trialLost(result: Outcome): boolean {
   return (
+    result.infraStop !== undefined ||
     (result.producerError !== undefined && result.checks === undefined) ||
     (result.rubric !== undefined && result.rubric.run.status !== "finished")
   );
