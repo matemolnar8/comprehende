@@ -1,6 +1,6 @@
 /**
- * Golden screenshot regression tests for significant UI features in Chromium.
- * Update baselines with `pnpm test:ui --project=chromium --update-snapshots`.
+ * Golden screenshot regression tests for significant UI features (Linux Chromium baselines).
+ * Update baselines on Linux with `pnpm test:ui --project=chromium --update-snapshots`.
  */
 
 import { expect, test, type Page } from "@playwright/test";
@@ -13,8 +13,8 @@ import { THEME_STORAGE_KEY, type ResolvedTheme } from "../../src/ui/lib/theme.ts
 import { PHONE, frames, group, open } from "./helpers.ts";
 
 test.skip(
-  ({ browserName }) => browserName !== "chromium",
-  "golden screenshots are checked in Chromium",
+  ({ browserName }) => browserName !== "chromium" || process.platform !== "linux",
+  "golden screenshots are Linux Chromium baselines",
 );
 
 test("overview (light)", async ({ page }) => {
@@ -32,11 +32,14 @@ test("markdown guide (light)", async ({ page }) => {
   await openThemed(page, group(MIXED_GROUP_GUIDE), "light");
   await expect(page.locator("details summary", { hasText: "Why beta" })).toBeVisible();
   await expect(page.getByRole("img", { name: "Taller shot", exact: true })).toBeVisible();
+  await expect(page.getByRole("img", { name: "Architecture", exact: true })).toBeVisible();
   await expectShot(page, "markdown-guide-light.png");
 });
 
 test("images slider (light)", async ({ page }) => {
   await openThemed(page, group(MIXED_GROUP_IMAGES), "light");
+  await expect(page.getByText("120 × 120 px")).toBeVisible();
+  await expect(page.getByText("120 × 60 px")).toBeVisible();
   await page.getByRole("button", { name: "Slider" }).first().click();
   await expect(page.getByRole("slider", { name: "Drag to compare" }).first()).toBeVisible();
   await expectShot(page, "images-slider-light.png");
@@ -50,9 +53,8 @@ test("inspector blame (dark)", async ({ page }) => {
     .first()
     .click();
   await page.getByRole("button", { name: "Blame", exact: true }).click();
-  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
   await expect(page.getByText("Last changed by a commit in this review.")).toBeVisible();
-  await waitForCode(page);
+  await waitForCode(page, ".review-inspector diffs-container");
   await expectShot(page, "inspector-blame-dark.png");
 });
 
@@ -99,21 +101,43 @@ async function openThemed(page: Page, hash: string, theme: ResolvedTheme): Promi
   await open(page, hash);
 }
 
-/** Pierre highlights diffs and files in a worker; wait for at least one rendered code line. */
-async function waitForCode(page: Page): Promise<void> {
-  await page.locator("[data-line]").first().waitFor();
+/** Pierre renders plain text synchronously and highlights in a Shiki worker; wait for every container's tokens. */
+async function waitForCode(page: Page, selector = "diffs-container"): Promise<void> {
+  await page.waitForFunction((sel) => {
+    const containers = [...document.querySelectorAll(sel)];
+    if (containers.length === 0) {
+      return false;
+    }
+    return containers.every((host) => {
+      const root = host.shadowRoot ?? host;
+      if (root.querySelector("[data-line]") === null) {
+        return false;
+      }
+      const styles = new Set<string>();
+      for (const span of root.querySelectorAll("[data-line] span[style]")) {
+        const style = span.getAttribute("style");
+        if (style) {
+          styles.add(style);
+        }
+        if (styles.size >= 2) {
+          return true;
+        }
+      }
+      return false;
+    });
+  }, selector);
 }
 
 async function expectShot(page: Page, name: string): Promise<void> {
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
   await page.evaluate(() => document.fonts.ready);
   await page.evaluate(async () => {
-    const visibleImages = [...document.querySelectorAll("img")].filter((img) => {
-      const rect = img.getBoundingClientRect();
-      return rect.width > 0 && rect.height > 0;
+    const renderedImages = [...document.querySelectorAll("img")].filter((img) => {
+      const style = getComputedStyle(img);
+      return style.display !== "none" && style.visibility !== "hidden";
     });
     await Promise.all(
-      visibleImages.map(async (img) => {
+      renderedImages.map(async (img) => {
         if (!img.complete) {
           await new Promise<void>((resolve, reject) => {
             img.addEventListener("load", () => resolve(), { once: true });
@@ -123,6 +147,9 @@ async function expectShot(page: Page, name: string): Promise<void> {
               { once: true },
             );
           });
+        }
+        if (img.naturalWidth === 0) {
+          throw new Error(`image failed to load: ${img.alt || img.src}`);
         }
         await img.decode();
       }),

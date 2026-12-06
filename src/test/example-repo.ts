@@ -148,7 +148,14 @@ export async function createExampleRepo(root: string): Promise<ExampleRepo> {
 }
 
 function commitDateEnv(iso: string): NodeJS.ProcessEnv {
-  return { GIT_AUTHOR_DATE: iso, GIT_COMMITTER_DATE: iso };
+  return {
+    GIT_AUTHOR_DATE: iso,
+    GIT_COMMITTER_DATE: iso,
+    GIT_AUTHOR_NAME: "Comprehende Fixture",
+    GIT_AUTHOR_EMAIL: "comprehende@example.com",
+    GIT_COMMITTER_NAME: "Comprehende Fixture",
+    GIT_COMMITTER_EMAIL: "comprehende@example.com",
+  };
 }
 
 async function writeImages(
