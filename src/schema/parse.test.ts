@@ -668,6 +668,63 @@ describe("parseReviewDocument", () => {
       }
     }
   });
+
+  it("requires group ids to be lowercase kebab-case slugs and rejects Windows reserved names", () => {
+    const docWithId = (id: string) =>
+      parseReviewDocument({
+        version: 1,
+        source: { baseRef: "main", headRef: "HEAD" },
+        size: "small",
+        title: "Review command",
+        summary: "Adds a review command.",
+        groups: [
+          {
+            id,
+            title: "CLI",
+            summary: "Adds a command.",
+            suggestedOrder: 0,
+            hunkRefs: [],
+          },
+        ],
+      });
+
+    for (const valid of ["a", "auth-fix", "update-2", "com0", "con-1", "nul-check"]) {
+      const result = docWithId(valid);
+      assert.equal(result.ok, true, `expected valid slug: ${valid}`);
+    }
+
+    const badFormat = [
+      ["empty", ""],
+      ["spaces", "weird name"],
+      ["uppercase", "AuthFix"],
+      ["underscore", "auth_fix"],
+      ["leading hyphen", "-auth"],
+      ["trailing hyphen", "auth-"],
+      ["double hyphen", "auth--fix"],
+      ["slash", "auth/fix"],
+      ["path traversal", "../x"],
+      ["accent", "all-changes-é"],
+    ] as const;
+    for (const [label, id] of badFormat) {
+      const result = docWithId(id);
+      assert.equal(result.ok, false, `expected rejection for ${label} (${id})`);
+      if (!result.ok) {
+        assert.match(result.errors.join("\n"), /groups\[0\]\.id must be a lowercase slug/, label);
+      }
+    }
+
+    for (const reserved of ["con", "prn", "aux", "nul", "com1", "com9", "lpt1", "lpt9"]) {
+      const result = docWithId(reserved);
+      assert.equal(result.ok, false, `expected rejection for Windows reserved name: ${reserved}`);
+      if (!result.ok) {
+        assert.match(
+          result.errors.join("\n"),
+          /groups\[0\]\.id must not be a Windows reserved device name/,
+          reserved,
+        );
+      }
+    }
+  });
 });
 
 describe("hunk-meta", () => {

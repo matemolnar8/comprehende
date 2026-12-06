@@ -48,6 +48,13 @@ export const FOCUS_MAX_LINES = 25;
 export const NOTES_MAX = 3;
 export const QUESTIONS_MAX = 2;
 
+export const GROUP_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const WINDOWS_RESERVED_GROUP_ID_PATTERN = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/;
+
+export function isSafeGroupId(value: string): boolean {
+  return GROUP_ID_PATTERN.test(value) && !WINDOWS_RESERVED_GROUP_ID_PATTERN.test(value);
+}
+
 export const SOURCE_KINDS = ["ticket", "pr", "pr-comment", "commit", "transcript"] as const;
 
 export type SourceKind = (typeof SOURCE_KINDS)[number];

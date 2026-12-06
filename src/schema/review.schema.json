@@ -116,7 +116,8 @@
         "properties": {
           "id": {
             "type": "string",
-            "minLength": 1
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+            "description": "Lowercase slug of letters, digits, and hyphens (for example, auth-fix). Windows reserved device names are not allowed."
           },
           "title": {
             "type": "string",

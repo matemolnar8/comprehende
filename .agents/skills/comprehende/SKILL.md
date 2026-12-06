@@ -137,7 +137,7 @@ The document starts from this shape. The words are placeholders.
 }
 ```
 
-Optional fields, each written only as its section below says. Document: `why`, `lookFor` (array of strings), `parts`, `sources`. Group: `why`, `part`, `sources` (ids), `attention` (`kind`, `note`), `questions` (array of at most two strings), `focus` (array of `path`, `side`, `start`, `end`, `caption`), `notes` (array of `path`, `side`, `line`, `body`), `fileNotes` (object from path to one line), `dependsOn` (group ids). `side` is `new` for a line of the head file and `old` for a line of the base file. Every line number comes from `show` output.
+Group `id` is a lowercase slug of letters, digits, and hyphens (for example, `auth-fix`). Optional fields, each written only as its section below says. Document: `why`, `lookFor` (array of strings), `parts`, `sources`. Group: `why`, `part`, `sources` (ids), `attention` (`kind`, `note`), `questions` (array of at most two strings), `focus` (array of `path`, `side`, `start`, `end`, `caption`), `notes` (array of `path`, `side`, `line`, `body`), `fileNotes` (object from path to one line), `dependsOn` (group ids). `side` is `new` for a line of the head file and `old` for a line of the base file. Every line number comes from `show` output.
 
 ### Title and summary
 
