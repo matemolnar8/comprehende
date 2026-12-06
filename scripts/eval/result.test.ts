@@ -5,6 +5,7 @@ import { formatTrialCounts, runExitCode, trialLost } from "./result.ts";
 const ok = {};
 const failedExpect = { checks: { failures: [{ check: "size" }] } };
 const noReview = { producerError: "API error 429: Subscription quota exhausted" };
+const erroredWithReview = { producerError: "exited 1", checks: { failures: [{ check: "size" }] } };
 const graderLost = { rubric: { run: { status: "error" } } };
 
 describe("lost trials", () => {
@@ -12,6 +13,7 @@ describe("lost trials", () => {
     assert.equal(trialLost(noReview), true);
     assert.equal(trialLost(graderLost), true);
     assert.equal(trialLost(failedExpect), false);
+    assert.equal(trialLost(erroredWithReview), false);
     assert.equal(
       formatTrialCounts([ok, failedExpect, noReview, graderLost]),
       "trials 4  ok 1  failed 1  lost 2",

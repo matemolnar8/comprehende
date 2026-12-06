@@ -8,13 +8,12 @@ import { compareLines, compareProblems, runCompare, spread, summarySchema } from
 type Summary = ReturnType<typeof summarySchema.parse>;
 
 function trial(id: string, n: number, must: number, words: number, lost = false) {
+  const base = { id, trial: n, ok: !lost, durationMs: 60_000, tokens: 1000 };
+  if (lost) {
+    return { ...base, producerError: "API error 429: Subscription quota exhausted" };
+  }
   return {
-    id,
-    trial: n,
-    ok: !lost,
-    durationMs: 60_000,
-    tokens: 1000,
-    ...(lost ? { producerError: "API error 429: Subscription quota exhausted" } : {}),
+    ...base,
     checks: { words, failures: [] },
     rubric: {
       run: { status: "finished" },

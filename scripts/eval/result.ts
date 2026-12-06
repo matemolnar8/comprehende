@@ -62,12 +62,12 @@ export function caseFailed(result: Outcome): boolean {
 }
 
 /**
- * A lost trial measured nothing: no review to check (a producer error, quota, or timeout), or a
- * grader run that did not finish. A failed expect is a measurement, not a loss.
+ * A lost trial measured nothing: a producer error left no review to check (quota, login, or
+ * timeout), or a grader run did not finish. A failed expect is a measurement, not a loss.
  */
 export function trialLost(result: Outcome): boolean {
   return (
-    result.producerError !== undefined ||
+    (result.producerError !== undefined && result.checks === undefined) ||
     (result.rubric !== undefined && result.rubric.run.status !== "finished")
   );
 }
@@ -204,13 +204,20 @@ export function formatBaselineDelta(
   return `${caseKey(current)}  ${bits.join("  ")}`;
 }
 
-/** One line per case of a repeated run: passes out of trials, and which trials failed. */
+/** One line per case of a repeated run: passes out of trials, and which trials failed or were lost. */
 export function formatTrialTotals(cases: readonly CaseResult[]): string[] {
   const byId = Map.groupBy(cases, (item) => item.id);
   return [...byId].map(([id, trials]) => {
-    const failedTrials = trials.filter(caseFailed).map((item) => `t${item.trial ?? 1}`);
-    const line = `${id}  pass ${trials.length - failedTrials.length}/${trials.length}`;
-    return failedTrials.length === 0 ? line : `${line}  failed ${failedTrials.join(" ")}`;
+    const names = (keep: (item: CaseResult) => boolean): string[] =>
+      trials.filter(keep).map((item) => `t${item.trial ?? 1}`);
+    const lost = names(trialLost);
+    const failed = names((item) => caseFailed(item) && !trialLost(item));
+    const passed = trials.length - lost.length - failed.length;
+    return [
+      `${id}  pass ${passed}/${trials.length}`,
+      ...(failed.length === 0 ? [] : [`failed ${failed.join(" ")}`]),
+      ...(lost.length === 0 ? [] : [`lost ${lost.join(" ")}`]),
+    ].join("  ");
   });
 }
 
