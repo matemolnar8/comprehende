@@ -139,7 +139,6 @@ function isCommand(value: string): value is CommandName {
   return Object.hasOwn(COMMAND_FLAGS, value);
 }
 
-/** The first of repeated flags wins: the skill tells agents that `show` reads only its first `--hunk`. */
 function parseFlags(command: CommandName, args: string[]): Flags {
   const accepted: readonly string[] = COMMAND_FLAGS[command];
   const values = new Map<string, string>();
@@ -170,9 +169,11 @@ function parseFlags(command: CommandName, args: string[]): Flags {
     if (value === undefined || value === "" || (eq === -1 && value.startsWith("-"))) {
       throw new ArgError(`--${name} requires a value`);
     }
-    if (!values.has(name)) {
-      values.set(name, value);
+    // Agents pass several `--hunk` or `--file` flags hoping for one read each; keeping one would drop the rest silently.
+    if (values.has(name)) {
+      throw new ArgError(`--${name} given more than once. Give one --${name} per ${command} call.`);
     }
+    values.set(name, value);
   }
 
   const port = Number(values.get("port") ?? String(DEFAULT_PORT));
