@@ -157,6 +157,10 @@ describe("parseArgv", () => {
       kind: "error",
       message: "--base given more than once. Give one --base per digest call.",
     });
+    assert.deepEqual(parseArgv(["digest", "--head", "a", "--head", "b"]), {
+      kind: "error",
+      message: "--head given more than once. Give one --head per digest call.",
+    });
     assert.deepEqual(parseArgv(["show", "--batch", "1", "--batch", "2"]), {
       kind: "error",
       message: "--batch given more than once. Give one --batch per show call.",

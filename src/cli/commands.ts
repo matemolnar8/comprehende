@@ -24,9 +24,7 @@ import {
   type ReviewDocument,
   type ReviewSource,
 } from "../schema/types.ts";
-import type { ShowRequest, ShowTarget } from "./args.ts";
-
-export type { ShowRequest, ShowTarget };
+import type { ShowRequest } from "./args.ts";
 
 export async function cmdIndex(
   cwd: string,
