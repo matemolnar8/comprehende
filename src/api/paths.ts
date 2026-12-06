@@ -136,7 +136,12 @@ export function parseApiPath(pathname: string): ApiResource | undefined {
  */
 function groupFileName(id: string): string {
   // oxlint-disable-next-line no-control-regex -- control characters are not valid in file names
-  return id.replace(/%(?=[0-9a-f]{2})|[/\\:*?"<>|\u0000-\u001f]/gi, encodeURIComponent);
+  return id.replace(/%(?=[0-9a-f]{2})|[/\\:*?"<>|\u0000-\u001f]/gi, percentEncode);
+}
+
+/** `encodeURIComponent` leaves `*` as it is, so every matched ASCII character is encoded here. */
+function percentEncode(char: string): string {
+  return `%${char.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`;
 }
 
 function encodeFilePath(path: string): string {

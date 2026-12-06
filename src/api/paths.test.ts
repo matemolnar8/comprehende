@@ -67,7 +67,7 @@ describe("api paths", () => {
     // An id that already holds `%2F` keeps its own file; a bare `%` stays.
     assert.equal(apiFsRel({ kind: "hunks", group: "..%2Fx" }), "api/hunks/..%252Fx.json");
     assert.equal(apiFsRel({ kind: "hunks", group: "50%" }), "api/hunks/50%.json");
-    assert.equal(apiFsRel({ kind: "hunks", group: "a:b?\0" }), "api/hunks/a%3Ab%3F%00.json");
+    assert.equal(apiFsRel({ kind: "hunks", group: "a:b?*\0" }), "api/hunks/a%3Ab%3F%2A%00.json");
     assert.deepEqual(parseApiPath("/api/agent/groups/weird%20name.md"), spaced);
   });
 });
