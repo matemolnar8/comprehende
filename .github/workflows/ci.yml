@@ -47,7 +47,7 @@ jobs:
 
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: check
+    needs: [check, ui]
     runs-on: ubuntu-latest
     permissions:
       contents: read
