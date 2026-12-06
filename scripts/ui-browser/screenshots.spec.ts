@@ -38,8 +38,8 @@ test("markdown guide (light)", async ({ page }) => {
 
 test("images slider (light)", async ({ page }) => {
   await openThemed(page, group(MIXED_GROUP_IMAGES), "light");
-  await expect(page.getByText("120 × 120 px")).toBeVisible();
-  await expect(page.getByText("120 × 60 px")).toBeVisible();
+  await expect(page.getByText("120 × 120 px").first()).toBeVisible();
+  await expect(page.getByText("120 × 60 px").first()).toBeVisible();
   await page.getByRole("button", { name: "Slider" }).first().click();
   await expect(page.getByRole("slider", { name: "Drag to compare" }).first()).toBeVisible();
   await expectShot(page, "images-slider-light.png");

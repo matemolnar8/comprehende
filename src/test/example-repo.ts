@@ -95,7 +95,7 @@ export async function createExampleRepo(root: string): Promise<ExampleRepo> {
   await writeImages(root, "base", IMAGE_BASE_RGB);
 
   await git(root, ["add", "."]);
-  await git(root, ["commit", "-m", "Initial example #1"], { env: commitDateEnv(BASE_COMMIT_DATE) });
+  await git(root, ["commit", "-m", "Initial example #1"], { env: commitEnv(BASE_COMMIT_DATE) });
   const base = (await git(root, ["rev-parse", "HEAD"])).trim();
 
   await writeFile(join(root, "src/app.ts"), appFile("beta", SECRET_ADD), "utf8");
@@ -141,13 +141,13 @@ export async function createExampleRepo(root: string): Promise<ExampleRepo> {
 
   await git(root, ["add", "-A"]);
   await git(root, ["commit", "-m", "Split app hunks, rename util, widen Id"], {
-    env: commitDateEnv(HEAD_COMMIT_DATE),
+    env: commitEnv(HEAD_COMMIT_DATE),
   });
   const head = (await git(root, ["rev-parse", "HEAD"])).trim();
   return { root, base, head };
 }
 
-function commitDateEnv(iso: string): NodeJS.ProcessEnv {
+function commitEnv(iso: string): NodeJS.ProcessEnv {
   return {
     GIT_AUTHOR_DATE: iso,
     GIT_COMMITTER_DATE: iso,
