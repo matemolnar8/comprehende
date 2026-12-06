@@ -43,8 +43,7 @@ describe("export static site", () => {
     const repo = await createExampleRepo(join(root, "repo"));
     const dataPath = join(root, "review.json");
     const index = await cmdIndex(repo.root, repo.base, repo.head);
-    // A static host decodes the request, so a group id with a space or an accent must still load.
-    const groupId = "all changes é";
+    const groupId = "all-changes";
     const covering = coveringDocument(index);
     const groups = covering.groups.map((group) => ({ ...group, id: groupId }));
     await writeFile(dataPath, reviewFileBody({ ...covering, groups }));

@@ -8,7 +8,7 @@ describe("api paths", () => {
       { kind: "review" },
       { kind: "agent-md", target: "overview" },
       { kind: "agent-md", target: "group", group: "all" },
-      { kind: "agent-md", target: "group", group: "weird name" },
+      { kind: "agent-md", target: "group", group: "auth-fix" },
       { kind: "hunks", group: "unassigned" },
       { kind: "hunks", group: "lockfiles" },
       { kind: "hunks", group: "all" },
@@ -44,8 +44,20 @@ describe("api paths", () => {
     assert.deepEqual(parseApiPath("/api/patches/package-lock.json.json"), resource);
   });
 
-  it("rejects path traversal", () => {
+  it("rejects path traversal and unsafe filesystem paths", () => {
     assert.equal(parseApiPath("/api/files/new/../secret.json"), undefined);
+    assert.throws(
+      () => apiFsRel({ kind: "file", path: "../secret.ts", side: "new" }),
+      /invalid path/,
+    );
+    for (const bad of ["weird name", "../../x", "con", "nul", "a:b?*\0", ""]) {
+      assert.throws(() => apiFsRel({ kind: "hunks", group: bad }), /invalid group id/, bad);
+      assert.throws(
+        () => apiFsRel({ kind: "agent-md", target: "group", group: bad }),
+        /invalid group id/,
+        bad,
+      );
+    }
   });
 
   it("writes agent markdown under api/agent", () => {
@@ -56,18 +68,13 @@ describe("api paths", () => {
 
     const group = { kind: "agent-md", target: "group", group: "cookie" } as const;
     assert.equal(apiHref(group), "api/agent/groups/cookie.md");
+    assert.equal(apiFsRel(group), "api/agent/groups/cookie.md");
     assert.deepEqual(parseApiPath("/api/agent/groups/cookie.md"), group);
 
-    const spaced = { kind: "agent-md", target: "group", group: "weird name" } as const;
-    assert.equal(apiHref(spaced), "api/agent/groups/weird%20name.md");
-    // Decoded on disk, as for file paths: a static host maps %20 in the request onto a space.
-    assert.equal(apiFsRel(spaced), "api/agent/groups/weird name.md");
-    assert.equal(apiFsRel({ kind: "hunks", group: "weird name" }), "api/hunks/weird name.json");
-    assert.equal(apiFsRel({ kind: "hunks", group: "../../x" }), "api/hunks/..%2F..%2Fx.json");
-    // An id that already holds `%2F` keeps its own file; a bare `%` stays.
-    assert.equal(apiFsRel({ kind: "hunks", group: "..%2Fx" }), "api/hunks/..%252Fx.json");
-    assert.equal(apiFsRel({ kind: "hunks", group: "50%" }), "api/hunks/50%.json");
-    assert.equal(apiFsRel({ kind: "hunks", group: "a:b?*\0" }), "api/hunks/a%3Ab%3F%2A%00.json");
-    assert.deepEqual(parseApiPath("/api/agent/groups/weird%20name.md"), spaced);
+    const slug = { kind: "agent-md", target: "group", group: "auth-fix" } as const;
+    assert.equal(apiHref(slug), "api/agent/groups/auth-fix.md");
+    assert.equal(apiFsRel(slug), "api/agent/groups/auth-fix.md");
+    assert.equal(apiFsRel({ kind: "hunks", group: "auth-fix" }), "api/hunks/auth-fix.json");
+    assert.deepEqual(parseApiPath("/api/agent/groups/auth-fix.md"), slug);
   });
 });

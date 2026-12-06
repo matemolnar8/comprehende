@@ -4,10 +4,12 @@ import { sourceCitationErrors } from "./source.ts";
 import {
   ATTENTION_KINDS,
   FOCUS_MAX_LINES,
+  GROUP_ID_PATTERN,
   NOTES_MAX,
   QUESTIONS_MAX,
   REVIEW_SIZES,
   SOURCE_KINDS,
+  WINDOWS_RESERVED_GROUP_ID_PATTERN,
 } from "./types.ts";
 
 const SCHEMA_ID = "https://github.com/matemolnar8/comprehende/src/schema/review.schema.json";
@@ -202,9 +204,23 @@ const noteSchema = z.strictObject(
   { error: objectError },
 );
 
+const groupIdSchema = z
+  .string({ error: () => "must be a string" })
+  .regex(GROUP_ID_PATTERN, {
+    error: "must be a lowercase slug of letters, digits, and hyphens (for example, auth-fix)",
+  })
+  .refine((value) => !WINDOWS_RESERVED_GROUP_ID_PATTERN.test(value), {
+    error:
+      "must not be a Windows reserved device name (con, prn, aux, nul, com1-9, lpt1-9); use a descriptive lowercase slug",
+  })
+  .meta({
+    description:
+      "Lowercase slug of letters, digits, and hyphens (for example, auth-fix). Windows reserved device names are not allowed.",
+  });
+
 const groupSchema = z.strictObject(
   {
-    id: nonemptyString(),
+    id: groupIdSchema,
     title: nonemptyString(),
     why: nonemptyString(
       "Why this group exists, when a source states a reason the document why and this summary do not.",
