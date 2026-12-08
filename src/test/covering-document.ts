@@ -2,6 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { toHunkRef } from "../git/diff.ts";
 import { hunkKey, isLocatedHunkRef, refCoversPath } from "../schema/identity.ts";
 import { reviewFileBody } from "../review/write.ts";
+import { EXAMPLE_IMAGES } from "./example-repo.ts";
 import type { HunkIndex, HunkRef, ReviewDocument, ReviewGroup } from "../schema/types.ts";
 
 export const MIXED_PART_APP = "App name";
@@ -14,6 +15,9 @@ export const MIXED_GROUP_TYPES = "types";
 export const MIXED_GROUP_DOCS = "docs";
 export const MIXED_GROUP_RELOCATIONS = "relocations";
 export const MIXED_GROUP_MOVE = "move-block";
+export const MIXED_GROUP_LEGACY = "legacy";
+export const MIXED_GROUP_GUIDE = "guide";
+export const MIXED_GROUP_IMAGES = "images";
 
 export function coveringDocument(index: HunkIndex): ReviewDocument {
   return {
@@ -45,6 +49,9 @@ export function mixedCoveringDocument(index: HunkIndex): ReviewDocument {
   const copy = hunksAt(index, "src/beta.copy.ts");
   const alpha = hunksAt(index, "src/alpha.ts");
   const beta = hunksAt(index, "src/beta.ts");
+  const legacy = hunksAt(index, "src/legacy.ts");
+  const guide = hunksAt(index, "docs/guide.md");
+  const images = Object.keys(EXAMPLE_IMAGES).flatMap((path) => hunksAt(index, path));
   const groups: ReviewGroup[] = [
     {
       id: MIXED_GROUP_APP,
@@ -100,6 +107,15 @@ export function mixedCoveringDocument(index: HunkIndex): ReviewDocument {
       summary: "`src/app.test.ts` asserts that `name` is `beta`.",
       part: MIXED_PART_APP,
       dependsOn: [MIXED_GROUP_APP],
+      focus: [
+        {
+          path: "src/app.test.ts",
+          side: "new",
+          start: 3,
+          end: 5,
+          caption: "The test fails when `name` is not `beta`.",
+        },
+      ],
       suggestedOrder: 1,
       hunkRefs: appTest,
     },
@@ -160,6 +176,48 @@ export function mixedCoveringDocument(index: HunkIndex): ReviewDocument {
       suggestedOrder: 6,
       hunkRefs: [...alpha, ...beta],
     },
+    {
+      id: MIXED_GROUP_LEGACY,
+      title: "Remove legacy",
+      why: "Nothing imports `src/legacy.ts` any more.",
+      summary: "`src/legacy.ts` is deleted.",
+      part: MIXED_PART_LIB,
+      focus: [
+        {
+          path: "src/legacy.ts",
+          side: "old",
+          start: 1,
+          end: 2,
+          caption: "Both exports go with the file.",
+        },
+      ],
+      suggestedOrder: 7,
+      hunkRefs: legacy,
+    },
+    {
+      id: MIXED_GROUP_GUIDE,
+      title: "Guide",
+      why: "The guide explains the beta name and shows the new screenshot.",
+      summary: "`docs/guide.md` adds a folded note and two images.",
+      part: MIXED_PART_DOCS,
+      sources: ["s1"],
+      suggestedOrder: 8,
+      hunkRefs: guide,
+    },
+    {
+      id: MIXED_GROUP_IMAGES,
+      title: "Screenshots",
+      why: "The screenshots change size, which the guide shows.",
+      summary: "One screenshot grows taller, one wider, and one smaller.",
+      fileNotes: {
+        "images/taller.png": "Twice as tall; the width stays.",
+        "images/wider.png": "Twice as wide; the height stays.",
+        "images/smaller.png": "Half the size in both directions.",
+      },
+      part: MIXED_PART_DOCS,
+      suggestedOrder: 9,
+      hunkRefs: images,
+    },
   ];
   const document: ReviewDocument = {
     version: 1,
@@ -188,6 +246,7 @@ export function mixedCoveringDocument(index: HunkIndex): ReviewDocument {
         kind: "ticket",
         label: "#1",
         title: "Rename the example app",
+        url: "https://example.com/issues/1",
         gist: "The app export should be beta, and a CHANGELOG should record it.",
         part: MIXED_PART_APP,
       },

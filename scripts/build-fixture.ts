@@ -30,12 +30,13 @@ export function fixtureCommands(opts: {
   };
 }
 
-export async function buildExampleFixture(packageRoot: string): Promise<BuiltFixture> {
-  const root = join(packageRoot, "fixtures/repo");
+/** Writes `<dir>/repo` and `<dir>/example/review.json`. */
+export async function buildExampleFixture(dir: string): Promise<BuiltFixture> {
+  const root = join(dir, "repo");
   await rm(root, { recursive: true, force: true });
   await mkdir(root, { recursive: true });
   const repo = await createExampleRepo(root);
-  const dataPath = join(packageRoot, "fixtures/example/review.json");
+  const dataPath = join(dir, "example/review.json");
   await mkdir(dirname(dataPath), { recursive: true });
   const index = await cmdIndex(repo.root, repo.base, repo.head);
   await writeMixedCoveringDocument(dataPath, index);
@@ -70,6 +71,6 @@ function printFixture(packageRoot: string, built: BuiltFixture): void {
 if (import.meta.main) {
   parseFixtureArgv(process.argv.slice(2));
   const packageRoot = join(import.meta.dirname, "..");
-  const built = await buildExampleFixture(packageRoot);
+  const built = await buildExampleFixture(join(packageRoot, "fixtures"));
   printFixture(packageRoot, built);
 }

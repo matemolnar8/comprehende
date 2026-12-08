@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 
 import { execFileSync } from "node:child_process";
-import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { chromium, type Browser, type Page } from "playwright";
+import { chromium, type Browser, type Page } from "@playwright/test";
 import { THEME_FILE } from "../src/api/theme.ts";
 import { loadDocument } from "../src/review/load.ts";
 import { startServer } from "../src/server/http.ts";
+import { decodePng } from "../src/test/png.ts";
 import { THEME_STORAGE_KEY, type ResolvedTheme } from "../src/ui/lib/theme.ts";
 import { loadEvalCase } from "./eval/case.ts";
 import { addDetachedWorktree, CASE_BUNDLE, cloneCaseBundle } from "./eval/clone.ts";
@@ -221,7 +222,10 @@ export async function runUiScreenshots(opts: {
   outDir: string;
   /** A theme file to serve the case with, as its `.comprehende/theme.json`. */
   theme?: string;
+  /** Scene names to shoot; all when unset. */
+  scenes?: readonly string[];
 }): Promise<string[]> {
+  const scenes = pickScenes(opts.scenes);
   execFileSync("pnpm", ["build"], { cwd: opts.packageRoot, stdio: "inherit" });
   const reposRoot = join(opts.packageRoot, "fixtures/screenshot-repos");
   await rm(reposRoot, { recursive: true, force: true });
@@ -229,37 +233,116 @@ export async function runUiScreenshots(opts: {
   await mkdir(opts.outDir, { recursive: true });
 
   const built = await buildRepo(opts.packageRoot, reposRoot, opts.theme);
-  const running = await startServer({ cwd: built.cwd, dataPath: built.dataPath, port: 0 });
-  const written: string[] = [];
+  const browser = await chromium.launch();
   try {
-    const browser = await chromium.launch();
+    const running = await startServer({ cwd: built.cwd, dataPath: built.dataPath, port: 0 });
     try {
-      for (const scene of SCENES) {
-        const file = join(opts.outDir, `${scene.name}.${scene.theme}.png`);
+      const written: string[] = [];
+      for (const scene of scenes) {
+        const file = join(opts.outDir, sceneFile(scene));
         await shoot({ browser, baseUrl: running.url, file, scene });
         console.log(file);
         written.push(file);
       }
       return written;
     } finally {
-      await browser.close();
+      running.server.close();
     }
   } finally {
-    running.server.close();
+    await browser.close();
   }
+}
+
+function sceneFile(scene: Scene): string {
+  return `${scene.name}.${scene.theme}.png`;
+}
+
+function pickScenes(names: readonly string[] | undefined): readonly Scene[] {
+  if (names === undefined || names.length === 0) {
+    return SCENES;
+  }
+  const unknown = names.filter((name) => !SCENES.some((scene) => scene.name === name));
+  if (unknown.length > 0) {
+    throw new Error(
+      `unknown scene ${unknown.join(", ")}; scenes: ${SCENES.map((scene) => scene.name).join(", ")}`,
+    );
+  }
+  return SCENES.filter((scene) => names.includes(scene.name));
+}
+
+/** Names of the shots that differ from the PNG of the same name in `baselineDir`, with why. */
+export async function compareScreenshots(
+  files: readonly string[],
+  baselineDir: string,
+): Promise<string[]> {
+  const differing: string[] = [];
+  for (const file of files) {
+    const name = basename(file);
+    let baseline: Buffer;
+    try {
+      baseline = await readFile(join(baselineDir, name));
+    } catch {
+      differing.push(`${name}: no baseline`);
+      continue;
+    }
+    const before = decodePng(baseline);
+    const after = decodePng(await readFile(file));
+    if (before.width !== after.width || before.height !== after.height) {
+      differing.push(
+        `${name}: ${before.width}×${before.height} px, now ${after.width}×${after.height} px`,
+      );
+      continue;
+    }
+    let changed = 0;
+    for (let i = 0; i < after.rgba.length; i += 4) {
+      for (let c = 0; c < 4; c += 1) {
+        // Text antialiasing can wobble by a step or two between runs.
+        if (Math.abs((after.rgba[i + c] ?? 0) - (before.rgba[i + c] ?? 0)) > 2) {
+          changed += 1;
+          break;
+        }
+      }
+    }
+    if (changed > 0) {
+      differing.push(`${name}: ${changed} pixels differ`);
+    }
+  }
+  return differing;
 }
 
 if (import.meta.main) {
   const packageRoot = join(import.meta.dirname, "..");
-  const { values } = parseArgs({
-    options: { out: { type: "string" }, theme: { type: "string" } },
-  });
+  const argv = process.argv.slice(2);
   try {
-    await runUiScreenshots({
-      packageRoot,
-      outDir: values.out ?? join(packageRoot, "fixtures/screenshots"),
-      theme: values.theme === undefined ? undefined : resolve(values.theme),
+    const { values } = parseArgs({
+      // pnpm passes its `--` through.
+      args: argv[0] === "--" ? argv.slice(1) : argv,
+      options: {
+        out: { type: "string" },
+        theme: { type: "string" },
+        scene: { type: "string", multiple: true },
+        compare: { type: "string" },
+      },
     });
+    const outDir = resolve(values.out ?? join(packageRoot, "fixtures/screenshots"));
+    const compare = values.compare === undefined ? undefined : resolve(values.compare);
+    const inOut = compare === undefined ? "" : relative(outDir, compare);
+    if (compare !== undefined && !inOut.startsWith("..") && !isAbsolute(inOut)) {
+      throw new Error("--compare must name a folder outside --out, which is emptied first");
+    }
+    const written = await runUiScreenshots({
+      packageRoot,
+      outDir,
+      theme: values.theme === undefined ? undefined : resolve(values.theme),
+      scenes: values.scene?.flatMap((value) => value.split(",")),
+    });
+    if (compare !== undefined) {
+      const differing = await compareScreenshots(written, compare);
+      if (differing.length > 0) {
+        throw new Error(`Scenes that differ from ${compare}:\n${differing.join("\n")}`);
+      }
+      console.log(`All ${written.length} scenes match ${compare}.`);
+    }
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;

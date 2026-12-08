@@ -301,7 +301,9 @@ diffs-container {
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    /* 0s, not 0.01ms: transition-property defaults to all, so a tiny duration made every
+       element, the body too, paint its old colours for a frame when the theme applied. */
+    transition-duration: 0s !important;
     scroll-behavior: auto !important;
   }
 

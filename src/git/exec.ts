@@ -42,12 +42,12 @@ export class GitError extends Error {
 export async function git(
   cwd: string,
   args: string[],
-  opts?: { allowFail?: boolean },
+  opts?: { allowFail?: boolean; env?: NodeJS.ProcessEnv },
 ): Promise<string> {
   try {
     const { stdout } = await execFileAsync("git", ["-c", "core.quotepath=false", ...args], {
       cwd,
-      env: gitEnv(),
+      env: { ...gitEnv(), ...opts?.env },
       encoding: "utf8",
       maxBuffer: 64 * 1024 * 1024,
     });

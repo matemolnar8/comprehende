@@ -90,7 +90,7 @@ Adding a review-document field: `git grep -l <sibling field> -- src scripts eval
 - Smallest proof that the change works: `pnpm check:changed`. It formats and lints the files you changed (pass `--fix` to fix them), type-checks the whole project, and runs the tests that import or name a changed file. Add focused tests with `vp test run <files>` when you need more.
 - Do not run repo-wide checks unless asked. No full `vp test`, no full `vp check`, no full `pnpm eval`. CI owns the full suite.
 - Test observable behavior, not implementation. Do not render components to static markup to assert props, and do not add tests that only mirror the code.
-- A UI change gets screenshots in the PR body: `pnpm ui:screenshots` (CONTRIBUTING › UI screenshots). When the change shows a new review field, add it to `scripts/ui-screenshots.review.json` so the shots show it.
+- A UI change runs `pnpm test:ui`, and a UI bug you fix gets a test there (CONTRIBUTING › UI tests and screenshots). It also gets screenshots in the PR body: `pnpm ui:screenshots`. When the change shows a new review field, add it to `scripts/ui-screenshots.review.json` so the shots show it.
 
 ## Documentation
 

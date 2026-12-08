@@ -12,4 +12,5 @@ fixtures/screenshots/
 fixtures/screenshot-repos/
 eval/.cache/
 eval/runs/
+test-results/
 *.tgz
