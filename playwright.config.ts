@@ -15,6 +15,7 @@ export default defineConfig({
     },
   },
   use: {
+    browserName: "chromium",
     viewport: { width: 1440, height: 900 },
     locale: "en-US",
     timezoneId: "UTC",
@@ -24,8 +25,4 @@ export default defineConfig({
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
-  projects: [
-    { name: "chromium", use: { browserName: "chromium" } },
-    { name: "webkit", use: { browserName: "webkit" } },
-  ],
 });

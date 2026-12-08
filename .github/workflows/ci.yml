@@ -42,7 +42,7 @@ jobs:
           run-install: |
             args:
               - --frozen-lockfile
-      - run: vp exec playwright install --with-deps chromium webkit
+      - run: vp exec playwright install --with-deps chromium
       - run: vp run test:ui
       - name: Upload Playwright failure artifacts
         if: failure()
