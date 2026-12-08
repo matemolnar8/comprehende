@@ -1,7 +1,7 @@
 /**
- * `pnpm test:ui`: drives the fixture review in Chromium and WebKit and checks DOM state and
+ * `pnpm test:ui`: drives the fixture review in Chromium and checks DOM state and
  * computed style. Uses `*.spec.ts`, so Vitest's `*.test.ts` glob never needs a browser.
- * Pass `--project=chromium` to run one engine, and `-g <regex>` to pick tests.
+ * Pass `-g <regex>` to pick tests.
  */
 
 import { expect, test, type Locator, type Page } from "@playwright/test";

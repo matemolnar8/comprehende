@@ -75,11 +75,11 @@ python3 -m http.server --directory ../../fixtures/site 8080
 ## UI tests and screenshots
 
 ```sh
-pnpm exec playwright install chromium webkit   # once per machine
+pnpm exec playwright install chromium   # once per machine
 pnpm test:ui
 pnpm ui:screenshots
 ```
 
-`pnpm test:ui` builds the UI, serves the fixture, and runs the `@playwright/test` suite (`e2e/*.spec.ts`): behavioral checks in Chromium and WebKit, plus golden screenshot checks in Linux Chromium (skipped on macOS and Windows so OS font rendering does not clash with the Linux baselines). Its `e2e/` directory stays outside Vitest's globs, so `vp test` needs no browser. CI runs it in the `ui` job. Pass Playwright flags without `--` (for example `pnpm test:ui --project=chromium`, `pnpm test:ui -g <regex>`, and on Linux `pnpm test:ui --project=chromium --update-snapshots`), because pnpm passes `--` through and Playwright ignores flags after `--`. WebKit needs system libraries (`sudo pnpm exec playwright install-deps webkit`). Without sudo, run Chromium and let CI run WebKit.
+`pnpm test:ui` builds the UI, serves the fixture, and runs the `@playwright/test` suite (`e2e/*.spec.ts`) in Chromium: behavioral checks plus golden screenshot checks on Linux (skipped on macOS and Windows so OS font rendering does not clash with the Linux baselines). Its `e2e/` directory stays outside Vitest's globs, so `vp test` needs no browser. CI runs it in the `ui` job. Pass Playwright flags without `--` (for example `pnpm test:ui -g <regex>`, and on Linux `pnpm test:ui --update-snapshots`), because pnpm passes `--` through and Playwright ignores flags after `--`.
 
 `pnpm ui:screenshots` builds the UI, serves the `cigster-99` eval case with the review in `scripts/ui-screenshots.review.json`, and writes 10 desktop and mobile shots, four of them adding comments, to `fixtures/screenshots/` (gitignored). Pass `--out <dir>` to write them somewhere else, `--theme <file>` to serve the case with that theme file, and `--scene <name>` (repeat it, or join names with commas) to shoot only those scenes. To compare a UI change before and after, shoot the base into one folder, then run the change with `--compare <that folder>`. It exits non-zero and lists each scene whose pixels differ. Use the shots in UI PR bodies.

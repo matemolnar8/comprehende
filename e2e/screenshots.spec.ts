@@ -1,6 +1,6 @@
 /**
  * Golden screenshot regression tests for significant UI features (Linux Chromium baselines).
- * Update baselines on Linux with `pnpm test:ui --project=chromium --update-snapshots`.
+ * Update baselines on Linux with `pnpm test:ui --update-snapshots`.
  */
 
 import { expect, test, type Page } from "@playwright/test";
@@ -12,10 +12,7 @@ import {
 import { THEME_STORAGE_KEY, type ResolvedTheme } from "../src/ui/lib/theme.ts";
 import { PHONE, frames, group, open } from "./helpers.ts";
 
-test.skip(
-  ({ browserName }) => browserName !== "chromium" || process.platform !== "linux",
-  "golden screenshots are Linux Chromium baselines",
-);
+test.skip(process.platform !== "linux", "golden screenshots are Linux Chromium baselines");
 
 test("overview (light)", async ({ page }) => {
   await openThemed(page, "#overview", "light");
