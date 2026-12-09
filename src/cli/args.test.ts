@@ -74,10 +74,24 @@ describe("parseArgv", () => {
       show: { kind: "batch", batch: 1 },
     });
     const pregroup = parseArgv(["pregroup", "--data=r.json", "--base", "main"], "/repo");
-    assert.equal(
-      pregroup.kind === "command" && pregroup.command === "pregroup" && pregroup.data,
-      "r.json",
-    );
+    assert.deepEqual(pregroup, {
+      kind: "command",
+      command: "pregroup",
+      cwd: "/repo",
+      base: "main",
+      head: undefined,
+      data: "r.json",
+      digest: false,
+    });
+    assert.deepEqual(parseArgv(["pregroup", "--data", "r.json", "--digest"], "/repo"), {
+      kind: "command",
+      command: "pregroup",
+      cwd: "/repo",
+      base: undefined,
+      head: undefined,
+      data: "r.json",
+      digest: true,
+    });
   });
 
   it("accepts repeated and mixed --hunk and --file flags on show in order", () => {
@@ -190,7 +204,11 @@ describe("parseArgv", () => {
     });
     assert.deepEqual(parseArgv(["pregroup", "--data", "r.json", "--file", "a.ts"]), {
       kind: "error",
-      message: "pregroup does not take --file. It takes --base, --head, --data.",
+      message: "pregroup does not take --file. It takes --base, --head, --data, --digest.",
+    });
+    assert.deepEqual(parseArgv(["pregroup", "--data", "r.json", "--digest=yes"]), {
+      kind: "error",
+      message: "--digest takes no value",
     });
     assert.deepEqual(parseArgv(["theme", "--data=r.json"]), {
       kind: "error",

@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
 import { parseUnifiedDiff } from "../git/diff.ts";
-import { formatBatch, formatReadLine, readingPlan } from "./batch.ts";
+import {
+  BATCH_CHARS,
+  formatBatch,
+  formatPregroupDigest,
+  formatReadLine,
+  readingPlan,
+} from "./batch.ts";
 
 /** One modified file whose hunks each add `lines` lines of `width` characters. */
 function edited(path: string, hunks: number, lines = 1, width = 10): string {
@@ -66,7 +72,7 @@ describe("readingPlan", () => {
     assert.match(text, /# Last batch$/);
   });
 
-  it("keeps a file whole when it fits, splits a bigger one at hunks, and prints a huge hunk alone", () => {
+  it("keeps a file whole when it fits, splits a bigger one at hunks, and splits an oversized hunk at lines", () => {
     const budget = 2_000;
     const plan = readingPlan(
       parseUnifiedDiff(
@@ -87,19 +93,96 @@ describe("readingPlan", () => {
     assert.ok(holding("big.ts").length > 1, "a file over the budget splits");
     const parts = batches.join("\n").match(/^# big\.ts · hunks \d+-\d+ of 6$/gm) ?? [];
     assert.equal(parts.length, holding("big.ts").length);
-    const [huge] = holding("huge.ts");
-    assert.ok(huge !== undefined);
-    assert.match(batches[huge - 1] ?? "", /^# Batch \d+ of \d+ · 1 file · 80 changed lines/);
+    const hugeBatches = holding("huge.ts");
+    assert.ok(hugeBatches.length >= 2, "an oversized single hunk splits across batches");
+    const hugeHeaders =
+      batches.join("\n").match(/^# huge\.ts · hunk 1 of 1 \(part \d+\/\d+\)$/gm) ?? [];
+    assert.equal(hugeHeaders.length, hugeBatches.length);
     for (const [i, text] of batches.entries()) {
-      if (i + 1 !== huge) {
-        assert.ok(text.length <= budget + 100, `batch ${i + 1} is ${text.length} characters`);
-      }
+      assert.ok(text.length <= budget, `batch ${i + 1} is ${text.length} characters`);
     }
     assert.match(batches[0] ?? "", /# Next: show --batch 2$/);
     assert.throws(
       () => formatBatch(plan, batches.length + 1),
       new RegExp(`has ${batches.length} batches \\(show --batch 1\\.\\.${batches.length}\\)`),
     );
+  });
+
+  it("splits a 45 KB single-hunk added file into two batches within budget with continuous line numbers", () => {
+    const lineCount = 600;
+    const body = Array.from({ length: lineCount }, (_, i) => {
+      const n = i + 1;
+      return `+export const item_${String(n).padStart(3, "0")} = "${"x".repeat(48)}";`;
+    });
+    const addedFile = [
+      "diff --git a/src/large.ts b/src/large.ts",
+      "new file mode 100644",
+      "--- /dev/null",
+      "+++ b/src/large.ts",
+      `@@ -0,0 +1,${lineCount} @@`,
+      ...body,
+    ].join("\n");
+    assert.ok(addedFile.length > 44_000 && addedFile.length < 48_000);
+
+    const plan = readingPlan(parseUnifiedDiff(diff(addedFile)), BATCH_CHARS);
+    assert.equal(plan.batches.length, 2);
+
+    const batch1 = formatBatch(plan, 1);
+    const batch2 = formatBatch(plan, 2);
+    assert.ok(batch1.length <= BATCH_CHARS, `batch 1 is ${batch1.length} chars`);
+    assert.ok(batch2.length <= BATCH_CHARS, `batch 2 is ${batch2.length} chars`);
+    assert.match(batch1, /^# src\/large\.ts · hunk 1 of 1 \(part 1\/2\)$/m);
+    assert.match(batch2, /^# src\/large\.ts · hunk 1 of 1 \(part 2\/2\)$/m);
+    assert.match(batch1, /^@@ -0,0 \+1,600 @@$/m);
+    assert.match(batch2, /^@@ -0,0 \+1,600 @@$/m);
+
+    const extractAdded = (text: string): { lineNo: number; body: string }[] =>
+      text.split("\n").flatMap((line) => {
+        const match = /^ *(\d+) (\+export const item_\d+ = "x+";)$/.exec(line);
+        return match === null ? [] : [{ lineNo: Number(match[1]), body: match[2] ?? "" }];
+      });
+    const part1Lines = extractAdded(batch1);
+    const part2Lines = extractAdded(batch2);
+    assert.ok(part1Lines.length > 0 && part2Lines.length > 0);
+    const allLines = [...part1Lines, ...part2Lines];
+    assert.equal(allLines.length, lineCount);
+    assert.deepEqual(
+      allLines.map((item) => item.lineNo),
+      Array.from({ length: lineCount }, (_, i) => i + 1),
+    );
+    assert.deepEqual(
+      allLines.map((item) => item.body),
+      body,
+    );
+  });
+
+  it("inlines batch 1 in formatPregroupDigest only when it fits within budget", () => {
+    const smallPlan = readingPlan(parseUnifiedDiff(diff(edited("src/a.ts", 1, 3))));
+    const inlined = formatPregroupDigest(smallPlan, "base...head");
+    assert.match(inlined, /^read: inline · 3 changed lines in 1 file · 0 files skipped$/m);
+    assert.match(inlined, /^# Batch 1 of 1 · 1 file · 3 changed lines$/m);
+    assert.match(inlined, /# Last batch$/);
+
+    // Same single-batch plan, but tight budget prevents combining digest + batch 1.
+    const notInlined = formatPregroupDigest(smallPlan, "base...head", 150);
+    assert.match(
+      notInlined,
+      /^read: show --batch 1 · 3 changed lines in 1 file · 0 files skipped$/m,
+    );
+    assert.doesNotMatch(notInlined, /^# Batch 1 of 1/m);
+
+    // Multi-batch plan never inlines.
+    const multiPlan = readingPlan(
+      parseUnifiedDiff(diff(edited("src/a.ts", 2, 20, 40), edited("src/b.ts", 2, 20, 40))),
+      2_000,
+    );
+    assert.ok(multiPlan.batches.length > 1);
+    const multiText = formatPregroupDigest(multiPlan, "base...head", 2_000);
+    assert.match(
+      multiText,
+      new RegExp(`^read: show --batch 1\\.\\.${multiPlan.batches.length} ·`, "m"),
+    );
+    assert.doesNotMatch(multiText, /^# Batch 1 of /m);
   });
 
   it("gives batch 1 a count per reason when many files are skipped", () => {

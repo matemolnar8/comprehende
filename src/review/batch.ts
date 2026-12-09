@@ -1,11 +1,21 @@
 import { isLockfilePath } from "../schema/lockfile.ts";
 import type { DiffFile } from "../schema/types.ts";
-import { buildDigest, type ChangeDigest, type DigestFile } from "./digest.ts";
-import { lineNumberWidth, numberedHunk, numberedPatch } from "./show.ts";
+import { buildDigest, formatDigest, type ChangeDigest, type DigestFile } from "./digest.ts";
+import {
+  lineNumberWidth,
+  numberedHunkLines,
+  numberedPatch,
+  numberingMode,
+  type NumberedHunkLines,
+  type NumberedLine,
+} from "./show.ts";
 import { guessSize, type SizeGuess } from "./size.ts";
 
 /** Room under the smallest agent tool-result cap (Claude Code cuts Bash output at 30,000 chars). */
-export const BATCH_CHARS = 25_000;
+export const BATCH_CHARS = 27_000;
+
+/** Max characters added by `formatBatch`'s header, footer, and joining newlines. */
+const BATCH_CHROME_CHARS = 100;
 
 /** Above this many skipped files, batch 1 prints a count per reason instead of one line each. */
 const MAX_SKIPPED_LINES = 20;
@@ -72,7 +82,8 @@ export function digestAndSize(files: readonly DiffFile[]): ReadingSummary {
  */
 export function readingPlan(files: readonly DiffFile[], budget = BATCH_CHARS): ReadingPlan {
   const summary = digestAndSize(files);
-  const preamble = formatSkipped(summary.skipped).join("\n").length;
+  const skippedLines = formatSkipped(summary.skipped);
+  const preamble = skippedLines.length === 0 ? 0 : skippedLines.join("\n").length + 1;
   const [first = { pieces: [], chars: 0 }, ...rest] = packBatches(summary.read, budget, preamble);
   return {
     ...summary,
@@ -102,28 +113,124 @@ function skipReason(file: DiffFile, digest: DigestFile | undefined): SkipReason 
   return undefined;
 }
 
+type HunkSlice = { start: number; end: number };
+
+function sliceHunkLines(
+  lines: readonly NumberedLine[],
+  baseOverhead: number,
+  firstCap: number,
+  nextCap: number,
+): HunkSlice[] {
+  const slices: HunkSlice[] = [];
+  let start = 0;
+  while (start < lines.length) {
+    const cap = slices.length === 0 ? firstCap : nextCap;
+    let bodyChars = 0;
+    let end = start;
+    while (end < lines.length) {
+      const lineCost = (lines[end]?.text.length ?? 0) + 1;
+      if (end > start && baseOverhead + bodyChars + lineCost > cap) {
+        break;
+      }
+      bodyChars += lineCost;
+      end += 1;
+      if (baseOverhead + bodyChars > cap) {
+        // Single line exceeds the cap: emit it alone to guarantee progress.
+        break;
+      }
+    }
+    slices.push({ start, end });
+    start = end;
+  }
+  return slices;
+}
+
+function hunkPartHeader(
+  path: string,
+  hunkIndex: number,
+  total: number,
+  part: number,
+  parts: number,
+): string {
+  return `# ${path} · hunk ${hunkIndex + 1} of ${total} (part ${part}/${parts})\n`;
+}
+
 /**
  * Greedy, in order. A file that fits the budget stays whole and opens a new batch when the
- * current one is full. A bigger file splits at hunk boundaries; one hunk bigger than the
- * budget fills a batch alone and prints whole.
+ * current one is full. A bigger file splits at hunk boundaries; a single hunk that exceeds the
+ * budget splits across consecutive batches at line boundaries.
  */
 function packBatches(readFiles: readonly ReadFile[], budget: number, reserved: number): Batch[] {
+  const chrome = Math.min(BATCH_CHROME_CHARS, Math.floor(budget / 4));
+  const freshCap = Math.max(1, budget - chrome - 1);
   const batches: Batch[] = [];
-  let current: Batch = { pieces: [], chars: reserved };
-  const fits = (chars: number): boolean => current.chars + chars <= budget;
+  let current: Batch = { pieces: [], chars: chrome + reserved };
+  const fits = (chars: number): boolean => current.chars + chars + 1 <= budget;
+  const fitsFresh = (chars: number): boolean => chars <= freshCap;
   const close = (): void => {
     if (current.pieces.length > 0) {
       batches.push(current);
-      current = { pieces: [], chars: 0 };
+      current = { pieces: [], chars: chrome };
     }
   };
   const add = (piece: Piece): void => {
     current.pieces.push(piece);
     current.chars += piece.text.length + 1;
   };
+  const packOversizedHunk = (
+    file: DiffFile,
+    hunk: NumberedHunkLines,
+    hunkIndex: number,
+    total: number,
+  ): void => {
+    const maxParts = Math.max(1, hunk.lines.length);
+    const maxHeaderLen = hunkPartHeader(file.path, hunkIndex, total, maxParts, maxParts).length;
+    const baseOverhead = maxHeaderLen + file.headerPatch.length + hunk.header.length + 1;
+    const currentCap = budget - current.chars - 1;
+    const firstLineCost = (hunk.lines[0]?.text.length ?? 0) + 1;
+    let slices: HunkSlice[];
+    if (current.pieces.length > 0) {
+      const inFresh = sliceHunkLines(hunk.lines, baseOverhead, freshCap, freshCap);
+      if (baseOverhead + firstLineCost <= currentCap) {
+        const inCurrent = sliceHunkLines(hunk.lines, baseOverhead, currentCap, freshCap);
+        if (inCurrent.length < 1 + inFresh.length) {
+          slices = inCurrent;
+        } else {
+          close();
+          slices = inFresh;
+        }
+      } else {
+        close();
+        slices = inFresh;
+      }
+    } else {
+      slices = sliceHunkLines(hunk.lines, baseOverhead, currentCap, freshCap);
+    }
+    const parts = slices.length;
+    for (let p = 0; p < parts; p += 1) {
+      if (p > 0) {
+        close();
+      }
+      const slice = slices[p];
+      if (slice === undefined) {
+        continue;
+      }
+      const sliceLines = hunk.lines.slice(slice.start, slice.end);
+      let changed = 0;
+      for (const line of sliceLines) {
+        if (line.changed) {
+          changed += 1;
+        }
+      }
+      const header = hunkPartHeader(file.path, hunkIndex, total, p + 1, parts);
+      const text = `${header}${file.headerPatch}${hunk.header}\n${sliceLines.map((line) => line.text).join("\n")}\n`;
+      add({ path: file.path, text, changed });
+    }
+  };
+
   for (const { file, digest } of readFiles) {
     const total = file.hunks.length;
-    if (total < 2 || file.hunks.every((hunk) => hunk.lines.length === 0)) {
+    if (total === 0 || file.hunks.every((hunk) => hunk.lines.length === 0)) {
       const whole = numberedPatch(file, file.hunks);
       if (!fits(whole.length)) {
         close();
@@ -132,7 +239,11 @@ function packBatches(readFiles: readonly ReadFile[], budget: number, reserved: n
       continue;
     }
     const width = lineNumberWidth(file.hunks);
-    const formattedHunks = file.hunks.map((hunk) => numberedHunk(hunk, width));
+    const mode = numberingMode(file.status);
+    const numberedHunks = file.hunks.map((hunk) => numberedHunkLines(hunk, width, mode));
+    const formattedHunks = numberedHunks.map(({ header, lines }) =>
+      lines.length === 0 ? header : `${header}\n${lines.map((line) => line.text).join("\n")}`,
+    );
     const prefixChars = [0];
     const prefixChanged = [0];
     for (let i = 0; i < total; i += 1) {
@@ -144,7 +255,7 @@ function packBatches(readFiles: readonly ReadFile[], budget: number, reserved: n
       );
     }
     const wholeLength = file.headerPatch.length + (prefixChars[total] ?? 0) + total;
-    if (wholeLength <= budget) {
+    if (fits(wholeLength) || (current.pieces.length > 0 && fitsFresh(wholeLength))) {
       const whole = `${file.headerPatch}${formattedHunks.join("\n")}\n`;
       if (!fits(whole.length)) {
         close();
@@ -165,17 +276,38 @@ function packBatches(readFiles: readonly ReadFile[], budget: number, reserved: n
       changed: (prefixChanged[end] ?? 0) - (prefixChanged[start] ?? 0),
     });
     let start = 0;
-    for (let end = 1; end <= total; end += 1) {
-      if (fits(partLength(start, end))) {
+    for (let i = 0; i < total; i += 1) {
+      const singleLength = partLength(i, i + 1);
+      const hunkData = numberedHunks[i];
+      const needsLineSplit =
+        hunkData !== undefined &&
+        hunkData.lines.length > 0 &&
+        (!fitsFresh(singleLength) ||
+          (start === i && current.pieces.length === 0 && !fits(singleLength)));
+      if (needsLineSplit) {
+        if (i > start) {
+          add(partPiece(start, i));
+        }
+        packOversizedHunk(file, hunkData, i, total);
+        start = i + 1;
         continue;
       }
-      if (end - 1 > start) {
-        add(partPiece(start, end - 1));
-        start = end - 1;
+      if (fits(partLength(start, i + 1))) {
+        continue;
+      }
+      if (i > start) {
+        add(partPiece(start, i));
+        start = i;
       }
       close();
+      if (!fits(partLength(start, i + 1)) && hunkData !== undefined && hunkData.lines.length > 0) {
+        packOversizedHunk(file, hunkData, i, total);
+        start = i + 1;
+      }
     }
-    add(partPiece(start, total));
+    if (start < total) {
+      add(partPiece(start, total));
+    }
   }
   close();
   return batches;
@@ -238,12 +370,35 @@ function reasonLabel(reason: SkipReason): string {
 }
 
 /** The digest line that says how to read the change. */
-export function formatReadLine(plan: ReadingPlan): string {
+export function formatReadLine(plan: ReadingPlan, options?: { inline?: boolean }): string {
+  const mode = options?.inline ? "inline" : batchRange(plan.batches.length);
   return [
-    `read: ${batchRange(plan.batches.length)}`,
+    `read: ${mode}`,
     `${plural(plan.changedLines, "changed line")} in ${plural(plan.read.length, "file")}`,
     `${plural(plan.skipped.length, "file")} skipped`,
   ].join(" · ");
+}
+
+/**
+ * Digest for `pregroup --digest`. When the change fits in one batch and the combined digest plus
+ * batch 1 stays within `budget`, emits `read: inline` and appends batch 1 directly below.
+ */
+export function formatPregroupDigest(
+  plan: ReadingPlan,
+  range: string,
+  budget = BATCH_CHARS,
+): string {
+  if (plan.batches.length === 1) {
+    const inlineDigest = formatDigest(plan.digest, range, [
+      formatReadLine(plan, { inline: true }),
+      formatSizeLine(plan),
+    ]);
+    const combined = `${inlineDigest}\n\n${formatBatch(plan, 1)}`;
+    if (combined.length <= budget) {
+      return combined;
+    }
+  }
+  return formatDigest(plan.digest, range, [formatReadLine(plan), formatSizeLine(plan)]);
 }
 
 function batchRange(count: number): string {

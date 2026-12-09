@@ -131,11 +131,24 @@ export async function run(argv: string[]): Promise<number> {
       }
       case "pregroup": {
         const dataPath = resolveDataPath(request.data, request.cwd);
-        const { document } = await cmdPregroup(request.cwd, dataPath, request.base, request.head);
-        console.log(dataPath);
-        console.error(
-          `wrote draft  ${document.groups.length} groups  stub prose\nAccept, split, and write the prose. Then:\n  comprehende validate --data ${dataPath}`,
+        const { document, digest } = await cmdPregroup(
+          request.cwd,
+          dataPath,
+          request.base,
+          request.head,
+          { digest: request.digest },
         );
+        if (digest !== undefined) {
+          console.log(digest);
+          console.error(
+            `wrote draft  ${dataPath}  ${document.groups.length} groups  stub prose\nAccept, split, and write the prose. Then:\n  comprehende validate --data ${dataPath}`,
+          );
+        } else {
+          console.log(dataPath);
+          console.error(
+            `wrote draft  ${document.groups.length} groups  stub prose\nAccept, split, and write the prose. Then:\n  comprehende validate --data ${dataPath}`,
+          );
+        }
         return 0;
       }
     }

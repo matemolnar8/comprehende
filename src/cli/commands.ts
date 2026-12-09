@@ -18,6 +18,7 @@ import {
 import {
   digestAndSize,
   formatBatch,
+  formatPregroupDigest,
   formatReadLine,
   formatSizeLine,
   readingPlan,
@@ -204,22 +205,30 @@ export async function cmdShow(
   return patches.join("\n");
 }
 
+export type PregroupOptions = {
+  digest?: boolean;
+  budget?: number;
+};
+
 /**
  * Draft review.json from deterministic rules: clusters of files with the same change,
  * mechanical files (rename, copy, move, generated), and one change group for the rest. The size
  * is a guess from the lines a reviewer reads. The skill accepts, splits, and writes the prose.
+ * When `options.digest` is true, also returns the digest (inlining batch 1 when it fits).
  */
 export async function cmdPregroup(
   cwd: string,
   dataPath: string,
   base: string | undefined,
   head: string | undefined,
-): Promise<{ document: ReviewDocument; index: HunkIndex }> {
+  options?: PregroupOptions,
+): Promise<{ document: ReviewDocument; index: HunkIndex; digest?: string }> {
   const baseRef = base ?? (await defaultBaseRef(cwd));
   const headRef = head ?? "HEAD";
   const { source, baseSha, headSha } = await resolveSource(cwd, baseRef, headRef);
   const files = await readDiff(cwd, baseSha, headSha);
-  const { digest: changeDigest, size } = digestAndSize(files);
+  const plan = options?.digest ? readingPlan(files, options.budget) : undefined;
+  const { digest: changeDigest, size } = plan ?? digestAndSize(files);
   const digests = changeDigest.files;
   const mirrorRoots = new Set(
     digests
@@ -290,7 +299,15 @@ export async function cmdPregroup(
   await mkdir(dirname(dataPath), { recursive: true });
   await writeFile(dataPath, `${JSON.stringify(document, null, 2)}\n`);
   const loaded = await loadDocument(dataPath);
-  return { document: loaded, index };
+  if (plan === undefined) {
+    return { document: loaded, index };
+  }
+  const range = source.range ?? `${baseRef}...${headRef}`;
+  return {
+    document: loaded,
+    index,
+    digest: formatPregroupDigest(plan, range, options?.budget),
+  };
 }
 
 /**
