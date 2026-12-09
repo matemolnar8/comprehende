@@ -6,10 +6,12 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterAll, describe, it } from "vite-plus/test";
 import { cmdDigest, cmdIndex, cmdPregroup, cmdReview, cmdShow, cmdValidate } from "./commands.ts";
+import { git } from "../git/exec.ts";
 import { skeletonPaths } from "../review/skeleton.ts";
 import { formatStoredHunkRef } from "../schema/identity.ts";
 import { isLockfilePath } from "../schema/lockfile.ts";
 import { createExampleRepo, SECRET_ADD } from "../test/example-repo.ts";
+import { initEmptyRepo } from "../test/init-repo.ts";
 import { createLockfileRepo, LOCKFILE_SECRET } from "../test/lockfile-repo.ts";
 
 // The git log shim is a bash script on PATH. Windows spawns only git.exe, so those tests run on POSIX.
@@ -280,11 +282,69 @@ describe("cmdReview git work", { concurrent: false }, () => {
           { kind: "hunk", ref: formatStoredHunkRef(secondApp) },
         ],
       });
-      assert.equal(tally(await log.read()).unified, 1);
+      const counts = tally(await log.read());
+      assert.equal(counts.revParse, 2);
+      assert.equal(counts.unified, 2);
       assert.ok(patch.includes(SECRET_ADD));
       assert.ok(patch.includes("Head readme with more detail."));
       assert.ok(patch.includes("beta-end"));
     });
+  });
+
+  it("isolates rename detection per target when showing a renamed hunk alongside another file", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-show-rename-iso-"));
+    roots.push(root);
+    await initEmptyRepo(root);
+    const sharedBody = Array.from(
+      { length: 12 },
+      (_, idx) => `export const sharedLine_${idx + 1} = "stable-content-${idx + 1}";`,
+    );
+    const d1Lines = [
+      'export const headerLine = "alpha-original-header";',
+      ...sharedBody,
+      'export const footerLine = "alpha-original-footer";',
+    ];
+    const d3Lines = [
+      'export const headerLine = "gamma-original-header";',
+      ...sharedBody,
+      'export const footerLine = "gamma-original-footer";',
+    ];
+    const a2Lines = [
+      'export const headerLine = "alpha-original-header";',
+      ...sharedBody,
+      'export const footerLine = "gamma-edited-footer";',
+    ];
+    await writeFile(join(root, "d1.ts"), `${d1Lines.join("\n")}\n`, "utf8");
+    await writeFile(join(root, "d3.ts"), `${d3Lines.join("\n")}\n`, "utf8");
+    await git(root, ["add", "."]);
+    await git(root, ["commit", "-m", "base"]);
+
+    await git(root, ["rm", "d1.ts", "d3.ts"]);
+    await writeFile(join(root, "a1.ts"), `${d1Lines.join("\n")}\n`, "utf8");
+    await writeFile(join(root, "a2.ts"), `${a2Lines.join("\n")}\n`, "utf8");
+    await git(root, ["add", "-A"]);
+    await git(root, ["commit", "-m", "head"]);
+
+    const base = (await git(root, ["rev-parse", "HEAD~1"])).trim();
+    const head = (await git(root, ["rev-parse", "HEAD"])).trim();
+    const index = await cmdIndex(root, base, head);
+    const a1Hunk = index.hunks.find((hunk) => hunk.path === "a1.ts");
+    const a2Hunk = index.hunks.find((hunk) => hunk.path === "a2.ts" && hunk.oldStart === 1);
+    assert.equal(a1Hunk?.oldPath, "d1.ts");
+    assert.ok(a2Hunk);
+    assert.equal(a2Hunk.oldPath, "d3.ts");
+
+    const patch = await cmdShow(root, base, head, {
+      kind: "targets",
+      targets: [
+        { kind: "hunk", ref: formatStoredHunkRef(a2Hunk) },
+        { kind: "file", path: "d1.ts" },
+      ],
+    });
+    assert.match(patch, /rename from d3\.ts/);
+    assert.match(patch, /rename to a2\.ts/);
+    assert.match(patch, /gamma-original-header/);
+    assert.match(patch, /diff --git a\/d1\.ts b\/d1\.ts/);
   });
 
   it("shows a renamed hunk by the ref the draft writes", async () => {
@@ -304,13 +364,24 @@ describe("cmdReview git work", { concurrent: false }, () => {
     assert.match(patch, /"helpers"/);
   });
 
-  itWithGitLog("pregroups a draft from one diff that validate accepts", async () => {
+  it("pregroups a draft that validate accepts", async () => {
     const root = await mkdtemp(join(tmpdir(), "comprehende-pregroup-"));
     roots.push(root);
     const repo = await createExampleRepo(join(root, "repo"));
     const dataPath = join(root, "review.json");
+    const { document } = await cmdPregroup(repo.root, dataPath, repo.base, repo.head);
+    assert.ok(document.groups.some((group) => group.id === "change"));
+    assert.ok(document.groups.some((group) => group.id === "mechanical"));
+    await cmdValidate(repo.root, dataPath);
+  });
+
+  itWithGitLog("pregroups a draft from one diff", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-pregroup-git-"));
+    roots.push(root);
+    const repo = await createExampleRepo(join(root, "repo"));
+    const dataPath = join(root, "review.json");
     await withGitLog(join(root, "shim"), async (log) => {
-      const { document } = await cmdPregroup(repo.root, dataPath, repo.base, repo.head);
+      await cmdPregroup(repo.root, dataPath, repo.base, repo.head);
       assert.deepEqual(tally(await log.read()), {
         revParse: 2,
         nameOnly: 1,
@@ -321,9 +392,6 @@ describe("cmdReview git work", { concurrent: false }, () => {
         mergeBase: 0,
         other: 0,
       });
-      assert.ok(document.groups.some((group) => group.id === "change"));
-      assert.ok(document.groups.some((group) => group.id === "mechanical"));
-      await cmdValidate(repo.root, dataPath);
     });
   });
 

@@ -40,6 +40,17 @@ export type ReviewCoverage = {
   assignedHunks: number;
 };
 
+/** True when any group references a directory (so `dirRefErrors` needs moved and generated flags). */
+export function documentHasDirRef(document: ReviewDocument): boolean {
+  return document.groups.some((group) => group.hunkRefs.some(isDirHunkRef));
+}
+
+/**
+ * Read the live diff for `document` and join hunk coverage.
+ * Defaults to `moved: true` (for UI moved-line highlights) and `generated: documentHasDirRef(document)`
+ * (only needed when `dirRefErrors` inspects directory refs). Callers that do not render moved lines
+ * can pass `{ moved: documentHasDirRef(document) }`.
+ */
 export async function coverReview(
   cwd: string,
   document: ReviewDocument,
@@ -47,7 +58,10 @@ export async function coverReview(
   options?: ReadDiffOptions,
 ): Promise<{ files: Awaited<ReturnType<typeof readDiff>>; coverage: ReviewCoverage }> {
   const range = pin ?? (await resolveSource(cwd, document.source.baseRef, document.source.headRef));
-  const files = await readDiff(cwd, range.baseSha, range.headSha, options);
+  const files = await readDiff(cwd, range.baseSha, range.headSha, {
+    moved: options?.moved ?? true,
+    generated: options?.generated ?? documentHasDirRef(document),
+  });
   const live = flattenHunks(files);
   return { files, coverage: joinCoverage(document, live) };
 }

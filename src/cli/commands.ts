@@ -1,16 +1,20 @@
 import { copyFile, mkdir, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import {
-  findDiffFile,
   hunkIndexFromFiles,
   readDiff,
   readHunkIndex,
-  readPathsDiff,
+  readPathDiff,
   resolveSource,
 } from "../git/diff.ts";
-import { defaultBaseRef } from "../git/repo.ts";
+import { defaultBaseRef, resolveCommitPair } from "../git/repo.ts";
 import { anchorErrors, fileNoteErrors } from "../review/anchors.ts";
-import { coverReview, coverageErrors, dirRefErrors } from "../review/coverage.ts";
+import {
+  coverReview,
+  coverageErrors,
+  dirRefErrors,
+  documentHasDirRef,
+} from "../review/coverage.ts";
 import {
   digestAndSize,
   formatBatch,
@@ -26,12 +30,13 @@ import { formatRefresh, legacyLookForLine, refreshDocument } from "../review/ref
 import { skeletonDocument } from "../review/skeleton.ts";
 import { writeDocument } from "../review/write.ts";
 import { listNewSubjects } from "../git/log.ts";
-import { isDirHunkRef, parseHunkRefString } from "../schema/identity.ts";
+import { parseHunkRefString } from "../schema/identity.ts";
 import { isLockfilePath } from "../schema/lockfile.ts";
 import { legacyLookForErrors } from "../schema/review.ts";
 import { sourceCitationErrors } from "../schema/source.ts";
 import {
   shortSha,
+  type DiffFile,
   type HunkIndex,
   type ReviewDocument,
   type ReviewSource,
@@ -71,10 +76,9 @@ export async function cmdValidate(
   dataPath: string,
 ): Promise<{ document: ReviewDocument; warnings: string[]; assignedHunks: number }> {
   const document = await loadDocument(dataPath);
-  const hasDirRef = document.groups.some((group) => group.hunkRefs.some(isDirHunkRef));
   const resolved = await resolveSource(cwd, document.source.baseRef, document.source.headRef);
   const [{ files, coverage }, pins] = await Promise.all([
-    coverReview(cwd, document, resolved, { moved: hasDirRef, generated: hasDirRef }),
+    coverReview(cwd, document, resolved, { moved: documentHasDirRef(document) }),
     staleCommentPins(cwd, document, resolved),
   ]);
   const errors = [
@@ -107,6 +111,28 @@ export async function cmdDigest(
   return `${formatDigest(plan.digest, range, [formatReadLine(plan), formatSizeLine(plan)])}\n`;
 }
 
+const SHOW_CONCURRENCY = 8;
+
+async function mapConcurrent<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = [];
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const index = next++;
+      const item = items[index];
+      if (item !== undefined) {
+        results[index] = await fn(item);
+      }
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
 /**
  * Full patch for one or more files or hunks in order, with old and new line numbers. The detail
  * behind a digest line. `batch` prints one batch of the files a reviewer reads, sized to fit one
@@ -121,7 +147,7 @@ export async function cmdShow(
   const baseRef = base ?? (await defaultBaseRef(cwd));
   const headRef = head ?? "HEAD";
   if (request.kind === "batch") {
-    const { baseSha, headSha } = await resolveSource(cwd, baseRef, headRef);
+    const [baseSha, headSha] = await resolveCommitPair(cwd, baseRef, headRef);
     return formatBatch(readingPlan(await readDiff(cwd, baseSha, headSha)), request.batch);
   }
   const parsedTargets = request.targets.map((target) => {
@@ -134,17 +160,32 @@ export async function cmdShow(
     }
     return { raw: target.ref, parsed };
   });
-  const requestedPaths: string[] = [];
+  const [baseSha, headSha] = await resolveCommitPair(cwd, baseRef, headRef);
+  const uniquePairs = new Map<string, { path: string; oldPath?: string }>();
   for (const { parsed } of parsedTargets) {
-    if (parsed.kind === "hunk" && parsed.oldPath !== undefined && parsed.oldPath !== parsed.path) {
-      requestedPaths.push(parsed.oldPath);
+    const oldPath = parsed.kind === "hunk" ? parsed.oldPath : undefined;
+    const key = `${parsed.path}\0${oldPath ?? ""}`;
+    if (!uniquePairs.has(key)) {
+      uniquePairs.set(
+        key,
+        oldPath === undefined ? { path: parsed.path } : { path: parsed.path, oldPath },
+      );
     }
-    requestedPaths.push(parsed.path);
   }
-  const files = await readPathsDiff(cwd, baseRef, headRef, requestedPaths);
+  const fetched = await mapConcurrent(
+    [...uniquePairs.entries()],
+    SHOW_CONCURRENCY,
+    async ([key, target]) =>
+      [
+        key,
+        await readPathDiff(cwd, baseSha, headSha, target.path, target.oldPath, { moved: false }),
+      ] as const,
+  );
+  const filesByKey = new Map<string, DiffFile | undefined>(fetched);
   const patches: string[] = [];
   for (const { raw, parsed } of parsedTargets) {
-    const file = findDiffFile(files, parsed.path);
+    const oldPath = parsed.kind === "hunk" ? parsed.oldPath : undefined;
+    const file = filesByKey.get(`${parsed.path}\0${oldPath ?? ""}`);
     if (file === undefined) {
       throw new Error(`no diff for path: ${parsed.path}`);
     }

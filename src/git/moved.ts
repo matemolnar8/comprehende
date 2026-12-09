@@ -17,6 +17,8 @@ type Slot = {
 type Run = {
   slots: Slot[];
   remaining: number;
+  /** Path-compressed jump table: `findNextUnused(nextUnused, i)` returns the smallest unused index >= i (or `slots.length`). */
+  nextUnused: Int32Array;
 };
 
 type Match = {
@@ -100,45 +102,31 @@ export function markMovedLines(files: readonly DiffFile[]): void {
     }
     const addSlots = addRun.slots;
     const delSlots = delRun.slots;
-    let hasUsed = false;
-    for (let k = 0; k < len; k++) {
+    let k = 0;
+    let claimedWhole = false;
+    while (k < len) {
       const add = addSlots[ai + k];
       const del = delSlots[di + k];
       if (add === undefined || del === undefined || add.used || del.used) {
-        hasUsed = true;
-        break;
-      }
-    }
-    if (!hasUsed) {
-      for (let k = 0; k < len; k++) {
-        const add = addSlots[ai + k];
-        const del = delSlots[di + k];
-        if (add === undefined || del === undefined) {
-          continue;
-        }
-        add.used = true;
-        del.used = true;
-        addRun.remaining -= 1;
-        delRun.remaining -= 1;
-        const addLine = add.hunk.lines[add.index];
-        const delLine = del.hunk.lines[del.index];
-        if (addLine !== undefined) {
-          addLine.moved = { path: del.path, line: del.line };
-        }
-        if (delLine !== undefined) {
-          delLine.moved = { path: add.path, line: add.line };
-        }
-      }
-      continue;
-    }
-    let segStart = 0;
-    let segScore = 0;
-    for (let k = 0; k <= len; k++) {
-      const add = k < len ? addSlots[ai + k] : undefined;
-      const del = k < len ? delSlots[di + k] : undefined;
-      if (add !== undefined && del !== undefined && !add.used && !del.used) {
-        segScore += add.alnum;
+        const nextA = findNextUnused(addRun.nextUnused, ai + k) - ai;
+        const nextD = findNextUnused(delRun.nextUnused, di + k) - di;
+        k = Math.max(k + 1, nextA, nextD);
         continue;
+      }
+      const segStart = k;
+      let segScore = 0;
+      while (k < len) {
+        const curAdd = addSlots[ai + k];
+        const curDel = delSlots[di + k];
+        if (curAdd === undefined || curDel === undefined || curAdd.used || curDel.used) {
+          break;
+        }
+        segScore += curAdd.alnum;
+        k += 1;
+      }
+      if (segStart === 0 && k === len) {
+        claimedWhole = true;
+        break;
       }
       const segLen = k - segStart;
       if (segLen > 0 && segScore >= MOVED_MIN_ALNUM) {
@@ -152,10 +140,58 @@ export function markMovedLines(files: readonly DiffFile[]): void {
           order: match.order,
         });
       }
-      segStart = k + 1;
-      segScore = 0;
+    }
+    if (claimedWhole) {
+      for (let i = 0; i < len; i++) {
+        const add = addSlots[ai + i];
+        const del = delSlots[di + i];
+        if (add === undefined || del === undefined) {
+          continue;
+        }
+        markUsed(addRun, ai + i);
+        markUsed(delRun, di + i);
+        const addLine = add.hunk.lines[add.index];
+        const delLine = del.hunk.lines[del.index];
+        if (addLine !== undefined) {
+          addLine.moved = { path: del.path, line: del.line };
+        }
+        if (delLine !== undefined) {
+          delLine.moved = { path: add.path, line: add.line };
+        }
+      }
     }
   }
+}
+
+function findNextUnused(nextUnused: Int32Array, index: number): number {
+  let root = index;
+  while (true) {
+    const next = nextUnused[root];
+    if (next === undefined || next === root) {
+      break;
+    }
+    root = next;
+  }
+  let cur = index;
+  while (cur !== root) {
+    const next = nextUnused[cur];
+    nextUnused[cur] = root;
+    if (next === undefined) {
+      break;
+    }
+    cur = next;
+  }
+  return root;
+}
+
+function markUsed(run: Run, index: number): void {
+  const slot = run.slots[index];
+  if (slot === undefined || slot.used) {
+    return;
+  }
+  slot.used = true;
+  run.remaining -= 1;
+  run.nextUnused[index] = index + 1;
 }
 
 function betterMatch(a: Match, b: Match): boolean {
@@ -259,7 +295,7 @@ function runs(files: readonly DiffFile[], kind: "add" | "del"): Run[] {
         };
         if (current === undefined) {
           current = [];
-          out.push({ slots: current, remaining: 0 });
+          out.push({ slots: current, remaining: 0, nextUnused: new Int32Array(0) });
         }
         current.push(slot);
       }
@@ -268,6 +304,11 @@ function runs(files: readonly DiffFile[], kind: "add" | "del"): Run[] {
   for (const run of out) {
     const { slots } = run;
     run.remaining = slots.length;
+    const nextUnused = new Int32Array(slots.length + 1);
+    for (let i = 0; i <= slots.length; i++) {
+      nextUnused[i] = i;
+    }
+    run.nextUnused = nextUnused;
     for (let i = slots.length - 2; i >= 0; i--) {
       const cur = slots[i];
       const next = slots[i + 1];

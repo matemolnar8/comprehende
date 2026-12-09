@@ -14,10 +14,25 @@ export async function assertWorkTree(cwd: string): Promise<void> {
   }
 }
 
-export async function resolveCommit(cwd: string, ref: string): Promise<string> {
-  assertSafeRef(ref);
+async function resolveCommitUnsafe(cwd: string, ref: string): Promise<string> {
   const sha = await git(cwd, ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`]);
   return sha.trim();
+}
+
+export async function resolveCommit(cwd: string, ref: string): Promise<string> {
+  assertSafeRef(ref);
+  return resolveCommitUnsafe(cwd, ref);
+}
+
+/** Validate both refs before spawning git so one unsafe ref rejects with zero git calls. */
+export async function resolveCommitPair(
+  cwd: string,
+  baseRef: string,
+  headRef: string,
+): Promise<[string, string]> {
+  assertSafeRef(baseRef);
+  assertSafeRef(headRef);
+  return Promise.all([resolveCommitUnsafe(cwd, baseRef), resolveCommitUnsafe(cwd, headRef)]);
 }
 
 export async function mergeBase(cwd: string, baseRef: string, headRef: string): Promise<string> {
@@ -100,12 +115,7 @@ export async function pinRange(
   baseRef: string,
   headRef: string,
 ): Promise<PinnedRange> {
-  assertSafeRef(baseRef);
-  assertSafeRef(headRef);
-  const [baseSha, headSha] = await Promise.all([
-    resolveCommit(cwd, baseRef),
-    resolveCommit(cwd, headRef),
-  ]);
+  const [baseSha, headSha] = await resolveCommitPair(cwd, baseRef, headRef);
   const mergeBaseSha = await mergeBase(cwd, baseSha, headSha);
   return { baseRef, headRef, baseSha, headSha, mergeBaseSha };
 }
