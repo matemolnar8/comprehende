@@ -1,8 +1,7 @@
-import { lineDelta } from "../schema/hunk-meta.ts";
 import { isLockfilePath } from "../schema/lockfile.ts";
-import type { DiffFile, LiveHunk } from "../schema/types.ts";
+import type { DiffFile } from "../schema/types.ts";
 import { buildDigest, type ChangeDigest, type DigestFile } from "./digest.ts";
-import { numberedPatch } from "./show.ts";
+import { lineNumberWidth, numberedHunk, numberedPatch } from "./show.ts";
 import { guessSize, type SizeGuess } from "./size.ts";
 
 /** Room under the smallest agent tool-result cap (Claude Code cuts Bash output at 30,000 chars). */
@@ -23,22 +22,23 @@ type Piece = { path: string; text: string; changed: number };
 
 export type Batch = { pieces: Piece[]; chars: number };
 
-export type ReadingPlan = {
+export type ReadingSummary = {
   digest: ChangeDigest;
   read: ReadFile[];
   skipped: SkippedFile[];
-  /** At least one: batch 1 always exists, so it can carry the skipped list. */
-  batches: [Batch, ...Batch[]];
   changedLines: number;
   size: SizeGuess;
 };
 
+export type ReadingPlan = ReadingSummary & {
+  /** At least one: batch 1 always exists, so it can carry the skipped list. */
+  batches: [Batch, ...Batch[]];
+};
+
 /**
- * The files a reviewer reads, in digest order, packed into batches that fit one tool result.
- * Skips what reading cannot change: lockfiles, binaries, images, pure renames and copies, moved
- * blocks, generated output, and every file of a same-change cluster but the first.
+ * Digest, read/skip partition, and size guess without formatting patch batches.
  */
-export function readingPlan(files: readonly DiffFile[], budget = BATCH_CHARS): ReadingPlan {
+export function digestAndSize(files: readonly DiffFile[]): ReadingSummary {
   const digest = buildDigest(files);
   const digests = new Map(digest.files.map((item) => [item.path, item]));
   const read: ReadFile[] = [];
@@ -56,19 +56,27 @@ export function readingPlan(files: readonly DiffFile[], budget = BATCH_CHARS): R
     (total, item) => total + item.digest.added + item.digest.removed,
     0,
   );
-  const preamble = formatSkipped(skipped).join("\n").length;
-  const [first = { pieces: [], chars: 0 }, ...rest] = packBatches(
-    read.map((item) => item.file),
-    budget,
-    preamble,
-  );
   return {
     digest,
     read,
     skipped,
-    batches: [first, ...rest],
     changedLines,
     size: guessSize(changedLines),
+  };
+}
+
+/**
+ * The files a reviewer reads, in digest order, packed into batches that fit one tool result.
+ * Skips what reading cannot change: lockfiles, binaries, images, pure renames and copies, moved
+ * blocks, generated output, and every file of a same-change cluster but the first.
+ */
+export function readingPlan(files: readonly DiffFile[], budget = BATCH_CHARS): ReadingPlan {
+  const summary = digestAndSize(files);
+  const preamble = formatSkipped(summary.skipped).join("\n").length;
+  const [first = { pieces: [], chars: 0 }, ...rest] = packBatches(summary.read, budget, preamble);
+  return {
+    ...summary,
+    batches: [first, ...rest],
   };
 }
 
@@ -99,7 +107,7 @@ function skipReason(file: DiffFile, digest: DigestFile | undefined): SkipReason 
  * current one is full. A bigger file splits at hunk boundaries; one hunk bigger than the
  * budget fills a batch alone and prints whole.
  */
-function packBatches(files: readonly DiffFile[], budget: number, reserved: number): Batch[] {
+function packBatches(readFiles: readonly ReadFile[], budget: number, reserved: number): Batch[] {
   const batches: Batch[] = [];
   let current: Batch = { pieces: [], chars: reserved };
   const fits = (chars: number): boolean => current.chars + chars <= budget;
@@ -113,50 +121,64 @@ function packBatches(files: readonly DiffFile[], budget: number, reserved: numbe
     current.pieces.push(piece);
     current.chars += piece.text.length + 1;
   };
-  for (const file of files) {
-    const whole = numberedPatch(file, file.hunks);
-    if (whole.length <= budget || file.hunks.length < 2) {
+  for (const { file, digest } of readFiles) {
+    const total = file.hunks.length;
+    if (total < 2 || file.hunks.every((hunk) => hunk.lines.length === 0)) {
+      const whole = numberedPatch(file, file.hunks);
       if (!fits(whole.length)) {
         close();
       }
-      add({ path: file.path, text: whole, changed: changedLines(file.hunks) });
+      add({ path: file.path, text: whole, changed: digest.added + digest.removed });
       continue;
     }
-    const total = file.hunks.length;
+    const width = lineNumberWidth(file.hunks);
+    const formattedHunks = file.hunks.map((hunk) => numberedHunk(hunk, width));
+    const prefixChars = [0];
+    const prefixChanged = [0];
+    for (let i = 0; i < total; i += 1) {
+      const hunkDigest = digest.hunks[i];
+      prefixChars.push((prefixChars[i] ?? 0) + (formattedHunks[i]?.length ?? 0));
+      prefixChanged.push(
+        (prefixChanged[i] ?? 0) +
+          (hunkDigest === undefined ? 0 : hunkDigest.added + hunkDigest.removed),
+      );
+    }
+    const wholeLength = file.headerPatch.length + (prefixChars[total] ?? 0) + total;
+    if (wholeLength <= budget) {
+      const whole = `${file.headerPatch}${formattedHunks.join("\n")}\n`;
+      if (!fits(whole.length)) {
+        close();
+      }
+      add({ path: file.path, text: whole, changed: prefixChanged[total] ?? 0 });
+      continue;
+    }
+    const partHeader = (start: number, end: number): string =>
+      `# ${file.path} · hunks ${start + 1}-${end} of ${total}\n`;
+    const partLength = (start: number, end: number): number =>
+      partHeader(start, end).length +
+      file.headerPatch.length +
+      ((prefixChars[end] ?? 0) - (prefixChars[start] ?? 0)) +
+      (end - start);
+    const partPiece = (start: number, end: number): Piece => ({
+      path: file.path,
+      text: `${partHeader(start, end)}${file.headerPatch}${formattedHunks.slice(start, end).join("\n")}\n`,
+      changed: (prefixChanged[end] ?? 0) - (prefixChanged[start] ?? 0),
+    });
     let start = 0;
     for (let end = 1; end <= total; end += 1) {
-      if (fits(partText(file, start, end, total).length)) {
+      if (fits(partLength(start, end))) {
         continue;
       }
       if (end - 1 > start) {
-        add(partPiece(file, start, end - 1, total));
+        add(partPiece(start, end - 1));
         start = end - 1;
       }
       close();
     }
-    add(partPiece(file, start, total, total));
+    add(partPiece(start, total));
   }
   close();
   return batches;
-}
-
-function partText(file: DiffFile, start: number, end: number, total: number): string {
-  return `# ${file.path} · hunks ${start + 1}-${end} of ${total}\n${numberedPatch(file, file.hunks.slice(start, end))}`;
-}
-
-function partPiece(file: DiffFile, start: number, end: number, total: number): Piece {
-  return {
-    path: file.path,
-    text: partText(file, start, end, total),
-    changed: changedLines(file.hunks.slice(start, end)),
-  };
-}
-
-function changedLines(hunks: readonly LiveHunk[]): number {
-  return hunks.reduce((total, hunk) => {
-    const delta = lineDelta(hunk.lines);
-    return total + delta.added + delta.removed;
-  }, 0);
 }
 
 /** Batch `n` (1-based) as `show --batch n` prints it. */

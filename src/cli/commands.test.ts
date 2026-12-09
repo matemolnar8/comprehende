@@ -35,16 +35,20 @@ describe("cmdReview git work", { concurrent: false }, () => {
       const calls = await log.read();
       assert.deepEqual(tally(calls), {
         revParse: 2,
-        nameStatus: 1,
+        nameOnly: 1,
+        nameStatus: 0,
         unified: 1,
         numstat: 0,
-        grep: 1,
+        grep: 0,
         mergeBase: 0,
         other: 0,
       });
       assert.deepEqual(
-        calls.filter((argv) => gitCommand(argv) === "rev-parse").map((argv) => argv.at(-1)),
-        [`${repo.base}^{commit}`, "main^{commit}"],
+        calls
+          .filter((argv) => gitCommand(argv) === "rev-parse")
+          .map((argv) => argv.at(-1))
+          .sort((a, b) => (a ?? "").localeCompare(b ?? "")),
+        [`${repo.base}^{commit}`, "main^{commit}"].sort((a, b) => a.localeCompare(b)),
       );
       const unified = calls.find((argv) => gitCommand(argv) === "diff" && argv.includes("-U3"));
       assert.equal(
@@ -67,9 +71,16 @@ describe("cmdReview git work", { concurrent: false }, () => {
       await log.clear();
       const validated = await cmdValidate(repo.root, dataPath);
       assert.deepEqual(validated.document, document);
-      const validateCalls = tally(await log.read());
-      assert.ok(validateCalls.unified >= 1);
-      assert.ok(validateCalls.mergeBase >= 1);
+      assert.deepEqual(tally(await log.read()), {
+        revParse: 2,
+        nameOnly: 1,
+        nameStatus: 0,
+        unified: 1,
+        numstat: 0,
+        grep: 0,
+        mergeBase: 0,
+        other: 0,
+      });
     });
   });
 
@@ -83,10 +94,11 @@ describe("cmdReview git work", { concurrent: false }, () => {
       const { document, index } = await cmdReview(repo.root, dataPath, repo.base, repo.head);
       assert.deepEqual(tally(await log.read()), {
         revParse: 2,
+        nameOnly: 1,
         nameStatus: 1,
         unified: 1,
         numstat: 1,
-        grep: 1,
+        grep: 0,
         mergeBase: 0,
         other: 0,
       });
@@ -264,11 +276,13 @@ describe("cmdReview git work", { concurrent: false }, () => {
         kind: "targets",
         targets: [
           { kind: "hunk", ref: formatStoredHunkRef(firstApp) },
+          { kind: "file", path: "README.md" },
           { kind: "hunk", ref: formatStoredHunkRef(secondApp) },
         ],
       });
       assert.equal(tally(await log.read()).unified, 1);
       assert.ok(patch.includes(SECRET_ADD));
+      assert.ok(patch.includes("Head readme with more detail."));
       assert.ok(patch.includes("beta-end"));
     });
   });
@@ -290,15 +304,27 @@ describe("cmdReview git work", { concurrent: false }, () => {
     assert.match(patch, /"helpers"/);
   });
 
-  it("pregroups a draft that validate accepts", async () => {
+  itWithGitLog("pregroups a draft from one diff that validate accepts", async () => {
     const root = await mkdtemp(join(tmpdir(), "comprehende-pregroup-"));
     roots.push(root);
     const repo = await createExampleRepo(join(root, "repo"));
     const dataPath = join(root, "review.json");
-    const { document } = await cmdPregroup(repo.root, dataPath, repo.base, repo.head);
-    assert.ok(document.groups.some((group) => group.id === "change"));
-    assert.ok(document.groups.some((group) => group.id === "mechanical"));
-    await cmdValidate(repo.root, dataPath);
+    await withGitLog(join(root, "shim"), async (log) => {
+      const { document } = await cmdPregroup(repo.root, dataPath, repo.base, repo.head);
+      assert.deepEqual(tally(await log.read()), {
+        revParse: 2,
+        nameOnly: 1,
+        nameStatus: 0,
+        unified: 1,
+        numstat: 0,
+        grep: 1,
+        mergeBase: 0,
+        other: 0,
+      });
+      assert.ok(document.groups.some((group) => group.id === "change"));
+      assert.ok(document.groups.some((group) => group.id === "mechanical"));
+      await cmdValidate(repo.root, dataPath);
+    });
   });
 
   it("leaves lockfiles out of the draft", async () => {
@@ -370,6 +396,7 @@ function gitCommand(argv: string[]): string | undefined {
 
 function tally(calls: string[][]): {
   revParse: number;
+  nameOnly: number;
   nameStatus: number;
   unified: number;
   numstat: number;
@@ -379,6 +406,7 @@ function tally(calls: string[][]): {
 } {
   const counts = {
     revParse: 0,
+    nameOnly: 0,
     nameStatus: 0,
     unified: 0,
     numstat: 0,
@@ -392,6 +420,8 @@ function tally(calls: string[][]): {
       counts.revParse += 1;
     } else if (command === "merge-base") {
       counts.mergeBase += 1;
+    } else if (command === "diff" && argv.includes("--name-only")) {
+      counts.nameOnly += 1;
     } else if (command === "diff" && argv.includes("--name-status")) {
       counts.nameStatus += 1;
     } else if (command === "diff" && argv.includes("--numstat")) {

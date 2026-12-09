@@ -1,10 +1,23 @@
 import { copyFile, mkdir, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { readDiff, readHunkIndex, readPathDiff, resolveSource } from "../git/diff.ts";
+import {
+  findDiffFile,
+  hunkIndexFromFiles,
+  readDiff,
+  readHunkIndex,
+  readPathsDiff,
+  resolveSource,
+} from "../git/diff.ts";
 import { defaultBaseRef } from "../git/repo.ts";
 import { anchorErrors, fileNoteErrors } from "../review/anchors.ts";
 import { coverReview, coverageErrors, dirRefErrors } from "../review/coverage.ts";
-import { formatBatch, formatReadLine, formatSizeLine, readingPlan } from "../review/batch.ts";
+import {
+  digestAndSize,
+  formatBatch,
+  formatReadLine,
+  formatSizeLine,
+  readingPlan,
+} from "../review/batch.ts";
 import { digestDirOf, formatDigest, isMechanicalFile } from "../review/digest.ts";
 import { loadDocument, resolveCliPath } from "../review/load.ts";
 import { commentPinErrors, staleCommentPins } from "../review/pins.ts";
@@ -13,13 +26,12 @@ import { formatRefresh, legacyLookForLine, refreshDocument } from "../review/ref
 import { skeletonDocument } from "../review/skeleton.ts";
 import { writeDocument } from "../review/write.ts";
 import { listNewSubjects } from "../git/log.ts";
-import { parseHunkRefString } from "../schema/identity.ts";
+import { isDirHunkRef, parseHunkRefString } from "../schema/identity.ts";
 import { isLockfilePath } from "../schema/lockfile.ts";
 import { legacyLookForErrors } from "../schema/review.ts";
 import { sourceCitationErrors } from "../schema/source.ts";
 import {
   shortSha,
-  type DiffFile,
   type HunkIndex,
   type ReviewDocument,
   type ReviewSource,
@@ -59,9 +71,12 @@ export async function cmdValidate(
   dataPath: string,
 ): Promise<{ document: ReviewDocument; warnings: string[]; assignedHunks: number }> {
   const document = await loadDocument(dataPath);
+  const hasDirRef = document.groups.some((group) => group.hunkRefs.some(isDirHunkRef));
   const resolved = await resolveSource(cwd, document.source.baseRef, document.source.headRef);
-  const { files, coverage } = await coverReview(cwd, document);
-  const pins = await staleCommentPins(cwd, document, resolved);
+  const [{ files, coverage }, pins] = await Promise.all([
+    coverReview(cwd, document, resolved, { moved: hasDirRef, generated: hasDirRef }),
+    staleCommentPins(cwd, document, resolved),
+  ]);
   const errors = [
     ...coverageErrors(coverage),
     ...dirRefErrors(coverage, files),
@@ -119,23 +134,17 @@ export async function cmdShow(
     }
     return { raw: target.ref, parsed };
   });
-  const fileCache = new Map<string, DiffFile | undefined>();
-  const readCachedPathDiff = async (
-    path: string,
-    oldPath?: string,
-  ): Promise<DiffFile | undefined> => {
-    const key = `${path}\0${oldPath ?? ""}`;
-    if (!fileCache.has(key)) {
-      fileCache.set(key, await readPathDiff(cwd, baseRef, headRef, path, oldPath));
+  const requestedPaths: string[] = [];
+  for (const { parsed } of parsedTargets) {
+    if (parsed.kind === "hunk" && parsed.oldPath !== undefined && parsed.oldPath !== parsed.path) {
+      requestedPaths.push(parsed.oldPath);
     }
-    return fileCache.get(key);
-  };
+    requestedPaths.push(parsed.path);
+  }
+  const files = await readPathsDiff(cwd, baseRef, headRef, requestedPaths);
   const patches: string[] = [];
   for (const { raw, parsed } of parsedTargets) {
-    const file = await readCachedPathDiff(
-      parsed.path,
-      parsed.kind === "hunk" ? parsed.oldPath : undefined,
-    );
+    const file = findDiffFile(files, parsed.path);
     if (file === undefined) {
       throw new Error(`no diff for path: ${parsed.path}`);
     }
@@ -169,8 +178,7 @@ export async function cmdPregroup(
   const headRef = head ?? "HEAD";
   const { source, baseSha, headSha } = await resolveSource(cwd, baseRef, headRef);
   const files = await readDiff(cwd, baseSha, headSha);
-  const plan = readingPlan(files);
-  const changeDigest = plan.digest;
+  const { digest: changeDigest, size } = digestAndSize(files);
   const digests = changeDigest.files;
   const mirrorRoots = new Set(
     digests
@@ -197,7 +205,7 @@ export async function cmdPregroup(
     }
     change.push(digest.path);
   }
-  const index = await readHunkIndex(cwd, baseRef, headRef);
+  const index = hunkIndexFromFiles(source, files);
   const skeleton = skeletonDocument(index);
   const groups: {
     id: string;
@@ -237,7 +245,7 @@ export async function cmdPregroup(
       hunkRefs: [...new Set(mechanical)],
     });
   }
-  const document = { ...skeleton, size: plan.size.size, source, groups };
+  const document = { ...skeleton, size: size.size, source, groups };
   await mkdir(dirname(dataPath), { recursive: true });
   await writeFile(dataPath, `${JSON.stringify(document, null, 2)}\n`);
   const loaded = await loadDocument(dataPath);

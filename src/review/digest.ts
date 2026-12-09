@@ -188,40 +188,56 @@ function pairTarget(path: string, kind: DigestKind): string | undefined {
  * The first path wins; the rest point at it so the reader skips them.
  */
 function markMirrors(listed: readonly { file: DiffFile; digest: DigestFile }[]): void {
-  const byKey = new Map<string, DigestFile[]>();
-  for (const { file, digest } of listed) {
-    if (digest.kind === "move") {
+  const byShape = new Map<string, { file: DiffFile; digest: DigestFile }[]>();
+  for (const item of listed) {
+    const { digest } = item;
+    if (digest.kind === "move" || digest.added + digest.removed === 0) {
       continue;
     }
-    const lines: string[] = [];
-    for (const hunk of file.hunks) {
-      for (const line of hunk.lines) {
-        if (line.kind !== "ctx") {
-          lines.push(`${line.kind}:${line.text}`);
-        }
-      }
-    }
-    if (lines.length === 0) {
-      continue;
-    }
-    const key = lines.sort().join("\n");
-    const cluster = byKey.get(key);
-    if (cluster === undefined) {
-      byKey.set(key, [digest]);
+    const shape = `${digest.added}:${digest.removed}`;
+    const bucket = byShape.get(shape);
+    if (bucket === undefined) {
+      byShape.set(shape, [item]);
     } else {
-      cluster.push(digest);
+      bucket.push(item);
     }
   }
-  for (const cluster of byKey.values()) {
-    if (cluster.length < 2) {
+  for (const bucket of byShape.values()) {
+    if (bucket.length < 2) {
       continue;
     }
-    const first = cluster[0]?.path;
-    if (first === undefined) {
-      continue;
+    const byKey = new Map<string, DigestFile[]>();
+    for (const { file, digest } of bucket) {
+      const lines: string[] = [];
+      for (const hunk of file.hunks) {
+        for (const line of hunk.lines) {
+          if (line.kind !== "ctx") {
+            lines.push(`${line.kind}:${line.text}`);
+          }
+        }
+      }
+      if (lines.length === 0) {
+        continue;
+      }
+      const key = lines.sort().join("\n");
+      const cluster = byKey.get(key);
+      if (cluster === undefined) {
+        byKey.set(key, [digest]);
+      } else {
+        cluster.push(digest);
+      }
     }
-    for (const digest of cluster.slice(1)) {
-      digest.mirrorOf = first;
+    for (const cluster of byKey.values()) {
+      if (cluster.length < 2) {
+        continue;
+      }
+      const first = cluster[0]?.path;
+      if (first === undefined) {
+        continue;
+      }
+      for (const digest of cluster.slice(1)) {
+        digest.mirrorOf = first;
+      }
     }
   }
 }

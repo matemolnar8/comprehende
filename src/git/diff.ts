@@ -19,17 +19,26 @@ import {
   type NumstatEntry,
 } from "./name-status.ts";
 import { readQuotedGitPath, unquoteGitPath } from "./quote.ts";
-import { assertSafePath, rangeLabel, resolveCommit } from "./repo.ts";
+import { assertSafePath, assertSafeRef, rangeLabel, resolveCommit } from "./repo.ts";
 
 const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
+
+export type ReadDiffOptions = {
+  moved?: boolean;
+  generated?: boolean;
+};
 
 export async function resolveSource(
   cwd: string,
   baseRef: string,
   headRef: string,
 ): Promise<{ source: ReviewSource; baseSha: string; headSha: string }> {
-  const baseSha = await resolveCommit(cwd, baseRef);
-  const headSha = await resolveCommit(cwd, headRef);
+  assertSafeRef(baseRef);
+  assertSafeRef(headRef);
+  const [baseSha, headSha] = await Promise.all([
+    resolveCommit(cwd, baseRef),
+    resolveCommit(cwd, headRef),
+  ]);
   return {
     source: { baseRef, headRef, range: rangeLabel(baseRef, headRef), baseSha, headSha },
     baseSha,
@@ -50,18 +59,22 @@ export function readDiff(
   cwd: string,
   baseRef: string,
   headRef: string,
+  options?: ReadDiffOptions,
 ): Promise<readonly DiffFile[]> {
+  const moved = options?.moved ?? true;
+  const generated = options?.generated ?? true;
+  const resolvedOptions = { moved, generated };
   if (!FULL_SHA.test(baseRef) || !FULL_SHA.test(headRef)) {
-    return readDiffUncached(cwd, baseRef, headRef);
+    return readDiffUncached(cwd, baseRef, headRef, resolvedOptions);
   }
-  const key = `${cwd}\0${baseRef}\0${headRef}`;
+  const key = `${cwd}\0${baseRef}\0${headRef}\0${moved ? 1 : 0}\0${generated ? 1 : 0}`;
   const cached = diffCache.get(key);
   if (cached !== undefined) {
     diffCache.delete(key);
     diffCache.set(key, cached);
     return cached;
   }
-  const read = readDiffUncached(cwd, baseRef, headRef);
+  const read = readDiffAt(cwd, baseRef, headRef, resolvedOptions);
   diffCache.set(key, read);
   read.catch(() => {
     if (diffCache.get(key) === read) {
@@ -81,26 +94,34 @@ async function readDiffUncached(
   cwd: string,
   baseRef: string,
   headRef: string,
+  options: Required<ReadDiffOptions>,
 ): Promise<DiffFile[]> {
-  await Promise.all([resolveCommit(cwd, baseRef), resolveCommit(cwd, headRef)]);
-  return readDiffAt(cwd, baseRef, headRef);
+  assertSafeRef(baseRef);
+  assertSafeRef(headRef);
+  const [baseSha, headSha] = await Promise.all([
+    resolveCommit(cwd, baseRef),
+    resolveCommit(cwd, headRef),
+  ]);
+  return readDiffAt(cwd, baseSha, headSha, options);
 }
 
 /** Diff endpoints the caller already resolved. */
-async function readDiffAt(cwd: string, baseRef: string, headRef: string): Promise<DiffFile[]> {
+async function readDiffAt(
+  cwd: string,
+  baseRef: string,
+  headRef: string,
+  options: Required<ReadDiffOptions> = { moved: true, generated: true },
+): Promise<DiffFile[]> {
   const range = `${baseRef}...${headRef}`;
-  const entries = parseNameStatus(
-    await git(cwd, [
-      "diff",
-      "--find-renames",
-      "--find-copies",
-      "--name-status",
-      "-z",
-      "--end-of-options",
-      range,
-    ]),
-  );
-  const lockEntries = entries.filter((entry) => isLockfilePath(entry.path));
+  const changedPaths = (
+    await git(cwd, ["diff", "--no-renames", "--name-only", "-z", "--end-of-options", range])
+  )
+    .split("\0")
+    .filter((path) => path !== "");
+  if (changedPaths.length === 0) {
+    return [];
+  }
+
   const diffArgs = [
     "diff",
     "--find-renames",
@@ -111,30 +132,53 @@ async function readDiffAt(cwd: string, baseRef: string, headRef: string): Promis
     "--end-of-options",
     range,
   ];
-  if (lockEntries.length > 0) {
-    const excludes = [
-      ...new Set(
-        lockEntries.flatMap((entry) => {
-          const paths = [`:(exclude)${entry.path}`];
-          if (entry.oldPath !== undefined) {
-            paths.push(`:(exclude)${entry.oldPath}`);
-          }
-          return paths;
-        }),
-      ),
-    ];
-    diffArgs.push("--", ".", ...excludes);
+  const hasLockfile = changedPaths.some((path) => isLockfilePath(path));
+  let entries: NameStatusEntry[] = [];
+  let lockEntries: NameStatusEntry[] = [];
+  if (hasLockfile) {
+    entries = parseNameStatus(
+      await git(cwd, [
+        "diff",
+        "--find-renames",
+        "--find-copies",
+        "--name-status",
+        "-z",
+        "--end-of-options",
+        range,
+      ]),
+    );
+    lockEntries = entries.filter((entry) => isLockfilePath(entry.path));
   }
-  const files = classifyDiffFiles(parseUnifiedDiff(await git(cwd, diffArgs))).filter(
-    (file) => !isLockfilePath(file.path),
-  );
+
   if (lockEntries.length === 0) {
-    markMovedLines(files);
-    await markGenerated(cwd, headRef, files);
+    const files = classifyDiffFiles(parseUnifiedDiff(await git(cwd, diffArgs))).filter(
+      (file) => !isLockfilePath(file.path),
+    );
+    if (options.moved) {
+      markMovedLines(files);
+    }
+    if (options.generated) {
+      await markGenerated(cwd, headRef, files);
+    }
     return files;
   }
-  const stats = parseNumstat(
-    await git(cwd, [
+
+  const excludes = [
+    ...new Set(
+      lockEntries.flatMap((entry) => {
+        const paths = [`:(exclude)${entry.path}`];
+        if (entry.oldPath !== undefined) {
+          paths.push(`:(exclude)${entry.oldPath}`);
+        }
+        return paths;
+      }),
+    ),
+  ];
+  diffArgs.push("--", ".", ...excludes);
+
+  const [diffStdout, numstatStdout] = await Promise.all([
+    git(cwd, diffArgs),
+    git(cwd, [
       "diff",
       "--find-renames",
       "--find-copies",
@@ -145,11 +189,19 @@ async function readDiffAt(cwd: string, baseRef: string, headRef: string): Promis
       "--",
       ...lockEntries.map((entry) => entry.path),
     ]),
+  ]);
+  const files = classifyDiffFiles(parseUnifiedDiff(diffStdout)).filter(
+    (file) => !isLockfilePath(file.path),
   );
+  const stats = parseNumstat(numstatStdout);
   const stubs = lockEntries.map((entry) => lockfileDiffFile(entry, stats.get(entry.path)));
   const merged = mergeDiffFiles(entries, files, stubs);
-  markMovedLines(merged);
-  await markGenerated(cwd, headRef, merged);
+  if (options.moved) {
+    markMovedLines(merged);
+  }
+  if (options.generated) {
+    await markGenerated(cwd, headRef, merged);
+  }
   return merged;
 }
 
@@ -169,20 +221,25 @@ async function markGenerated(cwd: string, headRef: string, files: DiffFile[]): P
   }
 }
 
-export async function readPathDiff(
+export async function readPathsDiff(
   cwd: string,
   baseRef: string,
   headRef: string,
-  path: string,
-  oldPath?: string,
-): Promise<DiffFile | undefined> {
-  assertSafePath(path);
-  if (oldPath !== undefined) {
-    assertSafePath(oldPath);
+  paths: readonly string[],
+): Promise<DiffFile[]> {
+  const uniquePaths = [...new Set(paths)];
+  for (const path of uniquePaths) {
+    assertSafePath(path);
   }
-  await resolveCommit(cwd, baseRef);
-  await resolveCommit(cwd, headRef);
-  const paths = oldPath !== undefined && oldPath !== path ? [oldPath, path] : [path];
+  assertSafeRef(baseRef);
+  assertSafeRef(headRef);
+  if (uniquePaths.length === 0) {
+    return [];
+  }
+  const [baseSha, headSha] =
+    FULL_SHA.test(baseRef) && FULL_SHA.test(headRef)
+      ? [baseRef, headRef]
+      : await Promise.all([resolveCommit(cwd, baseRef), resolveCommit(cwd, headRef)]);
   const stdout = await git(cwd, [
     "diff",
     "--find-renames",
@@ -191,12 +248,22 @@ export async function readPathDiff(
     "--no-color",
     "--no-ext-diff",
     "--end-of-options",
-    `${baseRef}...${headRef}`,
+    `${baseSha}...${headSha}`,
     "--",
-    ...paths,
+    ...uniquePaths,
   ]);
-  const files = classifyDiffFiles(parseUnifiedDiff(stdout));
-  markMovedLines(files);
+  return classifyDiffFiles(parseUnifiedDiff(stdout));
+}
+
+export async function readPathDiff(
+  cwd: string,
+  baseRef: string,
+  headRef: string,
+  path: string,
+  oldPath?: string,
+): Promise<DiffFile | undefined> {
+  const paths = oldPath !== undefined && oldPath !== path ? [oldPath, path] : [path];
+  const files = await readPathsDiff(cwd, baseRef, headRef, paths);
   return findDiffFile(files, path);
 }
 
@@ -208,13 +275,7 @@ export function findDiffFile<T extends { path: string; oldPath?: string }>(
   return files.find((file) => file.path === path) ?? files.find((file) => file.oldPath === path);
 }
 
-export async function readHunkIndex(
-  cwd: string,
-  baseRef: string,
-  headRef: string,
-): Promise<HunkIndex> {
-  const { source, baseSha, headSha } = await resolveSource(cwd, baseRef, headRef);
-  const files = await readDiffAt(cwd, baseSha, headSha);
+export function hunkIndexFromFiles(source: ReviewSource, files: readonly DiffFile[]): HunkIndex {
   const hunks: HunkRef[] = [];
   const skipped: HunkIndex["skipped"] = [];
   for (const file of files) {
@@ -237,6 +298,16 @@ export async function readHunkIndex(
     }
   }
   return { source, hunks, skipped };
+}
+
+export async function readHunkIndex(
+  cwd: string,
+  baseRef: string,
+  headRef: string,
+): Promise<HunkIndex> {
+  const { source, baseSha, headSha } = await resolveSource(cwd, baseRef, headRef);
+  const files = await readDiffAt(cwd, baseSha, headSha, { moved: false, generated: false });
+  return hunkIndexFromFiles(source, files);
 }
 
 export function toHunkRef(hunk: HunkRef): HunkRef {

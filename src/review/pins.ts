@@ -1,6 +1,6 @@
 import { showFile } from "../git/show.ts";
 import { isLinePinned, textLineCount } from "../schema/source.ts";
-import type { LinePinnedSource, ReviewDocument, SourceSide } from "../schema/types.ts";
+import type { ReviewDocument, SourceSide } from "../schema/types.ts";
 
 export type StaleCommentPin = {
   id: string;
@@ -15,7 +15,27 @@ export async function staleCommentPins(
   range: { baseSha: string; headSha: string },
 ): Promise<StaleCommentPin[]> {
   const pinned = (document.sources ?? []).filter(isLinePinned);
-  const matches = await Promise.all(pinned.map((source) => commentPinMatches(cwd, source, range)));
+  const lineCounts = new Map<string, Promise<number | undefined>>();
+  const lineCountFor = (sha: string, path: string): Promise<number | undefined> => {
+    const key = `${sha}\0${path}`;
+    const existing = lineCounts.get(key);
+    if (existing !== undefined) {
+      return existing;
+    }
+    const read = showFile(cwd, sha, path).then(
+      (content) => textLineCount(content),
+      () => undefined,
+    );
+    lineCounts.set(key, read);
+    return read;
+  };
+  const matches = await Promise.all(
+    pinned.map(async (source) => {
+      const sha = source.side === "old" ? range.baseSha : range.headSha;
+      const count = await lineCountFor(sha, source.path);
+      return count !== undefined && source.line >= 1 && source.line <= count;
+    }),
+  );
   return pinned
     .filter((_, index) => !matches[index])
     .map((source) => ({ id: source.id, path: source.path, side: source.side, line: source.line }));
@@ -27,20 +47,4 @@ export function commentPinErrors(pins: readonly StaleCommentPin[]): string[] {
   }
   const lines = pins.map((pin) => `  ${pin.id} ${pin.path} ${pin.side}:${pin.line}`);
   return [`stale: ${pins.length} comment pin(s) do not match live git:\n${lines.join("\n")}`];
-}
-
-async function commentPinMatches(
-  cwd: string,
-  source: LinePinnedSource,
-  range: { baseSha: string; headSha: string },
-): Promise<boolean> {
-  const sha = source.side === "old" ? range.baseSha : range.headSha;
-  let content: string;
-  try {
-    content = await showFile(cwd, sha, source.path);
-  } catch {
-    return false;
-  }
-  const count = textLineCount(content);
-  return source.line >= 1 && source.line <= count;
 }

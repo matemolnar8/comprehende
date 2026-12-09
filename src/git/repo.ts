@@ -100,8 +100,12 @@ export async function pinRange(
   baseRef: string,
   headRef: string,
 ): Promise<PinnedRange> {
-  const baseSha = await resolveCommit(cwd, baseRef);
-  const headSha = await resolveCommit(cwd, headRef);
+  assertSafeRef(baseRef);
+  assertSafeRef(headRef);
+  const [baseSha, headSha] = await Promise.all([
+    resolveCommit(cwd, baseRef),
+    resolveCommit(cwd, headRef),
+  ]);
   const mergeBaseSha = await mergeBase(cwd, baseSha, headSha);
   return { baseRef, headRef, baseSha, headSha, mergeBaseSha };
 }

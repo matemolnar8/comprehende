@@ -1,5 +1,10 @@
-import { flattenHunks, readDiff, toHunkRef } from "../git/diff.ts";
-import { pinRange, type PinnedRange } from "../git/repo.ts";
+import {
+  flattenHunks,
+  readDiff,
+  resolveSource,
+  toHunkRef,
+  type ReadDiffOptions,
+} from "../git/diff.ts";
 import {
   formatStoredHunkRef,
   hunkKey,
@@ -38,10 +43,11 @@ export type ReviewCoverage = {
 export async function coverReview(
   cwd: string,
   document: ReviewDocument,
-  pin?: PinnedRange,
+  pin?: { baseSha: string; headSha: string },
+  options?: ReadDiffOptions,
 ): Promise<{ files: Awaited<ReturnType<typeof readDiff>>; coverage: ReviewCoverage }> {
-  const range = pin ?? (await pinRange(cwd, document.source.baseRef, document.source.headRef));
-  const files = await readDiff(cwd, range.baseSha, range.headSha);
+  const range = pin ?? (await resolveSource(cwd, document.source.baseRef, document.source.headRef));
+  const files = await readDiff(cwd, range.baseSha, range.headSha, options);
   const live = flattenHunks(files);
   return { files, coverage: joinCoverage(document, live) };
 }
@@ -186,6 +192,9 @@ function dirOwners(
  * in the group of its concern, which takes it out of the directory ref.
  */
 export function dirRefErrors(coverage: ReviewCoverage, files: readonly DiffFile[]): string[] {
+  if (coverage.groups.every(({ dirHunks }) => dirHunks.length === 0)) {
+    return [];
+  }
   const digests = new Map(buildDigest(files).files.map((file) => [file.path, file]));
   const errors: string[] = [];
   for (const { group, dirHunks } of coverage.groups) {
