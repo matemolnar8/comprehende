@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterAll, describe, it } from "vite-plus/test";
 import { rmSync } from "node:fs";
 import {
@@ -13,6 +13,7 @@ import {
   parseShikiLangsManifest,
   pruneUnusedHighlighterChunks,
   shikiLangId,
+  unusedHighlighterChunkPaths,
   type ShikiLangsManifest,
 } from "./shiki-langs.ts";
 
@@ -172,5 +173,28 @@ describe("pruneUnusedHighlighterChunks", () => {
     const removed = await pruneUnusedHighlighterChunks(root, ["src/app.ts"]);
     assert.deepEqual(removed, []);
     assert.equal(existsSync(join(root, "index.html")), true);
+  });
+});
+
+describe("unusedHighlighterChunkPaths", () => {
+  it("lists unused chunk paths and their .map siblings without modifying files", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-shiki-paths-"));
+    roots.push(root);
+    await writeFile(join(root, "shiki-langs.json"), `${JSON.stringify(manifest)}\n`);
+
+    const excluded = await unusedHighlighterChunkPaths(root, ["src/app.ts"], ["py"]);
+    assert.equal(excluded.has(resolve(root, "assets/shiki-lang-typescript-aaa.js")), false);
+    assert.equal(excluded.has(resolve(root, "assets/shiki-lang-python-eee.js")), false);
+    assert.equal(excluded.has(resolve(root, "assets/shiki-lang-html-ddd.js")), true);
+    assert.equal(excluded.has(resolve(root, "assets/shiki-lang-html-ddd.js.map")), true);
+    assert.equal(excluded.has(resolve(root, "assets/shiki-lang-markdown-fff.js")), true);
+    assert.equal(excluded.has(resolve(root, "assets/shiki-lang-markdown-fff.js.map")), true);
+  });
+
+  it("returns an empty set when the manifest is missing", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-shiki-paths-none-"));
+    roots.push(root);
+    const excluded = await unusedHighlighterChunkPaths(root, ["src/app.ts"]);
+    assert.equal(excluded.size, 0);
   });
 });

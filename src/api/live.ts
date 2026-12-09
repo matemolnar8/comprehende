@@ -1,19 +1,11 @@
 import { dirname, join } from "node:path";
 import { loadDocument } from "../review/load.ts";
 import { blameFile } from "../git/blame.ts";
-import { readImageBlob } from "../git/blob.ts";
-import {
-  fileLanguage,
-  filePatchFromGit,
-  findDiffFile,
-  readDiff,
-  readPathDiff,
-  toHunkRef,
-} from "../git/diff.ts";
+import { blobCacheKey, readBlob, resolveImageBlob, type BlobSpec } from "../git/blob.ts";
+import { fileLanguage, filePatchFromGit, readDiff, readPathDiff, toHunkRef } from "../git/diff.ts";
 import { GitError } from "../git/exec.ts";
 import { listCommits } from "../git/log.ts";
-import { pinRange, readRepoIdentity, type PinnedRange } from "../git/repo.ts";
-import { showFile } from "../git/show.ts";
+import { gitCommonDir, pinRange, readRepoIdentity, type PinnedRange } from "../git/repo.ts";
 import { coverReview, coverageErrors, type ReviewCoverage } from "../review/coverage.ts";
 import { commentPinErrors, staleCommentPins, type StaleCommentPin } from "../review/pins.ts";
 import { matchHunks } from "../review/refresh.ts";
@@ -53,6 +45,44 @@ export type BytesSnapshot = {
 };
 
 export type Snapshot = JsonSnapshot | BytesSnapshot;
+
+/** Optional per-export cache of pre-loaded blobs and shared derived values. */
+export type RenderCache = {
+  blobs?: Map<string, Buffer | undefined>;
+  review?: ApiReview;
+  commonDir?: Promise<string>;
+};
+
+type DiffFileIndex = {
+  byPath: Map<string, DiffFile>;
+  byOldPath: Map<string, DiffFile>;
+};
+
+const diffFileIndexes = new WeakMap<readonly DiffFile[], DiffFileIndex>();
+
+function diffFileIndex(files: readonly DiffFile[]): DiffFileIndex {
+  let index = diffFileIndexes.get(files);
+  if (index === undefined) {
+    const byPath = new Map<string, DiffFile>();
+    const byOldPath = new Map<string, DiffFile>();
+    for (const file of files) {
+      if (!byPath.has(file.path)) {
+        byPath.set(file.path, file);
+      }
+      if (file.oldPath !== undefined && !byOldPath.has(file.oldPath)) {
+        byOldPath.set(file.oldPath, file);
+      }
+    }
+    index = { byPath, byOldPath };
+    diffFileIndexes.set(files, index);
+  }
+  return index;
+}
+
+function lookupDiffFile(files: readonly DiffFile[], path: string): DiffFile | undefined {
+  const index = diffFileIndex(files);
+  return index.byPath.get(path) ?? index.byOldPath.get(path);
+}
 
 export type ReviewContext = {
   cwd: string;
@@ -257,14 +287,21 @@ export async function filePayload(
   ctx: ReviewContext,
   path: string,
   side: FileSide,
+  cache?: RenderCache,
 ): Promise<ApiFile> {
   const file = findFile(ctx.files, path);
   const lookup = side === "old" ? (file.oldPath ?? file.path) : file.path;
   assertSideExists(file, side);
   const ref = side === "old" ? ctx.mergeBaseSha : ctx.resolved.headSha;
   try {
-    const content = await showFile(ctx.cwd, ref, lookup);
-    return { path: lookup, ref, side, content, language: fileLanguage(lookup) };
+    const bytes = await readCachedBlob(ctx.cwd, ref, lookup, cache?.blobs);
+    return {
+      path: lookup,
+      ref,
+      side,
+      content: bytes.toString("utf8"),
+      language: fileLanguage(lookup),
+    };
   } catch (error) {
     throw new ApiError(404, error instanceof Error ? error.message : "file not found");
   }
@@ -291,19 +328,23 @@ export async function imagePayload(
   ctx: ReviewContext,
   path: string,
   side: FileSide,
+  cache?: RenderCache,
 ): Promise<BytesSnapshot> {
   if (!isImagePath(path)) {
     throw new ApiError(404, "path is not an image");
   }
   // An image outside the diff is read at the same commits: a changed Markdown file can show it.
-  const file = findDiffFile(ctx.files, path);
+  const file = lookupDiffFile(ctx.files, path);
   const lookup = side === "old" ? (file?.oldPath ?? path) : (file?.path ?? path);
   if (file !== undefined) {
     assertSideExists(file, side);
   }
   const ref = side === "old" ? ctx.mergeBaseSha : ctx.resolved.headSha;
   try {
-    const blob = await readImageBlob(ctx.cwd, ref, lookup);
+    const raw = await readCachedBlob(ctx.cwd, ref, lookup, cache?.blobs);
+    const blob = await resolveImageBlob(ctx.cwd, lookup, raw, () =>
+      cachedCommonDir(ctx.cwd, cache),
+    );
     if (!blob.ok) {
       throw new ApiError(404, `Git LFS object sha256:${blob.oid} is not in this clone`);
     }
@@ -316,15 +357,45 @@ export async function imagePayload(
   }
 }
 
-export async function renderResource(ctx: ReviewContext, resource: ApiResource): Promise<Snapshot> {
+export function resourceBlobSpec(ctx: ReviewContext, resource: ApiResource): BlobSpec | undefined {
+  if (resource.kind === "file") {
+    const file = lookupDiffFile(ctx.files, resource.path);
+    if (file === undefined || !sideExists(file, resource.side)) {
+      return undefined;
+    }
+    const lookup = resource.side === "old" ? (file.oldPath ?? file.path) : file.path;
+    const ref = resource.side === "old" ? ctx.mergeBaseSha : ctx.resolved.headSha;
+    return { ref, path: lookup };
+  }
+  if (resource.kind === "image") {
+    if (!isImagePath(resource.path)) {
+      return undefined;
+    }
+    const file = lookupDiffFile(ctx.files, resource.path);
+    if (file !== undefined && !sideExists(file, resource.side)) {
+      return undefined;
+    }
+    const lookup =
+      resource.side === "old" ? (file?.oldPath ?? resource.path) : (file?.path ?? resource.path);
+    const ref = resource.side === "old" ? ctx.mergeBaseSha : ctx.resolved.headSha;
+    return { ref, path: lookup };
+  }
+  return undefined;
+}
+
+export async function renderResource(
+  ctx: ReviewContext,
+  resource: ApiResource,
+  cache?: RenderCache,
+): Promise<Snapshot> {
   switch (resource.kind) {
     case "review": {
       const changes = await reviewChanges(ctx);
-      const body = reviewPayload(ctx);
+      const body = cachedReviewPayload(ctx, cache);
       return { encoding: "json", body: changes === undefined ? body : { ...body, changes } };
     }
     case "agent-md": {
-      const body = agentMd(reviewPayload(ctx), resource);
+      const body = agentMd(cachedReviewPayload(ctx, cache), resource);
       if (body === null) {
         const id = resource.target === "group" ? resource.group : "overview";
         throw new ApiError(404, `unknown group "${id}"`);
@@ -334,11 +405,14 @@ export async function renderResource(ctx: ReviewContext, resource: ApiResource):
     case "hunks":
       return { encoding: "json", body: hunksPayload(ctx, resource.group) };
     case "file":
-      return { encoding: "json", body: await filePayload(ctx, resource.path, resource.side) };
+      return {
+        encoding: "json",
+        body: await filePayload(ctx, resource.path, resource.side, cache),
+      };
     case "blame":
       return { encoding: "json", body: await blamePayload(ctx, resource.path, resource.side) };
     case "image":
-      return imagePayload(ctx, resource.path, resource.side);
+      return imagePayload(ctx, resource.path, resource.side, cache);
     case "patch":
       return { encoding: "json", body: await patchPayload(ctx, resource.path) };
   }
@@ -379,6 +453,7 @@ export function listResources(ctx: ReviewContext): ApiResource[] {
  */
 export async function markdownAssets(
   ctx: ReviewContext,
+  cache?: RenderCache,
 ): Promise<{ fences: string[]; images: ApiResource[] }> {
   const fences = new Set<string>();
   const images = new Map<string, ApiResource>();
@@ -389,7 +464,7 @@ export async function markdownAssets(
     for (const side of sidesFor(file)) {
       let payload: ApiFile;
       try {
-        payload = await filePayload(ctx, file.path, side);
+        payload = await filePayload(ctx, file.path, side, cache);
       } catch (error) {
         if (isUnavailableSnapshot(error)) {
           continue;
@@ -421,20 +496,21 @@ function sidesFor(file: DiffFile): FileSide[] {
 }
 
 function serializeGroup(files: readonly DiffFile[], hunks: LiveHunk[]): ApiHunks {
-  const filesByPath: { file: DiffFile; hunks: LiveHunk[] }[] = [];
+  const { byPath } = diffFileIndex(files);
+  const grouped = new Map<string, { file: DiffFile; hunks: LiveHunk[] }>();
   for (const hunk of hunks) {
-    const existing = filesByPath.find((entry) => entry.file.path === hunk.path);
+    const existing = grouped.get(hunk.path);
     if (existing !== undefined) {
       existing.hunks.push(hunk);
       continue;
     }
-    const file = files.find((item) => item.path === hunk.path);
+    const file = byPath.get(hunk.path);
     if (file === undefined) {
       continue;
     }
-    filesByPath.push({ file, hunks: [hunk] });
+    grouped.set(hunk.path, { file, hunks: [hunk] });
   }
-  const serializedFiles = filesByPath.map(({ file, hunks: fileHunks }) =>
+  const serializedFiles = [...grouped.values()].map(({ file, hunks: fileHunks }) =>
     serializeGroupFile(file, fileHunks, true),
   );
   return { hunks: hunks.map(serializeHunk), files: serializedFiles };
@@ -513,11 +589,18 @@ function serializeHunk(hunk: LiveHunk): ApiHunk {
 }
 
 function findFile(files: readonly DiffFile[], path: string): DiffFile {
-  const file = findDiffFile(files, path);
+  const file = lookupDiffFile(files, path);
   if (file === undefined) {
     throw new ApiError(404, `path is not in the live diff: ${path}`);
   }
   return file;
+}
+
+function sideExists(file: DiffFile, side: FileSide): boolean {
+  return !(
+    (side === "old" && file.status === "added") ||
+    (side === "new" && file.status === "deleted")
+  );
 }
 
 function assertSideExists(file: DiffFile, side: FileSide): void {
@@ -527,6 +610,41 @@ function assertSideExists(file: DiffFile, side: FileSide): void {
   if (side === "new" && file.status === "deleted") {
     throw new ApiError(404, "file does not exist on the head side");
   }
+}
+
+function cachedReviewPayload(ctx: ReviewContext, cache?: RenderCache): ApiReview {
+  if (cache === undefined) {
+    return reviewPayload(ctx);
+  }
+  cache.review ??= reviewPayload(ctx);
+  return cache.review;
+}
+
+function cachedCommonDir(cwd: string, cache?: RenderCache): Promise<string> {
+  if (cache === undefined) {
+    return gitCommonDir(cwd);
+  }
+  cache.commonDir ??= gitCommonDir(cwd);
+  return cache.commonDir;
+}
+
+async function readCachedBlob(
+  cwd: string,
+  ref: string,
+  path: string,
+  blobs?: Map<string, Buffer | undefined>,
+): Promise<Buffer> {
+  if (blobs !== undefined) {
+    const key = blobCacheKey(ref, path);
+    if (blobs.has(key)) {
+      const cached = blobs.get(key);
+      if (cached === undefined) {
+        throw new Error(`blob not found: ${ref}:${path}`);
+      }
+      return cached;
+    }
+  }
+  return readBlob(cwd, ref, path);
 }
 
 function uniquePaths(hunks: LiveHunk[]): string[] {

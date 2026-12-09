@@ -57,4 +57,51 @@ describe("parseBlamePorcelain", () => {
       },
     ]);
   });
+
+  it("reuses commit metadata across repeated commits in --porcelain output", () => {
+    const porcelain = [
+      `${A} 1 1 1`,
+      "author Ada",
+      "author-mail <ada@example.com>",
+      "author-time 1700000000",
+      "summary Add the first lines",
+      "filename a.ts",
+      "\tone",
+      `${B} 1 2 1`,
+      "author Ben",
+      "author-time 1700000100",
+      "summary Fix line two",
+      "filename a.ts",
+      "\ttwo",
+      `${A} 2 3 1`,
+      "\tthree",
+      "",
+    ].join("\n");
+    assert.deepEqual(parseBlamePorcelain(porcelain), [
+      {
+        sha: A,
+        author: "Ada",
+        timestamp: 1700000000,
+        summary: "Add the first lines",
+        line: 1,
+        text: "one",
+      },
+      {
+        sha: B,
+        author: "Ben",
+        timestamp: 1700000100,
+        summary: "Fix line two",
+        line: 2,
+        text: "two",
+      },
+      {
+        sha: A,
+        author: "Ada",
+        timestamp: 1700000000,
+        summary: "Add the first lines",
+        line: 3,
+        text: "three",
+      },
+    ]);
+  });
 });

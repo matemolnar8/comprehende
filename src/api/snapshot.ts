@@ -1,6 +1,8 @@
 import { cp, mkdir, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { blobCacheKey, readBlobs, type BlobSpec } from "../git/blob.ts";
 import { findPackageRoot } from "../package-root.ts";
 import {
   isUnavailableSnapshot,
@@ -8,12 +10,17 @@ import {
   markdownAssets,
   openReview,
   renderResource,
+  resourceBlobSpec,
   snapshotJson,
+  type RenderCache,
   type ReviewContext,
   type Snapshot,
 } from "./live.ts";
-import { apiFsRel } from "./paths.ts";
-import { highlightPathsFromFiles, pruneUnusedHighlighterChunks } from "./shiki-langs.ts";
+import { apiFsRel, type ApiResource } from "./paths.ts";
+import { highlightPathsFromFiles, unusedHighlighterChunkPaths } from "./shiki-langs.ts";
+
+const MAX_EXPORT_CONCURRENCY = 8;
+const MAX_PENDING_WRITES = 32;
 
 export type ExportOptions = {
   cwd: string;
@@ -30,7 +37,7 @@ export type ExportResult = {
 
 export async function exportStaticSite(opts: ExportOptions): Promise<ExportResult> {
   const outDir = resolve(opts.outDir);
-  const uiRoot = opts.uiRoot ?? join(findPackageRoot(), "dist/ui");
+  const uiRoot = resolve(opts.uiRoot ?? join(findPackageRoot(), "dist/ui"));
   if (!existsSync(uiRoot)) {
     throw new Error(
       "UI is missing from this install. Reinstall comprehende from npm, or from a git checkout run `pnpm build`.",
@@ -42,37 +49,176 @@ export async function exportStaticSite(opts: ExportOptions): Promise<ExportResul
 
   const opened = await openReview(opts.cwd, opts.dataPath);
   const ctx = { ...opened, repo: { ...opened.repo, root: null } };
-  await mkdir(outDir, { recursive: true });
-  await rm(join(outDir, "assets"), { recursive: true, force: true });
-  await rm(join(outDir, "api"), { recursive: true, force: true });
-  await cp(uiRoot, outDir, { recursive: true });
+  const baseResources = listResources(ctx);
+  const blobs = new Map<string, Buffer | undefined>();
+  const cache: RenderCache = { blobs };
 
-  const assets = await markdownAssets(ctx);
-  const apiFiles: string[] = [];
-  for (const resource of [...listResources(ctx), ...assets.images]) {
-    // A Markdown file can show an image that is also a changed file.
-    if (apiFiles.includes(apiFsRel(resource))) {
+  const initialSpecs = collectBlobSpecs(ctx, baseResources, blobs);
+  await Promise.all([prepareOutDir(outDir), loadBlobsIntoCache(ctx.cwd, initialSpecs, blobs)]);
+
+  const assets = await markdownAssets(ctx, cache);
+  const resources = deduplicateResources([...baseResources, ...assets.images]);
+  const extraImageSpecs = collectBlobSpecs(ctx, assets.images, blobs);
+
+  const [, excludedChunks] = await Promise.all([
+    loadBlobsIntoCache(ctx.cwd, extraImageSpecs, blobs),
+    unusedHighlighterChunkPaths(uiRoot, highlightPathsFromFiles(ctx.files), assets.fences),
+  ]);
+
+  const copyUi = cp(uiRoot, outDir, {
+    recursive: true,
+    filter: (src) => !excludedChunks.has(resolve(src)),
+  });
+  const writeAll = writeResources(ctx, outDir, resources, cache);
+  const [, apiFiles] = await Promise.all([copyUi, writeAll]);
+
+  return { outDir, apiFiles, ctx };
+}
+
+async function prepareOutDir(outDir: string): Promise<void> {
+  await mkdir(outDir, { recursive: true });
+  await Promise.all([
+    rm(join(outDir, "assets"), { recursive: true, force: true }),
+    rm(join(outDir, "api"), { recursive: true, force: true }),
+  ]);
+}
+
+function collectBlobSpecs(
+  ctx: ReviewContext,
+  resources: readonly ApiResource[],
+  loaded: ReadonlyMap<string, Buffer | undefined>,
+): BlobSpec[] {
+  const specs: BlobSpec[] = [];
+  const queued = new Set<string>();
+  for (const resource of resources) {
+    const spec = resourceBlobSpec(ctx, resource);
+    if (spec === undefined) {
       continue;
     }
-    let body: Snapshot;
-    try {
-      body = await renderResource(ctx, resource);
-    } catch (error) {
-      if (isUnavailableSnapshot(error)) {
-        continue;
-      }
-      throw error;
+    const key = blobCacheKey(spec.ref, spec.path);
+    if (loaded.has(key) || queued.has(key)) {
+      continue;
     }
-    const rel = apiFsRel(resource);
-    const abs = join(outDir, ...rel.split("/"));
-    await mkdir(dirname(abs), { recursive: true });
-    if (body.encoding === "json") {
-      await writeFile(abs, snapshotJson(body.body));
-    } else {
-      await writeFile(abs, Buffer.from(body.body));
-    }
-    apiFiles.push(rel);
+    queued.add(key);
+    specs.push(spec);
   }
-  await pruneUnusedHighlighterChunks(outDir, highlightPathsFromFiles(ctx.files), assets.fences);
-  return { outDir, apiFiles, ctx };
+  return specs;
+}
+
+async function loadBlobsIntoCache(
+  cwd: string,
+  specs: readonly BlobSpec[],
+  cache: Map<string, Buffer | undefined>,
+): Promise<void> {
+  if (specs.length === 0) {
+    return;
+  }
+  const results = await readBlobs(cwd, specs);
+  for (const [index, spec] of specs.entries()) {
+    cache.set(blobCacheKey(spec.ref, spec.path), results[index]);
+  }
+}
+
+function deduplicateResources(
+  resources: readonly ApiResource[],
+): { resource: ApiResource; rel: string }[] {
+  const seen = new Set<string>();
+  const unique: { resource: ApiResource; rel: string }[] = [];
+  for (const resource of resources) {
+    // A Markdown file can show an image that is also a changed file.
+    const rel = apiFsRel(resource);
+    if (seen.has(rel)) {
+      continue;
+    }
+    seen.add(rel);
+    unique.push({ resource, rel });
+  }
+  return unique;
+}
+
+async function writeResources(
+  ctx: ReviewContext,
+  outDir: string,
+  resources: readonly { resource: ApiResource; rel: string }[],
+  cache: RenderCache,
+): Promise<string[]> {
+  if (resources.length === 0) {
+    return [];
+  }
+  const concurrency = Math.max(1, Math.min(availableParallelism(), MAX_EXPORT_CONCURRENCY));
+  const written = Array.from<string | undefined>({ length: resources.length });
+  const dirReady = new Map<string, Promise<void>>();
+  const ensureDir = (dir: string): Promise<void> => {
+    let pending = dirReady.get(dir);
+    if (pending === undefined) {
+      pending = mkdir(dir, { recursive: true }).then(() => undefined);
+      dirReady.set(dir, pending);
+    }
+    return pending;
+  };
+
+  const inFlightWrites = new Set<Promise<void>>();
+  let writeError: unknown;
+  const scheduleWrite = async (abs: string, body: Snapshot): Promise<void> => {
+    while (inFlightWrites.size >= MAX_PENDING_WRITES) {
+      await Promise.race(inFlightWrites);
+      if (writeError !== undefined) {
+        throw writeError;
+      }
+    }
+    const task = (async () => {
+      await ensureDir(dirname(abs));
+      if (body.encoding === "json") {
+        await writeFile(abs, snapshotJson(body.body));
+      } else {
+        await writeFile(abs, Buffer.from(body.body));
+      }
+    })();
+    const tracked = task
+      .catch((error: unknown) => {
+        failed = true;
+        writeError ??= error;
+      })
+      .finally(() => {
+        inFlightWrites.delete(tracked);
+      });
+    inFlightWrites.add(tracked);
+  };
+
+  let nextIndex = 0;
+  let failed = false;
+  const worker = async (): Promise<void> => {
+    while (!failed) {
+      const index = nextIndex;
+      if (index >= resources.length) {
+        return;
+      }
+      nextIndex += 1;
+      const entry = resources[index];
+      if (entry === undefined) {
+        return;
+      }
+      let body: Snapshot;
+      try {
+        body = await renderResource(ctx, entry.resource, cache);
+      } catch (error) {
+        if (isUnavailableSnapshot(error)) {
+          continue;
+        }
+        failed = true;
+        throw error;
+      }
+      const abs = join(outDir, ...entry.rel.split("/"));
+      await scheduleWrite(abs, body);
+      written[index] = entry.rel;
+    }
+  };
+
+  const workerCount = Math.min(concurrency, resources.length);
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  await Promise.all(inFlightWrites);
+  if (writeError !== undefined) {
+    throw writeError;
+  }
+  return written.filter((rel): rel is string => rel !== undefined);
 }

@@ -34,8 +34,13 @@ export function lfsObjectPath(gitCommonDir: string, oid: string): string {
   return join(gitCommonDir, "lfs", "objects", oid.slice(0, 2), oid.slice(2, 4), oid);
 }
 
-export async function readLfsObject(cwd: string, pointer: LfsPointer): Promise<Buffer | undefined> {
-  const common = await gitCommonDir(cwd);
+export async function readLfsObject(
+  cwd: string,
+  pointer: LfsPointer,
+  commonDir?: string | (() => Promise<string>),
+): Promise<Buffer | undefined> {
+  const common =
+    typeof commonDir === "function" ? await commonDir() : (commonDir ?? (await gitCommonDir(cwd)));
   const stored = lfsObjectPath(common, pointer.oid);
   if (!existsSync(stored)) {
     return undefined;
