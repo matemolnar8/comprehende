@@ -5,8 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, it } from "vite-plus/test";
 import { createImageRepo } from "../test/image-repo.ts";
-import { readBlob, readBlobs, resolveImageBlob } from "./blob.ts";
-import { git } from "./exec.ts";
+import {
+  parseCatFileBatchCheck,
+  partitionBlobChunks,
+  readBlob,
+  readBlobs,
+  resolveImageBlob,
+} from "./blob.ts";
+import { MAX_BUFFER, git } from "./exec.ts";
 
 const roots: string[] = [];
 
@@ -136,5 +142,67 @@ describe("readBlobs", () => {
     await rm(join(repo.root, ".git/lfs"), { recursive: true, force: true });
     const missingLfs = await resolveImageBlob(repo.root, "shots/home.png", lfsRaw);
     assert.equal(missingLfs.ok, false);
+  });
+
+  it("skips oversize blobs and partitions reads across bounded chunks", async () => {
+    const { root, head, binary } = await makeTestRepo();
+    const specs = [
+      { ref: head, path: "empty.txt" }, // 0 bytes
+      { ref: head, path: "raw.bin" }, // 11 bytes
+      { ref: head, path: "my docs/café notes.txt" }, // 12 bytes
+      { ref: head, path: "utf8.txt" }, // 33 bytes -> oversize when cap is 20
+    ];
+
+    const results = await readBlobs(root, specs, 20);
+    assert.deepEqual(results, [
+      Buffer.alloc(0),
+      binary,
+      Buffer.from("spaced utf8\n", "utf8"),
+      undefined,
+    ]);
+  });
+
+  it("filters missing, non-blob, and >MAX_BUFFER entries in batch-check and chunks large batches", () => {
+    const queries = [
+      "HEAD:ok.txt",
+      "HEAD:exact.bin",
+      "HEAD:oversize.bin",
+      "HEAD:dir",
+      "HEAD:missing.txt",
+      "HEAD:sub",
+    ];
+    const checkOut = Buffer.from(
+      [
+        "blob 42",
+        `blob ${MAX_BUFFER}`,
+        `blob ${MAX_BUFFER + 1}`,
+        "tree 120",
+        "HEAD:missing.txt missing",
+        `${"a".repeat(40)} submodule`,
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    assert.deepEqual(parseCatFileBatchCheck(checkOut, queries), [
+      42,
+      MAX_BUFFER,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+
+    const half = MAX_BUFFER / 2;
+    const chunks = partitionBlobChunks([
+      { id: "a", size: half - 10 },
+      { id: "b", size: 10 },
+      { id: "c", size: 1 },
+      { id: "d", size: MAX_BUFFER },
+      { id: "e", size: 0 },
+    ]);
+    assert.deepEqual(
+      chunks.map((chunk) => chunk.map((entry) => entry.id)),
+      [["a", "b"], ["c"], ["d"], ["e"]],
+    );
   });
 });

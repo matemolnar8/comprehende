@@ -289,10 +289,7 @@ export async function filePayload(
   side: FileSide,
   cache?: RenderCache,
 ): Promise<ApiFile> {
-  const file = findFile(ctx.files, path);
-  const lookup = side === "old" ? (file.oldPath ?? file.path) : file.path;
-  assertSideExists(file, side);
-  const ref = side === "old" ? ctx.mergeBaseSha : ctx.resolved.headSha;
+  const { ref, path: lookup } = resolveSideLookup(ctx, path, side, true);
   try {
     const bytes = await readCachedBlob(ctx.cwd, ref, lookup, cache?.blobs);
     return {
@@ -312,10 +309,7 @@ export async function blamePayload(
   path: string,
   side: FileSide,
 ): Promise<ApiBlame> {
-  const file = findFile(ctx.files, path);
-  const lookup = side === "old" ? (file.oldPath ?? file.path) : file.path;
-  assertSideExists(file, side);
-  const ref = side === "old" ? ctx.mergeBaseSha : ctx.resolved.headSha;
+  const { ref, path: lookup } = resolveSideLookup(ctx, path, side, true);
   try {
     const lines = await blameFile(ctx.cwd, ref, lookup);
     return { path: lookup, ref, side, lines };
@@ -334,12 +328,7 @@ export async function imagePayload(
     throw new ApiError(404, "path is not an image");
   }
   // An image outside the diff is read at the same commits: a changed Markdown file can show it.
-  const file = lookupDiffFile(ctx.files, path);
-  const lookup = side === "old" ? (file?.oldPath ?? path) : (file?.path ?? path);
-  if (file !== undefined) {
-    assertSideExists(file, side);
-  }
-  const ref = side === "old" ? ctx.mergeBaseSha : ctx.resolved.headSha;
+  const { ref, path: lookup } = resolveSideLookup(ctx, path, side, false);
   try {
     const raw = await readCachedBlob(ctx.cwd, ref, lookup, cache?.blobs);
     const blob = await resolveImageBlob(ctx.cwd, lookup, raw, () =>
@@ -358,29 +347,17 @@ export async function imagePayload(
 }
 
 export function resourceBlobSpec(ctx: ReviewContext, resource: ApiResource): BlobSpec | undefined {
-  if (resource.kind === "file") {
-    const file = lookupDiffFile(ctx.files, resource.path);
-    if (file === undefined || !sideExists(file, resource.side)) {
-      return undefined;
-    }
-    const lookup = resource.side === "old" ? (file.oldPath ?? file.path) : file.path;
-    const ref = resource.side === "old" ? ctx.mergeBaseSha : ctx.resolved.headSha;
-    return { ref, path: lookup };
+  if (resource.kind !== "file" && (resource.kind !== "image" || !isImagePath(resource.path))) {
+    return undefined;
   }
-  if (resource.kind === "image") {
-    if (!isImagePath(resource.path)) {
+  try {
+    return resolveSideLookup(ctx, resource.path, resource.side, resource.kind === "file");
+  } catch (error) {
+    if (error instanceof ApiError) {
       return undefined;
     }
-    const file = lookupDiffFile(ctx.files, resource.path);
-    if (file !== undefined && !sideExists(file, resource.side)) {
-      return undefined;
-    }
-    const lookup =
-      resource.side === "old" ? (file?.oldPath ?? resource.path) : (file?.path ?? resource.path);
-    const ref = resource.side === "old" ? ctx.mergeBaseSha : ctx.resolved.headSha;
-    return { ref, path: lookup };
+    throw error;
   }
-  return undefined;
 }
 
 export async function renderResource(
@@ -596,6 +573,22 @@ function findFile(files: readonly DiffFile[], path: string): DiffFile {
   return file;
 }
 
+function resolveSideLookup(
+  ctx: ReviewContext,
+  path: string,
+  side: FileSide,
+  required: boolean,
+): BlobSpec {
+  const file = required ? findFile(ctx.files, path) : lookupDiffFile(ctx.files, path);
+  if (file !== undefined) {
+    assertSideExists(file, side);
+  }
+  const lookup =
+    file === undefined ? path : side === "old" ? (file.oldPath ?? file.path) : file.path;
+  const ref = side === "old" ? ctx.mergeBaseSha : ctx.resolved.headSha;
+  return { ref, path: lookup };
+}
+
 function sideExists(file: DiffFile, side: FileSide): boolean {
   return !(
     (side === "old" && file.status === "added") ||
@@ -604,11 +597,13 @@ function sideExists(file: DiffFile, side: FileSide): boolean {
 }
 
 function assertSideExists(file: DiffFile, side: FileSide): void {
-  if (side === "old" && file.status === "added") {
-    throw new ApiError(404, "file did not exist on the base side");
-  }
-  if (side === "new" && file.status === "deleted") {
-    throw new ApiError(404, "file does not exist on the head side");
+  if (!sideExists(file, side)) {
+    throw new ApiError(
+      404,
+      side === "old"
+        ? "file did not exist on the base side"
+        : "file does not exist on the head side",
+    );
   }
 }
 

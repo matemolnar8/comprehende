@@ -70,9 +70,15 @@ export async function exportStaticSite(opts: ExportOptions): Promise<ExportResul
     filter: (src) => !excludedChunks.has(resolve(src)),
   });
   const writeAll = writeResources(ctx, outDir, resources, cache);
-  const [, apiFiles] = await Promise.all([copyUi, writeAll]);
+  const [copyResult, writeResult] = await Promise.allSettled([copyUi, writeAll]);
+  if (copyResult.status === "rejected") {
+    throw copyResult.reason;
+  }
+  if (writeResult.status === "rejected") {
+    throw writeResult.reason;
+  }
 
-  return { outDir, apiFiles, ctx };
+  return { outDir, apiFiles: writeResult.value, ctx };
 }
 
 async function prepareOutDir(outDir: string): Promise<void> {
@@ -158,13 +164,17 @@ async function writeResources(
   };
 
   const inFlightWrites = new Set<Promise<void>>();
+  let failed = false;
   let writeError: unknown;
   const scheduleWrite = async (abs: string, body: Snapshot): Promise<void> => {
     while (inFlightWrites.size >= MAX_PENDING_WRITES) {
       await Promise.race(inFlightWrites);
-      if (writeError !== undefined) {
-        throw writeError;
+      if (failed) {
+        return;
       }
+    }
+    if (failed) {
+      return;
     }
     const task = (async () => {
       await ensureDir(dirname(abs));
@@ -186,7 +196,6 @@ async function writeResources(
   };
 
   let nextIndex = 0;
-  let failed = false;
   const worker = async (): Promise<void> => {
     while (!failed) {
       const index = nextIndex;
@@ -208,6 +217,9 @@ async function writeResources(
         failed = true;
         throw error;
       }
+      if (failed) {
+        return;
+      }
       const abs = join(outDir, ...entry.rel.split("/"));
       await scheduleWrite(abs, body);
       written[index] = entry.rel;
@@ -215,8 +227,15 @@ async function writeResources(
   };
 
   const workerCount = Math.min(concurrency, resources.length);
-  await Promise.all(Array.from({ length: workerCount }, () => worker()));
-  await Promise.all(inFlightWrites);
+  const workerResults = await Promise.allSettled(
+    Array.from({ length: workerCount }, () => worker()),
+  );
+  await Promise.allSettled(inFlightWrites);
+  for (const result of workerResults) {
+    if (result.status === "rejected") {
+      throw result.reason;
+    }
+  }
   if (writeError !== undefined) {
     throw writeError;
   }

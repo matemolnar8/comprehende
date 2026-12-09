@@ -3,6 +3,8 @@ import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 
+export const MAX_BUFFER = 64 * 1024 * 1024;
+
 const GIT_DIR_VARS = new Set([
   "GIT_DIR",
   "GIT_WORK_TREE",
@@ -49,7 +51,7 @@ export async function git(
       cwd,
       env: { ...gitEnv(), ...opts?.env },
       encoding: "utf8",
-      maxBuffer: 64 * 1024 * 1024,
+      maxBuffer: MAX_BUFFER,
     });
     return stdout;
   } catch (error) {
@@ -67,7 +69,7 @@ export async function gitBuffer(cwd: string, args: string[]): Promise<Buffer> {
       cwd,
       env: gitEnv(),
       encoding: "buffer",
-      maxBuffer: 64 * 1024 * 1024,
+      maxBuffer: MAX_BUFFER,
     });
     return stdout;
   } catch (error) {
@@ -106,7 +108,7 @@ export function gitBufferWithInput(cwd: string, args: string[], input: Buffer): 
       fail(
         gitFailure(args, {
           message: error.message,
-          stdout: Buffer.concat(stdout).toString("utf8"),
+          stdout: "",
           stderr: Buffer.concat(stderr).toString("utf8"),
           code: null,
         }),
@@ -117,7 +119,7 @@ export function gitBufferWithInput(cwd: string, args: string[], input: Buffer): 
         fail(
           gitFailure(args, {
             message: signal ? `killed by ${signal}` : `exit code ${code}`,
-            stdout: Buffer.concat(stdout).toString("utf8"),
+            stdout: "",
             stderr: Buffer.concat(stderr).toString("utf8"),
             code,
           }),
