@@ -5,7 +5,7 @@ Answer questions about this git change.
 When no question follows this paste, explain this change.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify c1ea167b9356f462a0b10c92ebadf3cc040d660f` and `git rev-parse --verify f969c9f4573995113b7b1dab3ebadba6531aa7ad` in this repository.
+   Run `git rev-parse --verify 1a4a81890b9c55ba084a633d80fd336325f0d95e` and `git rev-parse --verify 0d2ca2ec1093d1b0adcc985f3e72705dd5e5f009` in this repository.
    Done when both objects exist.
 
 2. Choose the relevant review concerns.
@@ -22,54 +22,50 @@ When no question follows this paste, explain this change.
 Repository: comprehende
 Origin: git@github.com:matemolnar8/comprehende.git
 
-base (merge-base)  c1ea167b9356f462a0b10c92ebadf3cc040d660f
+base (merge-base)  1a4a81890b9c55ba084a633d80fd336325f0d95e
 
-head               f969c9f4573995113b7b1dab3ebadba6531aa7ad
+head               0d2ca2ec1093d1b0adcc985f3e72705dd5e5f009
 
-Named refs at pin: origin/perf/parallel-batch-early-grep ... HEAD
+Named refs at pin: origin/main ... HEAD
 
 Read the diff:
 
-git diff --find-renames c1ea167b9356f462a0b10c92ebadf3cc040d660f f969c9f4573995113b7b1dab3ebadba6531aa7ad
+git diff --find-renames 1a4a81890b9c55ba084a633d80fd336325f0d95e 0d2ca2ec1093d1b0adcc985f3e72705dd5e5f009
 
 Commits:
-- f969c9f4 Restore grep/CI/one-file fact homes in Fields and tighten Step 2-5 wording
-- d57b1d59 Deduplicate Step 5 against Fields, widen batch waves to 10, and add zero-deliberation grep handoff
-- 9fdf832b Align notes overflow and helper caller homes between Step 5 and Fields
-- 412b5963 Address R1 review findings on single-pass synthesis
-- bac866be perf(skill): synthesize review.json in a single pass without intermediate reply
+- 0d2ca2ec test(cli): isolate concurrent git shim logs per invocation in commands.test.ts
+- 0dcd88ed perf(skill): single-pass review synthesis, 10-wide batch waves, and zero-deliberation grep
 
 Sources:
-- pr PR #234 Cuts review time 53.5% vs main, stacked on #232.
+- pr PR #234 Cuts review time 53.5% via single-pass synthesis and parallel reads.
   https://github.com/matemolnar8/comprehende/pull/234
-- pr PR #232 Lower stack layer: 6-wide batch reads and Step 3 grep.
-  https://github.com/matemolnar8/comprehende/pull/232
+- commit 0d2ca2ec
 
 The title:
 
 perf(skill): single-pass review synthesis, 10-wide batch waves, and zero-deliberation grep
 
-The why:
-
-[PR #234](source:s1) cuts review generation time and token use without losing quality by dropping intermediate Step 4 and 5 essays. It builds on the parallel reads and Step 3 grep in [PR #232](source:s2).
-
 The what (small):
 
-Switches the comprehende skill to single-pass synthesis, 10-wide batch reads, and self-contained Fields hooks.
+Speeds up comprehende skill synthesis with single-pass JSON generation and wider parallel reads, and isolates concurrent git shim logs in CLI tests.
+
+Things to check:
+- [PR #234](source:s1) says Step 2 stays on `pregroup` plus `digest` stacked on `#232`, but `skills-next/comprehende/SKILL.md` at head uses `pregroup --digest` on `main` after rebase.
+- [PR #234](source:s1) says only `skills-next/comprehende/SKILL.md` and its synced copy changed. Head also includes [0d2ca2ec](source:s2), which rewrites `withGitLog` in `src/cli/commands.test.ts` with no mention in the PR description.
 
 ## Review concerns
 
-### 01 Single-pass workflow and Fields hooks (`single-pass-skill`)
+### 01 Single-pass skill synthesis and hooks (`skill-synthesis`)
 
-Updates the workflow steps in `skills-next/comprehende/SKILL.md` to read sources and batches faster and write `review.json` directly in one pass, moving removed Step 5 fact-checking rules into `## Fields`. Step 2 runs MCP and local reads in parallel with the shell block, Step 3 widens batch waves from 6 to 10 with a pre-grouping `git grep` handoff, and `## Fields` gains hooks for failing CI jobs, one-file facts, `"stays"` claims, startup timing shifts, selective `focus`, outside-diff `note` overflow, version deltas, pattern-breaking files, and moved-helper callers.
+Updates `skills-next/comprehende/SKILL.md` for single-pass Steps 4-5 synthesis, 10-wide Step 3 batches, parallel Step 2 reads, and expanded `## Fields` hooks. Skip `.agents/skills/comprehende/SKILL.md`; its hunks are identical to the source skill.
 
 Attention (tradeoff):
-Dropping the visible Step 4 story check and Step 5 pre-write fact list removes the agent's staging scratchpad before writing `review.json`, trading explicit checklists for lower latency and token use. Review completeness now relies on agents applying the relocated rules directly under `## Fields`. Accept this tradeoff if the eval results in [PR #234](source:s1) justify single-pass synthesis.
+Dropping the visible Step 4 grouping rationale and Step 5 fact list speeds up every review run via single-pass synthesis. Without that forced pre-write inventory, models may miss subtle divergences or skip useful `focus` ranges; decide whether the relocated `## Fields` hooks and tightened Step 5 Done criteria preserve enough recall.
 
-[groups/single-pass-skill.md](groups/single-pass-skill.md)
+[groups/skill-synthesis.md](groups/skill-synthesis.md)
 
-### 02 Synced agent skill copy (`synced-skill-copy`)
+### 02 Per-invocation git shim logs (`git-shim-logs`)
 
-Copies the exact `skills-next/comprehende/SKILL.md` hunks into `.agents/skills/comprehende/SKILL.md` via `pnpm sync:skill`, so this file is safe to skip after reviewing the source.
+Changes `withGitLog` in `src/cli/commands.test.ts` to write each git shim invocation to its own `mktemp` file under `logs/` instead of appending to one `git.log`. Removes `parseGitLog`, reads `logs/` sorted by filename, and recreates `logs/` in `clear()` so parallel `git` calls cannot interleave writes.
 
-[groups/synced-skill-copy.md](groups/synced-skill-copy.md)
+[groups/git-shim-logs.md](groups/git-shim-logs.md)
