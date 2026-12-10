@@ -1,5 +1,5 @@
 import { readFile, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fenceLanguage } from "./markdown.ts";
 
 export const SHIKI_LANGS_FILE = "shiki-langs.json";
@@ -87,6 +87,38 @@ export function chunksToKeep(manifest: ShikiLangsManifest, langs: readonly strin
   return [...keep];
 }
 
+export function unusedHighlighterChunks(
+  manifest: ShikiLangsManifest,
+  paths: readonly string[],
+  fences: readonly string[] = [],
+): string[] {
+  const langs = [
+    ...highlightLangsForPaths(paths, manifest.lookup),
+    ...fences.flatMap((info) => fenceLanguage(info, manifest.lookup) ?? []),
+  ];
+  const keepSet = new Set(chunksToKeep(manifest, langs));
+  return manifest.chunks.filter((file) => !keepSet.has(file));
+}
+
+/** Absolute paths under `uiRoot` (chunks and `.map` siblings) that this diff does not need. */
+export async function unusedHighlighterChunkPaths(
+  uiRoot: string,
+  paths: readonly string[],
+  fences: readonly string[] = [],
+): Promise<Set<string>> {
+  const manifest = await loadManifest(join(uiRoot, SHIKI_LANGS_FILE));
+  if (manifest === undefined) {
+    return new Set();
+  }
+  const excluded = new Set<string>();
+  for (const file of unusedHighlighterChunks(manifest, paths, fences)) {
+    const abs = resolve(uiRoot, file);
+    excluded.add(abs);
+    excluded.add(`${abs}.map`);
+  }
+  return excluded;
+}
+
 /** Keeps the highlighters of the changed paths and of the code fences in changed Markdown. */
 export async function pruneUnusedHighlighterChunks(
   outDir: string,
@@ -97,20 +129,13 @@ export async function pruneUnusedHighlighterChunks(
   if (manifest === undefined) {
     return [];
   }
-  const langs = [
-    ...highlightLangsForPaths(paths, manifest.lookup),
-    ...fences.flatMap((info) => fenceLanguage(info, manifest.lookup) ?? []),
-  ];
-  const keepSet = new Set(chunksToKeep(manifest, langs));
-  const removed: string[] = [];
-  for (const file of manifest.chunks) {
-    if (keepSet.has(file)) {
-      continue;
-    }
-    await rm(join(outDir, file), { force: true });
-    await rm(join(outDir, `${file}.map`), { force: true });
-    removed.push(file);
-  }
+  const removed = unusedHighlighterChunks(manifest, paths, fences);
+  await Promise.all(
+    removed.flatMap((file) => [
+      rm(join(outDir, file), { force: true }),
+      rm(join(outDir, `${file}.map`), { force: true }),
+    ]),
+  );
   return removed;
 }
 

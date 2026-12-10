@@ -1,7 +1,9 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
+
+export const MAX_BUFFER = 64 * 1024 * 1024;
 
 const GIT_DIR_VARS = new Set([
   "GIT_DIR",
@@ -49,7 +51,7 @@ export async function git(
       cwd,
       env: { ...gitEnv(), ...opts?.env },
       encoding: "utf8",
-      maxBuffer: 64 * 1024 * 1024,
+      maxBuffer: MAX_BUFFER,
     });
     return stdout;
   } catch (error) {
@@ -67,12 +69,72 @@ export async function gitBuffer(cwd: string, args: string[]): Promise<Buffer> {
       cwd,
       env: gitEnv(),
       encoding: "buffer",
-      maxBuffer: 64 * 1024 * 1024,
+      maxBuffer: MAX_BUFFER,
     });
     return stdout;
   } catch (error) {
     throw gitFailure(args, asExecFailure(error));
   }
+}
+
+export function gitBufferWithInput(cwd: string, args: string[], input: Buffer): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const child = spawn("git", ["-c", "core.quotepath=false", ...args], {
+      cwd,
+      env: gitEnv(),
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    const stdout: Buffer[] = [];
+    const stderr: Buffer[] = [];
+    let settled = false;
+
+    const fail = (error: unknown) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      reject(error);
+    };
+
+    child.stdout.on("data", (chunk: Buffer) => {
+      stdout.push(chunk);
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
+      stderr.push(chunk);
+    });
+    // Git can exit before reading all of stdin (for example, outside a repo); ignore EPIPE.
+    child.stdin.on("error", () => {});
+    child.on("error", (error) => {
+      fail(
+        gitFailure(args, {
+          message: error.message,
+          stdout: "",
+          stderr: Buffer.concat(stderr).toString("utf8"),
+          code: null,
+        }),
+      );
+    });
+    child.on("close", (code, signal) => {
+      if (code !== 0) {
+        fail(
+          gitFailure(args, {
+            message: signal ? `killed by ${signal}` : `exit code ${code}`,
+            stdout: "",
+            stderr: Buffer.concat(stderr).toString("utf8"),
+            code,
+          }),
+        );
+        return;
+      }
+      if (settled) {
+        return;
+      }
+      settled = true;
+      resolve(Buffer.concat(stdout));
+    });
+
+    child.stdin.end(input);
+  });
 }
 
 export async function gitOk(cwd: string, args: string[]): Promise<boolean> {
