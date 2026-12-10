@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterAll, describe, it } from "vite-plus/test";
 import { cmdDigest, cmdIndex, cmdPregroup, cmdReview, cmdShow, cmdValidate } from "./commands.ts";
+import { run } from "./main.ts";
 import { git } from "../git/exec.ts";
 import { skeletonPaths } from "../review/skeleton.ts";
 import { formatStoredHunkRef } from "../schema/identity.ts";
@@ -405,6 +406,124 @@ describe("cmdReview git work", { concurrent: false }, () => {
     assert.ok(refs.length > 0);
     assert.deepEqual(refs.filter(isLockfilePath), []);
     await cmdValidate(repo.root, dataPath);
+  });
+
+  itWithGitLog("pregroup --digest inlines batch 1 on a small diff with one readDiff", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-pregroup-digest-small-"));
+    roots.push(root);
+    const repo = await createExampleRepo(join(root, "repo"));
+    const dataPath = join(root, "review.json");
+
+    await withGitLog(join(root, "shim"), async (log) => {
+      const result = await cmdPregroup(repo.root, dataPath, repo.base, repo.head, {
+        digest: true,
+      });
+      assert.deepEqual(tally(await log.read()), {
+        revParse: 2,
+        nameOnly: 1,
+        nameStatus: 0,
+        unified: 1,
+        numstat: 0,
+        grep: 1,
+        mergeBase: 0,
+        other: 0,
+      });
+      assert.ok(result.digest !== undefined);
+      assert.match(result.digest, /^# Digest .* — \d+ files, \d+ hunks/m);
+      assert.match(
+        result.digest,
+        /^read: inline · \d+ changed lines in \d+ files · \d+ files? skipped$/m,
+      );
+      assert.match(result.digest, /^# Batch 1 of 1 · \d+ files · \d+ changed lines$/m);
+      assert.match(result.digest, /^diff --git a\/src\/types\.ts/m);
+      assert.match(result.digest, /# Last batch$/);
+      await cmdValidate(repo.root, dataPath);
+    });
+  });
+
+  it("pregroup --digest prints show --batch 1..N without inlining on a multi-batch diff", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-pregroup-digest-multi-"));
+    roots.push(root);
+    const repo = await createExampleRepo(join(root, "repo"));
+    const dataPath = join(root, "review.json");
+
+    const result = await cmdPregroup(repo.root, dataPath, repo.base, repo.head, {
+      digest: true,
+      budget: 700,
+    });
+    assert.ok(result.digest !== undefined);
+    assert.match(
+      result.digest,
+      /^read: show --batch 1\.\.[2-9]\d* · \d+ changed lines in \d+ files · \d+ files? skipped$/m,
+    );
+    assert.doesNotMatch(result.digest, /^# Batch 1 of /m);
+    assert.doesNotMatch(result.digest, /^diff --git /m);
+    await cmdValidate(repo.root, dataPath);
+  });
+
+  it("pregroup CLI prints digest on stdout only when --digest is passed", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-pregroup-cli-"));
+    roots.push(root);
+    const repo = await createExampleRepo(join(root, "repo"));
+    const plainPath = join(root, "plain.json");
+    const digestPath = join(root, "digest.json");
+
+    const capture = async (
+      argv: string[],
+    ): Promise<{ code: number; stdout: string; stderr: string }> => {
+      const prevCwd = process.cwd();
+      const prevLog = console.log;
+      const prevErr = console.error;
+      const out: string[] = [];
+      const err: string[] = [];
+      console.log = (message?: unknown) => {
+        out.push(String(message));
+      };
+      console.error = (message?: unknown) => {
+        err.push(String(message));
+      };
+      process.chdir(repo.root);
+      try {
+        const code = await run(argv);
+        return { code, stdout: out.join("\n"), stderr: err.join("\n") };
+      } finally {
+        process.chdir(prevCwd);
+        console.log = prevLog;
+        console.error = prevErr;
+      }
+    };
+
+    const plain = await capture([
+      "pregroup",
+      "--base",
+      repo.base,
+      "--head",
+      repo.head,
+      "--data",
+      plainPath,
+    ]);
+    assert.equal(plain.code, 0);
+    assert.equal(plain.stdout, plainPath);
+    assert.match(plain.stderr, /^wrote draft {2}\d+ groups {2}stub prose/);
+
+    const withDigest = await capture([
+      "pregroup",
+      "--base",
+      repo.base,
+      "--head",
+      repo.head,
+      "--data",
+      digestPath,
+      "--digest",
+    ]);
+    assert.equal(withDigest.code, 0);
+    assert.match(withDigest.stdout, /^# Digest /);
+    assert.match(withDigest.stdout, /^read: inline · /m);
+    assert.match(withDigest.stdout, /^# Batch 1 of 1 · /m);
+    assert.match(
+      withDigest.stderr,
+      new RegExp(`wrote draft {2}${digestPath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`),
+    );
   });
 });
 

@@ -8,7 +8,7 @@ const COMMAND_FLAGS = {
   export: ["data", "out"],
   digest: ["base", "head"],
   show: ["base", "head", "batch", "hunk", "file"],
-  pregroup: ["base", "head", "data"],
+  pregroup: ["base", "head", "data", "digest"],
   refresh: ["base", "head", "data"],
   theme: [],
 } as const satisfies Record<string, readonly FlagName[]>;
@@ -23,6 +23,7 @@ type SingleFlags = {
   batch?: number;
   port: number;
   open: boolean;
+  digest: boolean;
 };
 
 type RepeatableFlagName = "hunk" | "file";
@@ -89,10 +90,11 @@ Commands:
             generated files, lockfiles, binaries, and repeats of the same change.
             Batch 1 lists the skipped files.
 
-  pregroup  [--base <ref>] [--head <ref>] --data <review.json>
+  pregroup  [--base <ref>] [--head <ref>] --data <review.json> [--digest]
             Write a draft review: repeated changes, mechanical files, and the
             rest in one group. The size is a guess from changed lines. Accept,
-            split, and write the prose.
+            split, and write the prose. With --digest, print the digest to
+            stdout and inline batch 1 when it fits in one tool result.
 
   refresh   [--base <ref>] [--head <ref>] --data <review.json>
             Carry a review over to the commits its refs resolve to now. Refs
@@ -124,6 +126,7 @@ Options:
   --file <path>    File path for show (repeatable)
   --port <n>       Listen port (default: ${DEFAULT_PORT}, 0 for ephemeral)
   --open           Open the UI in a browser
+  --digest         Print the digest with pregroup (inlines batch 1 when small)
   -h, --help       Show this help
   -v, --version    Show version
 
@@ -164,6 +167,7 @@ function parseCommand(command: CommandName, cwd: string, args: string[]): Comman
   const values = new Map<string, string>();
   const targets: ShowTarget[] = [];
   let open = false;
+  let digest = false;
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i] ?? "";
     if (!arg.startsWith("--")) {
@@ -181,6 +185,13 @@ function parseCommand(command: CommandName, cwd: string, args: string[]): Comman
         throw new ArgError("--open takes no value");
       }
       open = true;
+      continue;
+    }
+    if (name === "digest") {
+      if (eq !== -1) {
+        throw new ArgError("--digest takes no value");
+      }
+      digest = true;
       continue;
     }
     const value = eq === -1 ? args[i + 1] : arg.slice(eq + 1);
@@ -207,7 +218,6 @@ function parseCommand(command: CommandName, cwd: string, args: string[]): Comman
 
   switch (command) {
     case "review":
-    case "pregroup":
     case "refresh":
       return {
         kind: "command",
@@ -216,6 +226,16 @@ function parseCommand(command: CommandName, cwd: string, args: string[]): Comman
         base: values.get("base"),
         head: values.get("head"),
         data: values.get("data"),
+      };
+    case "pregroup":
+      return {
+        kind: "command",
+        command,
+        cwd,
+        base: values.get("base"),
+        head: values.get("head"),
+        data: values.get("data"),
+        digest,
       };
     case "validate":
       return { kind: "command", command, cwd, data: values.get("data") };
