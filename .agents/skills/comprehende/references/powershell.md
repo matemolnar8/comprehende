@@ -18,8 +18,7 @@ git rev-parse --verify --end-of-options "<base>^{commit}"
 if ($LASTEXITCODE -eq 0) { git rev-parse --verify --end-of-options "<head>^{commit}" }
 if ($LASTEXITCODE -eq 0) {
   npm view comprehende version
-  <cli> pregroup --base <base> --head <head> --data "$REVIEW_DIR/review.json"
-  <cli> digest --base <base> --head <head>
+  <cli> pregroup --base <base> --head <head> --data "$REVIEW_DIR/review.json" --digest
   Get-Content -Raw -Encoding UTF8 "$REVIEW_DIR/review.json"
   git log --format=%s --end-of-options <base>..<head>
   [IO.File]::WriteAllText("$REVIEW_DIR/body.txt", (<fetch the request body> | Out-String))

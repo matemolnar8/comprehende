@@ -34,8 +34,19 @@ describe("next skill workflow", () => {
       /git rev-parse --verify --end-of-options "<base>\^\{commit\}" && git rev-parse --verify --end-of-options "<head>\^\{commit\}" &&/,
     );
     assert.match(batch, /npm view comprehende version/);
-    assert.match(batch, /digest --base <base> --head <head>/);
+    assert.match(
+      batch,
+      /pregroup --base <base> --head <head> --data "\$REVIEW_DIR\/review\.json" --digest/,
+    );
     assert.match(batch, /git log --format=/);
+    const powershell = await readFile(
+      join(skillPaths(findPackageRoot()).nextSkill, "references/powershell.md"),
+      "utf8",
+    );
+    assert.match(
+      powershell,
+      /<cli> pregroup --base <base> --head <head> --data "\$REVIEW_DIR\/review\.json" --digest/,
+    );
     assert.doesNotMatch(batch, /git diff --stat/);
     assert.doesNotMatch(md, /:\(exclude\)<path>/);
     assert.doesNotMatch(md, /pnpm-lock\.yaml/);
