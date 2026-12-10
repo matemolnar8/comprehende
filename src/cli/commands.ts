@@ -1,10 +1,27 @@
 import { copyFile, mkdir, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { readDiff, readHunkIndex, readPathDiff, resolveSource } from "../git/diff.ts";
-import { defaultBaseRef } from "../git/repo.ts";
+import {
+  hunkIndexFromFiles,
+  readDiff,
+  readHunkIndex,
+  readPathDiff,
+  resolveSource,
+} from "../git/diff.ts";
+import { defaultBaseRef, resolveCommitPair } from "../git/repo.ts";
 import { anchorErrors, fileNoteErrors } from "../review/anchors.ts";
-import { coverReview, coverageErrors, dirRefErrors } from "../review/coverage.ts";
-import { formatBatch, formatReadLine, formatSizeLine, readingPlan } from "../review/batch.ts";
+import {
+  coverReview,
+  coverageErrors,
+  dirRefErrors,
+  documentHasDirRef,
+} from "../review/coverage.ts";
+import {
+  digestAndSize,
+  formatBatch,
+  formatReadLine,
+  formatSizeLine,
+  readingPlan,
+} from "../review/batch.ts";
 import { digestDirOf, formatDigest, isMechanicalFile } from "../review/digest.ts";
 import { loadDocument, resolveCliPath } from "../review/load.ts";
 import { commentPinErrors, staleCommentPins } from "../review/pins.ts";
@@ -60,8 +77,10 @@ export async function cmdValidate(
 ): Promise<{ document: ReviewDocument; warnings: string[]; assignedHunks: number }> {
   const document = await loadDocument(dataPath);
   const resolved = await resolveSource(cwd, document.source.baseRef, document.source.headRef);
-  const { files, coverage } = await coverReview(cwd, document);
-  const pins = await staleCommentPins(cwd, document, resolved);
+  const [{ files, coverage }, pins] = await Promise.all([
+    coverReview(cwd, document, resolved, { moved: documentHasDirRef(document) }),
+    staleCommentPins(cwd, document, resolved),
+  ]);
   const errors = [
     ...coverageErrors(coverage),
     ...dirRefErrors(coverage, files),
@@ -92,6 +111,28 @@ export async function cmdDigest(
   return `${formatDigest(plan.digest, range, [formatReadLine(plan), formatSizeLine(plan)])}\n`;
 }
 
+const SHOW_CONCURRENCY = 8;
+
+async function mapConcurrent<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = [];
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const index = next++;
+      const item = items[index];
+      if (item !== undefined) {
+        results[index] = await fn(item);
+      }
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
 /**
  * Full patch for one or more files or hunks in order, with old and new line numbers. The detail
  * behind a digest line. `batch` prints one batch of the files a reviewer reads, sized to fit one
@@ -106,7 +147,7 @@ export async function cmdShow(
   const baseRef = base ?? (await defaultBaseRef(cwd));
   const headRef = head ?? "HEAD";
   if (request.kind === "batch") {
-    const { baseSha, headSha } = await resolveSource(cwd, baseRef, headRef);
+    const [baseSha, headSha] = await resolveCommitPair(cwd, baseRef, headRef);
     return formatBatch(readingPlan(await readDiff(cwd, baseSha, headSha)), request.batch);
   }
   const parsedTargets = request.targets.map((target) => {
@@ -119,23 +160,32 @@ export async function cmdShow(
     }
     return { raw: target.ref, parsed };
   });
-  const fileCache = new Map<string, DiffFile | undefined>();
-  const readCachedPathDiff = async (
-    path: string,
-    oldPath?: string,
-  ): Promise<DiffFile | undefined> => {
-    const key = `${path}\0${oldPath ?? ""}`;
-    if (!fileCache.has(key)) {
-      fileCache.set(key, await readPathDiff(cwd, baseRef, headRef, path, oldPath));
+  const [baseSha, headSha] = await resolveCommitPair(cwd, baseRef, headRef);
+  const uniquePairs = new Map<string, { path: string; oldPath?: string }>();
+  for (const { parsed } of parsedTargets) {
+    const oldPath = parsed.kind === "hunk" ? parsed.oldPath : undefined;
+    const key = `${parsed.path}\0${oldPath ?? ""}`;
+    if (!uniquePairs.has(key)) {
+      uniquePairs.set(
+        key,
+        oldPath === undefined ? { path: parsed.path } : { path: parsed.path, oldPath },
+      );
     }
-    return fileCache.get(key);
-  };
+  }
+  const fetched = await mapConcurrent(
+    [...uniquePairs.entries()],
+    SHOW_CONCURRENCY,
+    async ([key, target]) =>
+      [
+        key,
+        await readPathDiff(cwd, baseSha, headSha, target.path, target.oldPath, { moved: false }),
+      ] as const,
+  );
+  const filesByKey = new Map<string, DiffFile | undefined>(fetched);
   const patches: string[] = [];
   for (const { raw, parsed } of parsedTargets) {
-    const file = await readCachedPathDiff(
-      parsed.path,
-      parsed.kind === "hunk" ? parsed.oldPath : undefined,
-    );
+    const oldPath = parsed.kind === "hunk" ? parsed.oldPath : undefined;
+    const file = filesByKey.get(`${parsed.path}\0${oldPath ?? ""}`);
     if (file === undefined) {
       throw new Error(`no diff for path: ${parsed.path}`);
     }
@@ -169,8 +219,7 @@ export async function cmdPregroup(
   const headRef = head ?? "HEAD";
   const { source, baseSha, headSha } = await resolveSource(cwd, baseRef, headRef);
   const files = await readDiff(cwd, baseSha, headSha);
-  const plan = readingPlan(files);
-  const changeDigest = plan.digest;
+  const { digest: changeDigest, size } = digestAndSize(files);
   const digests = changeDigest.files;
   const mirrorRoots = new Set(
     digests
@@ -197,7 +246,7 @@ export async function cmdPregroup(
     }
     change.push(digest.path);
   }
-  const index = await readHunkIndex(cwd, baseRef, headRef);
+  const index = hunkIndexFromFiles(source, files);
   const skeleton = skeletonDocument(index);
   const groups: {
     id: string;
@@ -237,7 +286,7 @@ export async function cmdPregroup(
       hunkRefs: [...new Set(mechanical)],
     });
   }
-  const document = { ...skeleton, size: plan.size.size, source, groups };
+  const document = { ...skeleton, size: size.size, source, groups };
   await mkdir(dirname(dataPath), { recursive: true });
   await writeFile(dataPath, `${JSON.stringify(document, null, 2)}\n`);
   const loaded = await loadDocument(dataPath);

@@ -6,10 +6,12 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterAll, describe, it } from "vite-plus/test";
 import { cmdDigest, cmdIndex, cmdPregroup, cmdReview, cmdShow, cmdValidate } from "./commands.ts";
+import { git } from "../git/exec.ts";
 import { skeletonPaths } from "../review/skeleton.ts";
 import { formatStoredHunkRef } from "../schema/identity.ts";
 import { isLockfilePath } from "../schema/lockfile.ts";
 import { createExampleRepo, SECRET_ADD } from "../test/example-repo.ts";
+import { initEmptyRepo } from "../test/init-repo.ts";
 import { createLockfileRepo, LOCKFILE_SECRET } from "../test/lockfile-repo.ts";
 
 // The git log shim is a bash script on PATH. Windows spawns only git.exe, so those tests run on POSIX.
@@ -35,16 +37,20 @@ describe("cmdReview git work", { concurrent: false }, () => {
       const calls = await log.read();
       assert.deepEqual(tally(calls), {
         revParse: 2,
-        nameStatus: 1,
+        nameOnly: 1,
+        nameStatus: 0,
         unified: 1,
         numstat: 0,
-        grep: 1,
+        grep: 0,
         mergeBase: 0,
         other: 0,
       });
       assert.deepEqual(
-        calls.filter((argv) => gitCommand(argv) === "rev-parse").map((argv) => argv.at(-1)),
-        [`${repo.base}^{commit}`, "main^{commit}"],
+        calls
+          .filter((argv) => gitCommand(argv) === "rev-parse")
+          .map((argv) => argv.at(-1))
+          .sort((a, b) => (a ?? "").localeCompare(b ?? "")),
+        [`${repo.base}^{commit}`, "main^{commit}"].sort((a, b) => a.localeCompare(b)),
       );
       const unified = calls.find((argv) => gitCommand(argv) === "diff" && argv.includes("-U3"));
       assert.equal(
@@ -67,9 +73,16 @@ describe("cmdReview git work", { concurrent: false }, () => {
       await log.clear();
       const validated = await cmdValidate(repo.root, dataPath);
       assert.deepEqual(validated.document, document);
-      const validateCalls = tally(await log.read());
-      assert.ok(validateCalls.unified >= 1);
-      assert.ok(validateCalls.mergeBase >= 1);
+      assert.deepEqual(tally(await log.read()), {
+        revParse: 2,
+        nameOnly: 1,
+        nameStatus: 0,
+        unified: 1,
+        numstat: 0,
+        grep: 0,
+        mergeBase: 0,
+        other: 0,
+      });
     });
   });
 
@@ -83,10 +96,11 @@ describe("cmdReview git work", { concurrent: false }, () => {
       const { document, index } = await cmdReview(repo.root, dataPath, repo.base, repo.head);
       assert.deepEqual(tally(await log.read()), {
         revParse: 2,
+        nameOnly: 1,
         nameStatus: 1,
         unified: 1,
         numstat: 1,
-        grep: 1,
+        grep: 0,
         mergeBase: 0,
         other: 0,
       });
@@ -264,13 +278,73 @@ describe("cmdReview git work", { concurrent: false }, () => {
         kind: "targets",
         targets: [
           { kind: "hunk", ref: formatStoredHunkRef(firstApp) },
+          { kind: "file", path: "README.md" },
           { kind: "hunk", ref: formatStoredHunkRef(secondApp) },
         ],
       });
-      assert.equal(tally(await log.read()).unified, 1);
+      const counts = tally(await log.read());
+      assert.equal(counts.revParse, 2);
+      assert.equal(counts.unified, 2);
       assert.ok(patch.includes(SECRET_ADD));
+      assert.ok(patch.includes("Head readme with more detail."));
       assert.ok(patch.includes("beta-end"));
     });
+  });
+
+  it("isolates rename detection per target when showing a renamed hunk alongside another file", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-show-rename-iso-"));
+    roots.push(root);
+    await initEmptyRepo(root);
+    const sharedBody = Array.from(
+      { length: 12 },
+      (_, idx) => `export const sharedLine_${idx + 1} = "stable-content-${idx + 1}";`,
+    );
+    const d1Lines = [
+      'export const headerLine = "alpha-original-header";',
+      ...sharedBody,
+      'export const footerLine = "alpha-original-footer";',
+    ];
+    const d3Lines = [
+      'export const headerLine = "gamma-original-header";',
+      ...sharedBody,
+      'export const footerLine = "gamma-original-footer";',
+    ];
+    const a2Lines = [
+      'export const headerLine = "alpha-original-header";',
+      ...sharedBody,
+      'export const footerLine = "gamma-edited-footer";',
+    ];
+    await writeFile(join(root, "d1.ts"), `${d1Lines.join("\n")}\n`, "utf8");
+    await writeFile(join(root, "d3.ts"), `${d3Lines.join("\n")}\n`, "utf8");
+    await git(root, ["add", "."]);
+    await git(root, ["commit", "-m", "base"]);
+
+    await git(root, ["rm", "d1.ts", "d3.ts"]);
+    await writeFile(join(root, "a1.ts"), `${d1Lines.join("\n")}\n`, "utf8");
+    await writeFile(join(root, "a2.ts"), `${a2Lines.join("\n")}\n`, "utf8");
+    await git(root, ["add", "-A"]);
+    await git(root, ["commit", "-m", "head"]);
+
+    const base = (await git(root, ["rev-parse", "HEAD~1"])).trim();
+    const head = (await git(root, ["rev-parse", "HEAD"])).trim();
+    const index = await cmdIndex(root, base, head);
+    const a1Hunk = index.hunks.find((hunk) => hunk.path === "a1.ts");
+    const a2Hunk = index.hunks.find((hunk) => hunk.path === "a2.ts" && hunk.oldStart === 1);
+    assert.equal(a1Hunk?.oldPath, "d1.ts");
+    assert.ok(a2Hunk);
+    assert.equal(a2Hunk.oldPath, "d3.ts");
+
+    const patch = await cmdShow(root, base, head, {
+      kind: "targets",
+      targets: [
+        { kind: "hunk", ref: formatStoredHunkRef(a2Hunk) },
+        { kind: "file", path: "d1.ts" },
+      ],
+    });
+    assert.match(patch, /rename from d3\.ts/);
+    assert.match(patch, /rename to a2\.ts/);
+    assert.match(patch, /gamma-original-header/);
+    assert.match(patch, /diff --git a\/d1\.ts b\/d1\.ts/);
   });
 
   it("shows a renamed hunk by the ref the draft writes", async () => {
@@ -299,6 +373,26 @@ describe("cmdReview git work", { concurrent: false }, () => {
     assert.ok(document.groups.some((group) => group.id === "change"));
     assert.ok(document.groups.some((group) => group.id === "mechanical"));
     await cmdValidate(repo.root, dataPath);
+  });
+
+  itWithGitLog("pregroups a draft from one diff", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-pregroup-git-"));
+    roots.push(root);
+    const repo = await createExampleRepo(join(root, "repo"));
+    const dataPath = join(root, "review.json");
+    await withGitLog(join(root, "shim"), async (log) => {
+      await cmdPregroup(repo.root, dataPath, repo.base, repo.head);
+      assert.deepEqual(tally(await log.read()), {
+        revParse: 2,
+        nameOnly: 1,
+        nameStatus: 0,
+        unified: 1,
+        numstat: 0,
+        grep: 1,
+        mergeBase: 0,
+        other: 0,
+      });
+    });
   });
 
   it("leaves lockfiles out of the draft", async () => {
@@ -370,6 +464,7 @@ function gitCommand(argv: string[]): string | undefined {
 
 function tally(calls: string[][]): {
   revParse: number;
+  nameOnly: number;
   nameStatus: number;
   unified: number;
   numstat: number;
@@ -379,6 +474,7 @@ function tally(calls: string[][]): {
 } {
   const counts = {
     revParse: 0,
+    nameOnly: 0,
     nameStatus: 0,
     unified: 0,
     numstat: 0,
@@ -392,6 +488,8 @@ function tally(calls: string[][]): {
       counts.revParse += 1;
     } else if (command === "merge-base") {
       counts.mergeBase += 1;
+    } else if (command === "diff" && argv.includes("--name-only")) {
+      counts.nameOnly += 1;
     } else if (command === "diff" && argv.includes("--name-status")) {
       counts.nameStatus += 1;
     } else if (command === "diff" && argv.includes("--numstat")) {

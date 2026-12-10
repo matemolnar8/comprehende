@@ -6,7 +6,9 @@ import { join } from "node:path";
 import { afterAll, describe, it } from "vite-plus/test";
 import { git } from "./exec.ts";
 import { readDiff } from "./diff.ts";
+import { markMovedLines } from "./moved.ts";
 import { initEmptyRepo } from "../test/init-repo.ts";
+import type { DiffFile } from "../schema/types.ts";
 
 const roots: string[] = [];
 
@@ -119,6 +121,330 @@ describe("markMovedLines", () => {
       .flatMap((hunk) => hunk.lines)
       .find((line) => line.text.includes("added = true"));
     assert.equal(realAdd?.moved, undefined);
+  });
+
+  it("marks the uncovered suffix when a higher-scoring match claims part of an overlapping block", () => {
+    const mkLines = (kind: "add" | "del", texts: string[]) =>
+      texts.map((text, idx) => ({
+        kind,
+        oldNumber: kind === "del" ? idx + 1 : null,
+        newNumber: kind === "add" ? idx + 1 : null,
+        text,
+      }));
+    const files: DiffFile[] = [
+      {
+        path: "del1.ts",
+        status: "modified",
+        binary: false,
+        image: false,
+        headerPatch: "",
+        patch: "",
+        hunks: [
+          {
+            path: "del1.ts",
+            oldStart: 1,
+            oldLines: 5,
+            newStart: 1,
+            newLines: 0,
+            header: "@@ -1,5 +1,0 @@",
+            patch: "",
+            lines: mkLines("del", [
+              "const alpha00001 = 1;",
+              "const alpha00002 = 2;",
+              "const alpha00003 = 3;",
+              "const shared0001 = 4;",
+              "const shared0002 = 5;",
+            ]),
+          },
+        ],
+      },
+      {
+        path: "del2.ts",
+        status: "modified",
+        binary: false,
+        image: false,
+        headerPatch: "",
+        patch: "",
+        hunks: [
+          {
+            path: "del2.ts",
+            oldStart: 1,
+            oldLines: 4,
+            newStart: 1,
+            newLines: 0,
+            header: "@@ -1,4 +1,0 @@",
+            patch: "",
+            lines: mkLines("del", [
+              "const shared0001 = 4;",
+              "const shared0002 = 5;",
+              "const suffix0001 = 6;",
+              "const suffix0002 = 7;",
+            ]),
+          },
+        ],
+      },
+      {
+        path: "add.ts",
+        status: "modified",
+        binary: false,
+        image: false,
+        headerPatch: "",
+        patch: "",
+        hunks: [
+          {
+            path: "add.ts",
+            oldStart: 1,
+            oldLines: 0,
+            newStart: 1,
+            newLines: 7,
+            header: "@@ -1,0 +1,7 @@",
+            patch: "",
+            lines: mkLines("add", [
+              "const alpha00001 = 1;",
+              "const alpha00002 = 2;",
+              "const alpha00003 = 3;",
+              "const shared0001 = 4;",
+              "const shared0002 = 5;",
+              "const suffix0001 = 6;",
+              "const suffix0002 = 7;",
+            ]),
+          },
+        ],
+      },
+    ];
+    markMovedLines(files);
+    const addedLines = files[2]?.hunks[0]?.lines ?? [];
+    assert.equal(addedLines.length, 7);
+    for (let i = 0; i < 5; i += 1) {
+      assert.equal(addedLines[i]?.moved?.path, "del1.ts");
+    }
+    assert.deepEqual(addedLines[5]?.moved, { path: "del2.ts", line: 3 });
+    assert.deepEqual(addedLines[6]?.moved, { path: "del2.ts", line: 4 });
+  });
+
+  it("marks the uncovered prefix when a higher-scoring match claims the suffix of an overlapping block", () => {
+    const mkLines = (kind: "add" | "del", texts: string[]) =>
+      texts.map((text, idx) => ({
+        kind,
+        oldNumber: kind === "del" ? idx + 1 : null,
+        newNumber: kind === "add" ? idx + 1 : null,
+        text,
+      }));
+    const p1 = "const p1 = 10000;";
+    const p2 = "const p2 = 20000;";
+    const s1 = "const shared0001 = 1;";
+    const s2 = "const shared0002 = 2;";
+    const s3 = "const suffixLongLine0000003 = 3;";
+    const s4 = "const suffixLongLine0000004 = 4;";
+    const files: DiffFile[] = [
+      {
+        path: "delX.ts",
+        status: "modified",
+        binary: false,
+        image: false,
+        headerPatch: "",
+        patch: "",
+        hunks: [
+          {
+            path: "delX.ts",
+            oldStart: 1,
+            oldLines: 4,
+            newStart: 1,
+            newLines: 0,
+            header: "@@ -1,4 +1,0 @@",
+            patch: "",
+            lines: mkLines("del", [p1, p2, s1, s2]),
+          },
+        ],
+      },
+      {
+        path: "delY.ts",
+        status: "modified",
+        binary: false,
+        image: false,
+        headerPatch: "",
+        patch: "",
+        hunks: [
+          {
+            path: "delY.ts",
+            oldStart: 1,
+            oldLines: 4,
+            newStart: 1,
+            newLines: 0,
+            header: "@@ -1,4 +1,0 @@",
+            patch: "",
+            lines: mkLines("del", [s1, s2, s3, s4]),
+          },
+        ],
+      },
+      {
+        path: "add.ts",
+        status: "modified",
+        binary: false,
+        image: false,
+        headerPatch: "",
+        patch: "",
+        hunks: [
+          {
+            path: "add.ts",
+            oldStart: 1,
+            oldLines: 0,
+            newStart: 1,
+            newLines: 6,
+            header: "@@ -1,0 +1,6 @@",
+            patch: "",
+            lines: mkLines("add", [p1, p2, s1, s2, s3, s4]),
+          },
+        ],
+      },
+    ];
+    markMovedLines(files);
+    const addedLines = files[2]?.hunks[0]?.lines ?? [];
+    assert.equal(addedLines.length, 6);
+    assert.deepEqual(addedLines[0]?.moved, { path: "delX.ts", line: 1 });
+    assert.deepEqual(addedLines[1]?.moved, { path: "delX.ts", line: 2 });
+    assert.deepEqual(addedLines[2]?.moved, { path: "delY.ts", line: 1 });
+    assert.deepEqual(addedLines[3]?.moved, { path: "delY.ts", line: 2 });
+    assert.deepEqual(addedLines[4]?.moved, { path: "delY.ts", line: 3 });
+    assert.deepEqual(addedLines[5]?.moved, { path: "delY.ts", line: 4 });
+  });
+
+  it("handles 500 repeated lines and a 2,500-line moved block quickly with exact marking", () => {
+    const repeatedText = 'const repeatedLineWithEnoughAlnums = "0123456789";';
+    const buildPair = (texts: string[]): DiffFile[] => [
+      {
+        path: "from.ts",
+        status: "modified",
+        binary: false,
+        image: false,
+        headerPatch: "",
+        patch: "",
+        hunks: [
+          {
+            path: "from.ts",
+            oldStart: 1,
+            oldLines: texts.length,
+            newStart: 1,
+            newLines: 0,
+            header: `@@ -1,${texts.length} +1,0 @@`,
+            patch: "",
+            lines: texts.map((text, idx) => ({
+              kind: "del",
+              oldNumber: idx + 1,
+              newNumber: null,
+              text,
+            })),
+          },
+        ],
+      },
+      {
+        path: "to.ts",
+        status: "modified",
+        binary: false,
+        image: false,
+        headerPatch: "",
+        patch: "",
+        hunks: [
+          {
+            path: "to.ts",
+            oldStart: 1,
+            oldLines: 0,
+            newStart: 1,
+            newLines: texts.length,
+            header: `@@ -1,0 +1,${texts.length} @@`,
+            patch: "",
+            lines: texts.map((text, idx) => ({
+              kind: "add",
+              oldNumber: null,
+              newNumber: idx + 1,
+              text,
+            })),
+          },
+        ],
+      },
+    ];
+
+    const repeated = buildPair(Array.from({ length: 500 }, () => repeatedText));
+    const t0 = performance.now();
+    markMovedLines(repeated);
+    const repeatedMs = performance.now() - t0;
+    assert.ok(repeatedMs < 500, `500 repeated lines took ${repeatedMs.toFixed(1)}ms`);
+    assert.ok(
+      repeated[0]?.hunks[0]?.lines.every(
+        (line, idx) => line.moved?.path === "to.ts" && line.moved.line === idx + 1,
+      ),
+    );
+    assert.ok(
+      repeated[1]?.hunks[0]?.lines.every(
+        (line, idx) => line.moved?.path === "from.ts" && line.moved.line === idx + 1,
+      ),
+    );
+
+    const repeatedWithUnmatched = buildPair(Array.from({ length: 500 }, () => repeatedText));
+    const fromUnmatched = repeatedWithUnmatched[0]?.hunks[0];
+    const toUnmatched = repeatedWithUnmatched[1]?.hunks[0];
+    assert.ok(fromUnmatched && toUnmatched);
+    fromUnmatched.lines.unshift({
+      kind: "del",
+      oldNumber: 1,
+      newNumber: null,
+      text: 'const unmatchedDeletedSentinel = "only-in-from";',
+    });
+    for (let i = 1; i < fromUnmatched.lines.length; i += 1) {
+      const line = fromUnmatched.lines[i];
+      if (line !== undefined) {
+        line.oldNumber = i + 1;
+      }
+    }
+    toUnmatched.lines.unshift({
+      kind: "add",
+      oldNumber: null,
+      newNumber: 1,
+      text: 'const unmatchedAddedSentinel = "only-in-to";',
+    });
+    for (let i = 1; i < toUnmatched.lines.length; i += 1) {
+      const line = toUnmatched.lines[i];
+      if (line !== undefined) {
+        line.newNumber = i + 1;
+      }
+    }
+    const tUnmatched = performance.now();
+    markMovedLines(repeatedWithUnmatched);
+    const unmatchedMs = performance.now() - tUnmatched;
+    assert.ok(
+      unmatchedMs < 500,
+      `500 repeated lines with an unmatched neighbor took ${unmatchedMs.toFixed(1)}ms`,
+    );
+    assert.equal(fromUnmatched.lines[0]?.moved, undefined);
+    assert.equal(toUnmatched.lines[0]?.moved, undefined);
+    assert.ok(
+      fromUnmatched.lines
+        .slice(1)
+        .every((line, idx) => line.moved?.path === "to.ts" && line.moved.line === idx + 2),
+    );
+    assert.ok(
+      toUnmatched.lines
+        .slice(1)
+        .every((line, idx) => line.moved?.path === "from.ts" && line.moved.line === idx + 2),
+    );
+
+    const large = buildPair(
+      Array.from({ length: 2_500 }, (_, i) => `export const movedEntry_${i} = "payload_${i}";`),
+    );
+    const t1 = performance.now();
+    markMovedLines(large);
+    const largeMs = performance.now() - t1;
+    assert.ok(largeMs < 500, `2,500 moved lines took ${largeMs.toFixed(1)}ms`);
+    assert.ok(
+      large[0]?.hunks[0]?.lines.every(
+        (line, idx) => line.moved?.path === "to.ts" && line.moved.line === idx + 1,
+      ),
+    );
+    assert.ok(
+      large[1]?.hunks[0]?.lines.every(
+        (line, idx) => line.moved?.path === "from.ts" && line.moved.line === idx + 1,
+      ),
+    );
   });
 });
 
