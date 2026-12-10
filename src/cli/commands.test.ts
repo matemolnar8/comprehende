@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { access, chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { access, chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -535,20 +535,30 @@ type GitLog = {
 async function withGitLog(root: string, fn: (log: GitLog) => Promise<void>): Promise<void> {
   const realGit = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
   const bin = join(root, "bin");
-  const logPath = join(root, "git.log");
+  const logDir = join(root, "logs");
   await mkdir(bin, { recursive: true });
-  await writeFile(logPath, "");
+  await mkdir(logDir, { recursive: true });
+  // One file per invocation so parallel git calls (e.g. resolveCommitPair) cannot interleave writes.
   await writeFile(
     join(bin, "git"),
-    `#!/bin/bash\nprintf '%s\\0' "$@" >> ${shellQuote(logPath)}\nprintf '\\n' >> ${shellQuote(logPath)}\nexec ${shellQuote(realGit)} "$@"\n`,
+    `#!/bin/bash\nout=$(mktemp ${shellQuote(join(logDir, "call.XXXXXX"))})\nprintf '%s\\0' "$@" > "$out"\nexec ${shellQuote(realGit)} "$@"\n`,
   );
   await chmod(join(bin, "git"), 0o755);
   const previousPath = process.env.PATH;
   process.env.PATH = `${bin}${delimiter}${previousPath ?? ""}`;
   try {
     await fn({
-      read: async () => parseGitLog(await readFile(logPath, "utf8")),
-      clear: () => writeFile(logPath, ""),
+      read: async () => {
+        const files = (await readdir(logDir)).sort();
+        const entries = await Promise.all(
+          files.map((name) => readFile(join(logDir, name), "utf8")),
+        );
+        return entries.map((text) => text.split("\0").filter((arg) => arg.length > 0));
+      },
+      clear: async () => {
+        await rm(logDir, { recursive: true, force: true });
+        await mkdir(logDir, { recursive: true });
+      },
     });
   } finally {
     if (previousPath === undefined) {
@@ -557,13 +567,6 @@ async function withGitLog(root: string, fn: (log: GitLog) => Promise<void>): Pro
       process.env.PATH = previousPath;
     }
   }
-}
-
-function parseGitLog(text: string): string[][] {
-  return text
-    .split("\n")
-    .filter((line) => line.length > 0)
-    .map((line) => line.split("\0").filter((arg) => arg.length > 0));
 }
 
 function gitCommand(argv: string[]): string | undefined {
