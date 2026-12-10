@@ -12,10 +12,10 @@ Group a git diff into review concerns and serve a local UI. The point is cogniti
 Run every command inside the repository under review. Use the pinned CLI:
 
 ```sh
-npx comprehende@0.15.0 <command>
+npx comprehende@0.16.0 <command>
 ```
 
-When the user names a local executable, use that command wherever this skill says `npx comprehende@0.15.0`, and run `<executable> --version` in the step-2 call in place of `npm view`.
+When the user names a local executable, use that command wherever this skill says `npx comprehende@0.16.0`, and run `<executable> --version` in the step-2 call in place of `npm view`.
 
 The shell blocks are POSIX sh, for bash and zsh. Write each command out in full: zsh does not split a variable into words, so a command held in `$CMD` fails with `command not found`. In PowerShell, read `references/powershell.md` before step 2: it replaces the blocks of Workflow steps 2 and 5 and of Refresh. Your harness names the shell. When it does not, run `$PSVersionTable`: it prints a table only in PowerShell.
 
@@ -37,7 +37,7 @@ When the user asks to set up a theme (the UI's colours), read `references/theme.
    ```sh
    REVIEW_DIR=$(mktemp -d) && git rev-parse --verify --end-of-options "<base>^{commit}" && git rev-parse --verify --end-of-options "<head>^{commit}" && {
      npm view comprehende version || true
-     npx comprehende@0.15.0 pregroup --base <base> --head <head> --data "$REVIEW_DIR/review.json" --digest
+     npx comprehende@0.16.0 pregroup --base <base> --head <head> --data "$REVIEW_DIR/review.json" --digest
      cat "$REVIEW_DIR/review.json"
      git log --format='%s' --end-of-options <base>..<head>
      <fetch the request body> > "$REVIEW_DIR/body.txt"
@@ -50,11 +50,11 @@ When the user asks to set up a theme (the UI's colours), read `references/theme.
 
    You fetch the sources; the user names only the change. The two placeholder lines are your forge fetches; the remote URL names the forge and its CLI. The body is the request or ticket body. The comments are every page of review bodies, review comments, and conversation comments, each with author, body, url, path, side, current line, thread state, and outdated state. When one endpoint lacks a field, use the one that has it. A ticket that the request, the branch name, or a commit subject names is fetched here too, and so is the lower layer's body on a stack. When the harness reaches the forge only through an MCP, or when sources sit in local files, those reads leave the block and run in one parallel turn with it. When the change has no request, or a fetch fails, drop those lines and tell the user which source you did not read. A file past 10000 bytes prints cut: read the rest with `tail -c +10001 "<file>"`, until nothing is cut. When your harness cuts the step-2 output, read the rest from the file it saved.
 
-   The `npm view` or `--version` line is the CLI version. If that version is newer than this pin (`npx comprehende@0.15.0`), stop and tell the user. Show `npx skills update` as an option they can run. Do not run that command. Wait for them to continue with this pin, or to update and start this skill again. If the versions match or the query fails, continue.
+   The `npm view` or `--version` line is the CLI version. If that version is newer than this pin (`npx comprehende@0.16.0`), stop and tell the user. Show `npx skills update` as an option they can run. Do not run that command. Wait for them to continue with this pin, or to update and start this skill again. If the versions match or the query fails, continue.
 
    The draft holds `mirrors-<n>` groups (files that received the same change), one `mechanical` group (renames, copies, moves, generated output), and one `change` group for the rest, all with stub prose. Its `size` is the CLI's guess from line counts. Trust the digest hints `same change as`, `pairs with`, and `replaces`; a file that `replaces` a deleted one, and the file it `replaced`, are a new version, not a move, and are read with their story. Done when the digest, the draft, the log, and each source to its end are in context.
 
-3. **Read the change.** When the digest's `read:` line starts with `read: inline`, step 2 already printed batch 1, ending with `# Last batch`. Skip the `show --batch` calls when `# Last batch` is in context. When your harness cut the inline batch before `# Last batch`, read the rest from the file it saved, or run `npx comprehende@0.15.0 show --base <base> --head <head> --batch 1`. Otherwise run `npx comprehende@0.15.0 show --base <base> --head <head> --batch <n>`, one `--batch <n>` per shell command for each `n` in the digest's `read:` range, issuing up to 10 batch calls in parallel per turn, with no prose between batch waves. The CLI leaves out the files you can skip, and batch 1 lists them; read skipped generated files whose digest symbols show hand-written code in one call with `show --base <base> --head <head> --file "<path>" --file "<path>"` (one `--file "<path>"` per file). When your harness cuts a batch, read the rest from the file it saved, or fetch the cut hunks in one call with `show --base <base> --head <head> --hunk "<ref>" --hunk "<ref>"` (one `--hunk "<ref>"` per hunk); when that call is cut too, fetch them a few at a time. Right after the last read and before any grouping, run one `git grep` batch at `<head>` for each moved, removed, or newly exported symbol that may have callers outside the diff and for each path or flag a source names outside the diff (spend no thought grouping yet). When there is no such symbol, path, or flag, go to step 4. Done when every batch (inline or fetched) is read to its end, the last batch ends with `# Last batch`, and that outside-diff `git grep` (when needed) is in context.
+3. **Read the change.** When the digest's `read:` line starts with `read: inline`, step 2 already printed batch 1, ending with `# Last batch`. Skip the `show --batch` calls when `# Last batch` is in context. When your harness cut the inline batch before `# Last batch`, read the rest from the file it saved, or run `npx comprehende@0.16.0 show --base <base> --head <head> --batch 1`. Otherwise run `npx comprehende@0.16.0 show --base <base> --head <head> --batch <n>`, one `--batch <n>` per shell command for each `n` in the digest's `read:` range, issuing up to 10 batch calls in parallel per turn, with no prose between batch waves. The CLI leaves out the files you can skip, and batch 1 lists them; read skipped generated files whose digest symbols show hand-written code in one call with `show --base <base> --head <head> --file "<path>" --file "<path>"` (one `--file "<path>"` per file). When your harness cuts a batch, read the rest from the file it saved, or fetch the cut hunks in one call with `show --base <base> --head <head> --hunk "<ref>" --hunk "<ref>"` (one `--hunk "<ref>"` per hunk); when that call is cut too, fetch them a few at a time. Right after the last read and before any grouping, run one `git grep` batch at `<head>` for each moved, removed, or newly exported symbol that may have callers outside the diff and for each path or flag a source names outside the diff (spend no thought grouping yet). When there is no such symbol, path, or flag, go to step 4. Done when every batch (inline or fetched) is read to its end, the last batch ends with `# Last batch`, and that outside-diff `git grep` (when needed) is in context.
 
 4. **Group.** Complete steps 4 and 5, through the write-and-validate shell call, in one turn. Start from the draft and apply Grouping and Parts on the first clear grouping: keep a draft group with one concern, merge draft groups serving one concern, split only where a reader would stop to review the first piece alone, and keep one group on any close call. Check once per group whether it could have been its own PR to choose one story vs `parts`. Done when every draft ref has a group, and each group has its `part` or the change is one story.
 
@@ -64,21 +64,21 @@ When the user asks to set up a theme (the UI's colours), read `references/theme.
    cat > "$REVIEW_DIR/review.json" <<'EOF'
    <the document>
    EOF
-   npx comprehende@0.15.0 validate --data "$REVIEW_DIR/review.json"
+   npx comprehende@0.16.0 validate --data "$REVIEW_DIR/review.json"
    ```
 
    Done when every draft ref sits in a group, every result a hunk changes for a caller, user, script, or CI job is in its field with its symbol, every judgment call and source divergence is in its field under Fields, each group of two or more files has a file note per file, each mechanical or mirrors summary says what the reader can skip, a group with no call has no `attention`, every question asks a reason no source gives, every citation rests on a sentence its source says, no stub prose is left, and validate exits 0.
 
-6. **Validate.** When the step before did not run validate, run it. On a failure, edit `review.json` in place with your edit tool, changing only what `validate` names, and run `npx comprehende@0.15.0 validate --data "$REVIEW_DIR/review.json"` again. The diff is git's; leave it alone. Done when validate exits 0.
+6. **Validate.** When the step before did not run validate, run it. On a failure, edit `review.json` in place with your edit tool, changing only what `validate` names, and run `npx comprehende@0.16.0 validate --data "$REVIEW_DIR/review.json"` again. The diff is git's; leave it alone. Done when validate exits 0.
 
-7. **Hand over.** When the user asks to upload the report, follow Export. Otherwise run `npx comprehende@0.15.0 serve --data "$REVIEW_DIR/review.json" --open` as a background process; it stays running. Done when the user has the URL it prints (`127.0.0.1` only).
+7. **Hand over.** When the user asks to upload the report, follow Export. Otherwise run `npx comprehende@0.16.0 serve --data "$REVIEW_DIR/review.json" --open` as a background process; it stays running. Done when the user has the URL it prints (`127.0.0.1` only).
 
 `references/example.md` is a filled sample document. Read it only when validate rejects a field's shape.
 
 ## Export
 
 ```sh
-npx comprehende@0.15.0 export --data "$REVIEW_DIR/review.json" --out "$EXPORT_DIR"
+npx comprehende@0.16.0 export --data "$REVIEW_DIR/review.json" --out "$EXPORT_DIR"
 ```
 
 `$EXPORT_DIR` is a fresh directory outside the work tree, not a git repository. The folder is the UI plus frozen git payloads, with no git in it. Put it where the user asked. If `review.json` is still a draft, finish the Workflow through validate first. Done when the user has the URL or path they named.
