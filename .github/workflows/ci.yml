@@ -93,10 +93,14 @@ jobs:
           npm publish --access public
           # The registry can 404 a new version for minutes after a green publish, so retry what users run.
           # Outside the checkout: inside it, npx resolves `comprehende` to this unbuilt package.
-          for _ in $(seq 30); do
+          for i in $(seq 61); do
+            if [ "$i" -gt 1 ]; then
+              sleep 10
+            fi
             got="$(cd "$RUNNER_TEMP" && npx -y "comprehende@${VERSION}" --version || true)"
-            [ "$got" = "$VERSION" ] && exit 0
-            sleep 10
+            if [ "$got" = "$VERSION" ]; then
+              exit 0
+            fi
           done
-          echo "::error::comprehende@${VERSION} does not install and run from npm after 5 minutes (last output: ${got})"
+          echo "::error::comprehende@${VERSION} does not install and run from npm after 10 minutes (last output: ${got})"
           exit 1
