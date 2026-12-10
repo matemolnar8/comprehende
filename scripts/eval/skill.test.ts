@@ -38,6 +38,8 @@ describe("next skill workflow", () => {
       batch,
       /pregroup --base <base> --head <head> --data "\$REVIEW_DIR\/review\.json" --digest/,
     );
+    assert.doesNotMatch(batch, /\bdigest --base/);
+    assert.match(md, /read: inline/);
     assert.match(batch, /git log --format=/);
     const powershell = await readFile(
       join(skillPaths(findPackageRoot()).nextSkill, "references/powershell.md"),
@@ -47,6 +49,7 @@ describe("next skill workflow", () => {
       powershell,
       /<cli> pregroup --base <base> --head <head> --data "\$REVIEW_DIR\/review\.json" --digest/,
     );
+    assert.doesNotMatch(powershell, /\bdigest --base/);
     assert.doesNotMatch(batch, /git diff --stat/);
     assert.doesNotMatch(md, /:\(exclude\)<path>/);
     assert.doesNotMatch(md, /pnpm-lock\.yaml/);
