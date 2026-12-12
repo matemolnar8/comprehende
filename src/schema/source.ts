@@ -115,7 +115,7 @@ export function groupIdForPinnedSource(
   if (!isLinePinned(source)) {
     return undefined;
   }
-  const named = document.groups.filter((group) => (group.sources ?? []).includes(source.id));
+  const named = document.groups.filter((group) => groupSourceIds(group).includes(source.id));
   const pinned = source.side === "old" ? (renames.get(source.path) ?? source.path) : source.path;
   const covering = groupsHoldingPath(document.groups, pinned);
   const both = covering.filter((group) => named.some((item) => item.id === group.id));
