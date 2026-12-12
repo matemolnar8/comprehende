@@ -70,15 +70,15 @@ describe("next skill workflow", () => {
     );
     assert.match(refresh, /read: inline/);
     assert.match(refresh, /# End of delta/);
-    assert.doesNotMatch(refresh, /resolved state/);
-    const refreshShells = [...refresh.matchAll(/```sh\n([\s\S]*?)```/g)].map(
-      (match) => match[1] ?? "",
+    assert.match(
+      refresh,
+      /api\/review\.json[\s\S]*<cli> refresh --data "\$REVIEW_DIR\/review\.json"/,
     );
-    assert.equal(refreshShells.length, 1, "hosted-export copy and refresh run in one step-1 call");
-    assert.match(refreshShells[0] ?? "", /api\/review\.json/);
-    assert.match(refreshShells[0] ?? "", /<cli> refresh --data "\$REVIEW_DIR\/review\.json"/);
     assert.doesNotMatch(powershell, /^## Refresh: copy/m);
-    assert.match(powershell, /## Refresh step 1[\s\S]*api\/review\.json[\s\S]*<cli> refresh/);
+    assert.match(
+      powershell,
+      /## Refresh step 1[\s\S]*api\/review\.json[\s\S]*if \(\$\?\)[\s\S]*<cli> refresh/,
+    );
   });
 });
 

@@ -553,7 +553,7 @@ export function formatRefresh(
   if (combined.length <= budget) {
     return combined;
   }
-  return [...header, formatDeltaReadTargets(deltaEntries, source), ...lines].join("\n");
+  return [...header, ...lines, "", formatDeltaReadTargets(deltaEntries, source)].join("\n");
 }
 
 type DeltaEntry = {
@@ -580,7 +580,7 @@ function collectDelta(next: readonly DiffFile[], delta: HunkDelta): DeltaEntry[]
   }
   const entries: DeltaEntry[] = [];
   for (const file of next) {
-    if (isLockfilePath(file.path) || file.binary || file.image) {
+    if (isLockfilePath(file.path) || file.binary || file.image || file.generated === true) {
       continue;
     }
     const hunks = file.hunks.filter((hunk) => keys.has(hunkKey(hunk)));
@@ -625,7 +625,7 @@ function formatDeltaReadTargets(entries: readonly DeltaEntry[], source: ReviewSo
   const flags: string[] = [];
   for (const entry of entries) {
     if (entry.wholeFile && entry.file.oldPath === undefined) {
-      flags.push(`--file ${quoteDouble(entry.file.path)}`);
+      flags.push(`--file ${quoteShell(entry.file.path)}`);
       continue;
     }
     for (const hunk of entry.hunks) {
@@ -634,18 +634,18 @@ function formatDeltaReadTargets(entries: readonly DeltaEntry[], source: ReviewSo
           ? { ...hunk, oldPath: entry.file.oldPath }
           : hunk,
       );
-      flags.push(`--hunk ${quoteDouble(formatStoredHunkRef(ref))}`);
+      flags.push(`--hunk ${quoteShell(formatStoredHunkRef(ref))}`);
     }
   }
   return `read: show --base ${quoteRef(base)} --head ${quoteRef(head)} ${flags.join(" ")}`;
 }
 
 function quoteRef(value: string): string {
-  return SIMPLE_REF.test(value) ? value : quoteDouble(value);
+  return SIMPLE_REF.test(value) ? value : quoteShell(value);
 }
 
-function quoteDouble(value: string): string {
-  return `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
+function quoteShell(value: string): string {
+  return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
 /** Names the groups that still hold the old group lookFor. */

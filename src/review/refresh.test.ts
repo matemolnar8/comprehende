@@ -440,8 +440,50 @@ describe("refreshDocument", () => {
     assert.doesNotMatch(text, /^# Delta/m);
     assert.doesNotMatch(text, /^diff --git /m);
     assert.doesNotMatch(text, /# End of delta/);
-    const expectedRead = `read: show --base ${"a".repeat(40)} --head ${"c".repeat(40)} --hunk "src/code.ts@20+21" --file "src/added.ts" --hunk "src/old.ts -> src/moved.ts@1+1"`;
+    const expectedRead = `read: show --base ${"a".repeat(40)} --head ${"c".repeat(40)} --hunk 'src/code.ts@20+21' --file 'src/added.ts' --hunk 'src/old.ts -> src/moved.ts@1+1'`;
     assert.ok(text.includes(expectedRead), `expected read line:\n${expectedRead}\nin:\n${text}`);
+    assert.ok(
+      text.indexOf("Groups:") < text.indexOf(expectedRead),
+      "read: show sits below Files and Groups so long target lists never push summaries down",
+    );
+  });
+
+  it("single-quotes shell metacharacters in read: show and omits generated files from inline deltas", () => {
+    const previous = parseUnifiedDiff("");
+    const next = parseUnifiedDiff(
+      [
+        "diff --git a/src/$price`1`.ts b/src/$price`1`.ts",
+        "new file mode 100644",
+        "--- /dev/null",
+        "+++ b/src/$price`1`.ts",
+        "@@ -0,0 +1,1 @@",
+        `+export const p = "${"x".repeat(400)}";`,
+        "diff --git a/src/gen.ts b/src/gen.ts",
+        "new file mode 100644",
+        "--- /dev/null",
+        "+++ b/src/gen.ts",
+        "@@ -0,0 +1,1 @@",
+        "+export const generated = true;",
+        "",
+      ].join("\n"),
+    );
+    const genFile = next.find((file) => file.path === "src/gen.ts");
+    assert.ok(genFile);
+    genFile.generated = true;
+
+    const before = document([]);
+    const source = { ...before.source, headSha: "c".repeat(40) };
+    const result = refreshDocument(before, previous, next, source);
+    const overBudget = formatRefresh(result, next, { commits: [], stalePins: [] }, 100);
+    assert.ok(
+      overBudget.includes("--file 'src/$price`1`.ts'"),
+      `expected single-quoted path in:\n${overBudget}`,
+    );
+    assert.doesNotMatch(overBudget, /--file 'src\/gen\.ts'/);
+
+    const inline = formatRefresh(result, next, { commits: [], stalePins: [] }, 27_000);
+    assert.match(inline, /^read: inline · 1 hunk in 1 file/m);
+    assert.doesNotMatch(inline, /diff --git a\/src\/gen\.ts/);
   });
 
   it("emits no read line or delta block when only same, reformat, or gone hunks exist", () => {
@@ -673,7 +715,7 @@ describe("cmdRefresh", () => {
     assert.doesNotMatch(report, /^diff --git /m);
     const readLine = report.split("\n").find((line) => line.startsWith("read: show "));
     assert.ok(readLine, `expected read: show line in:\n${report}`);
-    const tokens = [...readLine.slice("read: ".length).matchAll(/"([^"]+)"|(\S+)/g)].map(
+    const tokens = [...readLine.slice("read: ".length).matchAll(/'([^']*)'|(\S+)/g)].map(
       (match) => match[1] ?? match[2] ?? "",
     );
     const parsed = parseArgv(tokens, repo.root);
@@ -683,6 +725,27 @@ describe("cmdRefresh", () => {
     assert.match(fetched, /\+export const version = 3;/);
     assert.match(fetched, /^1 \+export const extra = true;$/m);
     assert.doesNotMatch(fetched, /beta-end/);
+  });
+
+  it("accounts for the written review.json size in the default inline budget", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-refresh-doc-budget-"));
+    roots.push(root);
+    const repo = await createExampleRepo(join(root, "repo"));
+    const index = await cmdIndex(repo.root, repo.base, "main");
+    const before = {
+      ...mixedCoveringDocument(index),
+      summary: "Long review prose. ".repeat(1400).trim(),
+    };
+    const dataPath = join(root, "review.json");
+    await writeFile(dataPath, reviewFileBody(before));
+
+    await writeFile(join(repo.root, "src/extra.ts"), "export const extra = true;\n", "utf8");
+    await git(repo.root, ["add", "-A"]);
+    await git(repo.root, ["commit", "-m", "Add extra"]);
+
+    const { report } = await cmdRefresh(repo.root, dataPath, undefined, undefined);
+    assert.doesNotMatch(report, /^read: inline/m);
+    assert.match(report, /^read: show /m);
   });
 });
 
