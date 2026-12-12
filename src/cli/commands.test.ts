@@ -1,11 +1,20 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { access, chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, describe, it } from "vite-plus/test";
-import { cmdDigest, cmdIndex, cmdPregroup, cmdReview, cmdShow, cmdValidate } from "./commands.ts";
+import {
+  cmdDigest,
+  cmdIndex,
+  cmdPregroup,
+  cmdRefresh,
+  cmdReview,
+  cmdShow,
+  cmdValidate,
+} from "./commands.ts";
 import { run } from "./main.ts";
 import { git } from "../git/exec.ts";
 import { coverReview } from "../review/coverage.ts";
@@ -605,6 +614,107 @@ describe("cmdReview git work", { concurrent: false }, () => {
         return true;
       },
     );
+  });
+
+  it("pregroup fails cleanly on an empty committed diff and reports uncommitted files when dirty", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-pregroup-empty-"));
+    roots.push(root);
+    const repo = await createExampleRepo(join(root, "repo"));
+    const cleanData = join(root, "clean.json");
+
+    await assert.rejects(
+      () => cmdPregroup(repo.root, cleanData, repo.head, repo.head),
+      /no committed diff in/i,
+    );
+    await assert.rejects(access(cleanData));
+
+    await writeFile(join(repo.root, "README.md"), "dirty edit\n");
+    await writeFile(join(repo.root, "untracked.txt"), "new file\n");
+    const dirtyData = join(root, "dirty.json");
+
+    await assert.rejects(
+      () => cmdPregroup(repo.root, dirtyData, repo.head, repo.head),
+      /no committed diff in .*2 uncommitted files.*commits only/i,
+    );
+    await assert.rejects(access(dirtyData));
+  });
+
+  it("serve prints /#changes when serving a refreshed review and a plain URL otherwise", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-serve-url-"));
+    roots.push(root);
+    const repo = await createExampleRepo(join(root, "repo"));
+    const dataPath = join(root, "review.json");
+    await cmdPregroup(repo.root, dataPath, repo.base, "HEAD");
+
+    const mainPath = fileURLToPath(new URL("./main.ts", import.meta.url));
+    const readServeUrl = (cwd: string, reviewPath: string): Promise<string> =>
+      new Promise((resolveUrl, rejectUrl) => {
+        const child = spawn(
+          process.execPath,
+          [mainPath, "serve", "--data", reviewPath, "--port", "0"],
+          {
+            cwd,
+            stdio: ["ignore", "pipe", "pipe"],
+          },
+        );
+        let stdout = "";
+        let stderr = "";
+        let settled = false;
+        const finish = (fn: () => void) => {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          clearTimeout(timer);
+          if (child.exitCode !== null || child.signalCode !== null) {
+            fn();
+            return;
+          }
+          child.once("close", () => fn());
+          child.kill("SIGTERM");
+        };
+        const timer = setTimeout(() => {
+          finish(() =>
+            rejectUrl(new Error(`serve timed out\nstdout: ${stdout}\nstderr: ${stderr}`)),
+          );
+        }, 10_000);
+        child.stdout.on("data", (chunk: Buffer) => {
+          stdout += chunk.toString("utf8");
+          const newline = stdout.indexOf("\n");
+          if (newline !== -1) {
+            finish(() => resolveUrl(stdout.slice(0, newline).trim()));
+          }
+        });
+        child.stderr.on("data", (chunk: Buffer) => {
+          stderr += chunk.toString("utf8");
+        });
+        child.on("error", (error) => finish(() => rejectUrl(error)));
+        child.on("exit", (code) => {
+          if (!settled) {
+            finish(() =>
+              rejectUrl(new Error(`serve exited ${code}\nstdout: ${stdout}\nstderr: ${stderr}`)),
+            );
+          }
+        });
+      });
+
+    const plainUrl = await readServeUrl(repo.root, dataPath);
+    assert.match(plainUrl, /^http:\/\/127\.0\.0\.1:\d+$/);
+
+    await writeFile(join(repo.root, "README.md"), "Refreshed readme.\n");
+    await git(repo.root, ["add", "README.md"]);
+    await git(repo.root, ["commit", "-m", "follow-up"]);
+    const refreshed = await cmdRefresh(repo.root, dataPath, undefined, undefined);
+    assert.equal(refreshed.changed, true);
+
+    const refreshedUrl = await readServeUrl(repo.root, dataPath);
+    assert.match(refreshedUrl, /^http:\/\/127\.0\.0\.1:\d+\/#changes$/);
+
+    // If the sibling previous file is gone, serve falls back to the plain URL.
+    assert.ok(refreshed.document.previous !== undefined);
+    await rm(join(root, refreshed.document.previous));
+    const missingPreviousUrl = await readServeUrl(repo.root, dataPath);
+    assert.match(missingPreviousUrl, /^http:\/\/127\.0\.0\.1:\d+$/);
   });
 });
 

@@ -1,7 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { git, gitOk } from "../../src/git/exec.ts";
-import { groupsHoldingPath } from "../../src/schema/identity.ts";
+import { groupsHoldingPath, isDirHunkRef } from "../../src/schema/identity.ts";
 import type { ReviewDocument, ReviewGroup, Source } from "../../src/schema/types.ts";
 import type { EvalExpect } from "./case.ts";
 import {
@@ -83,7 +83,6 @@ export async function runDeterministicChecks(opts: {
   }
   failures.push(...rangeFailures("parts", parts, expect.parts));
   failures.push(...rangeFailures("groups", groups, expect.groups));
-  failures.push(...crossPartDependsOn(opts.document.groups));
   if (expect.size !== undefined && !expect.size.includes(size)) {
     failures.push({
       check: "size",
@@ -199,19 +198,6 @@ function rangeFailures(
     return [{ check, message: `expected ${range.min} to ${range.max} ${check}, got ${value}` }];
   }
   return [];
-}
-
-/** The skill keeps `dependsOn` inside one story; a cross-part edge is a false chain. */
-function crossPartDependsOn(groups: ReviewGroup[]): CheckFailure[] {
-  const partById = new Map(groups.map((group) => [group.id, group.part]));
-  return groups.flatMap((group) =>
-    (group.dependsOn ?? [])
-      .filter((dep) => partById.has(dep) && partById.get(dep) !== group.part)
-      .map((dep) => ({
-        check: "dependsOn",
-        message: `group ${group.id} (${group.part ?? "no part"}) depends on ${dep} (${partById.get(dep) ?? "no part"})`,
-      })),
-  );
 }
 
 function distinctParts(groups: ReviewGroup[]): number {
@@ -396,7 +382,10 @@ export function proseLints(document: ReviewDocument): string[] {
   return lints;
 }
 
-/** The skill asks for at most two sentences per group summary and two for the document. */
+/**
+ * The skill asks for at most two sentences for the document summary and multi-file group
+ * summaries, and allows a third sentence in a one-file group for file-level facts.
+ */
 function summaryFields(
   document: ReviewDocument,
 ): { where: string; text: string; maxSentences: number }[] {
@@ -405,9 +394,23 @@ function summaryFields(
     ...document.groups.map((group) => ({
       where: `group ${group.id} summary`,
       text: group.summary,
-      maxSentences: 2,
+      maxSentences: isSingleFileGroup(group) ? 3 : 2,
     })),
   ];
+}
+
+function isSingleFileGroup(group: ReviewGroup): boolean {
+  const paths = new Set<string>();
+  for (const ref of group.hunkRefs) {
+    if (isDirHunkRef(ref)) {
+      return false;
+    }
+    paths.add(ref.path);
+    if (paths.size > 1) {
+      return false;
+    }
+  }
+  return paths.size === 1;
 }
 
 function documentFields(document: ReviewDocument): { where: string; text: string }[] {

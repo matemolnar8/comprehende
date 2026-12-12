@@ -7,6 +7,7 @@ import {
   readPathDiff,
   resolveSource,
 } from "../git/diff.ts";
+import { git } from "../git/exec.ts";
 import { defaultBaseRef, resolveCommitPair } from "../git/repo.ts";
 import { anchorErrors, fileNoteErrors } from "../review/anchors.ts";
 import {
@@ -255,6 +256,24 @@ export async function cmdPregroup(
   const headRef = head ?? "HEAD";
   const { source, baseSha, headSha } = await resolveSource(cwd, baseRef, headRef);
   const files = await readDiff(cwd, baseSha, headSha);
+  if (files.length === 0) {
+    const range = source.range ?? `${baseRef}...${headRef}`;
+    let uncommitted = 0;
+    try {
+      const status = await git(cwd, ["status", "--porcelain"]);
+      uncommitted = status.split(/\r?\n/).filter((line) => line.trim() !== "").length;
+    } catch {
+      // Fall back to the plain empty-diff message when status cannot be read.
+    }
+    if (uncommitted > 0) {
+      throw new Error(
+        `no committed diff in ${range} (${uncommitted} uncommitted ${uncommitted === 1 ? "file" : "files"} in the work tree). Comprehende reviews commits only; commit the change or pass --base and --head.`,
+      );
+    }
+    throw new Error(
+      `no committed diff in ${range}. Pass --base and --head for a range with changes.`,
+    );
+  }
   const plan = options?.digest ? readingPlan(files, options.budget) : undefined;
   const { digest: changeDigest, size } = plan ?? digestAndSize(files);
   const digests = changeDigest.files;

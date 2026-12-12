@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, it } from "vite-plus/test";
 import { createExampleRepo } from "../test/example-repo.ts";
-import { git } from "./exec.ts";
+import { git, gitEnv } from "./exec.ts";
 
 const roots: string[] = [];
 
@@ -32,6 +32,27 @@ describe("git exec", () => {
     } finally {
       restoreEnv("GIT_DIR", previousDir);
       restoreEnv("GIT_WORK_TREE", previousWorkTree);
+    }
+  });
+
+  it("sets GIT_TERMINAL_PROMPT=0 in gitEnv and passes it to git commands", async () => {
+    assert.equal(gitEnv({}).GIT_TERMINAL_PROMPT, "0");
+    assert.equal(gitEnv({ GIT_TERMINAL_PROMPT: "1" }).GIT_TERMINAL_PROMPT, "0");
+
+    const root = await mkdtemp(join(tmpdir(), "comprehende-gitprompt-"));
+    roots.push(root);
+    const repo = await createExampleRepo(join(root, "repo"));
+    const previous = process.env.GIT_TERMINAL_PROMPT;
+    process.env.GIT_TERMINAL_PROMPT = "1";
+    try {
+      const value = await git(repo.root, [
+        "-c",
+        `alias.printprompt=!${JSON.stringify(process.execPath)} -e "process.stdout.write(process.env.GIT_TERMINAL_PROMPT ?? '')"`,
+        "printprompt",
+      ]);
+      assert.equal(value, "0");
+    } finally {
+      restoreEnv("GIT_TERMINAL_PROMPT", previous);
     }
   });
 });
