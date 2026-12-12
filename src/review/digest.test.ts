@@ -249,11 +249,11 @@ describe("buildDigest", () => {
     const text = formatDigest(digest, "base...head");
     assert.match(
       text,
-      /- src\/a\.ts · modified \+1\/-20 · logic · 20\/20 removed moved to src\/b\.ts/,
+      /- src\/a\.ts · modified \+1\/-20 · logic · 20\/20 removed lines moved to src\/b\.ts/,
     );
     assert.match(
       text,
-      /- src\/b\.ts · added \+23\/-0 · logic · 20\/23 added moved from src\/a\.ts/,
+      /- src\/b\.ts · added \+23\/-0 · logic · 20\/23 added lines moved from src\/a\.ts/,
     );
   });
 
@@ -341,7 +341,73 @@ describe("buildDigest", () => {
     const text = formatDigest(digest, "base...head");
     assert.match(
       text,
-      /- src\/b\.ts · added \+23\/-0 · logic · 20\/23 added moved from src\/a\.ts$/m,
+      /- src\/b\.ts · added \+23\/-0 · logic · 20\/23 added lines moved from src\/a\.ts$/m,
+    );
+  });
+
+  it("handles pure moves in test files, suppresses replaces peers, drops <5-line peers on 10-line moves, and maps renamed peers", () => {
+    const testDel = Array.from({ length: 6 }, (_, i) => ({
+      ...del(`assert.equal(x, ${i});`, i + 1),
+      moved: { path: "src/new.test.ts", line: i + 1 },
+    }));
+    const testAdd = Array.from({ length: 6 }, (_, i) => ({
+      ...add(`assert.equal(x, ${i});`, i + 1),
+      moved: { path: "src/old.test.ts", line: i + 1 },
+    }));
+    const repDel = Array.from({ length: 12 }, (_, i) => ({
+      ...del(`const v${i} = ${i};`, i + 1),
+      moved: { path: "v2/format.ts", line: i + 1 },
+    }));
+    const repAdd = Array.from({ length: 12 }, (_, i) => ({
+      ...add(`const v${i} = ${i};`, i + 1),
+      moved: { path: "v1/format.ts", line: i + 1 },
+    }));
+    const ninePlusOne = [
+      ...Array.from({ length: 9 }, (_, i) => ({
+        ...add(`const real${i} = ${i};`, i + 1),
+        moved: { path: "src/source.ts", line: i + 1 },
+      })),
+      { ...add("const noise = 1;", 10), moved: { path: "src/noise.ts", line: 1 } },
+      add("const extra = 2;", 11),
+    ];
+    const fromRenamed = Array.from({ length: 10 }, (_, i) => ({
+      ...add(`const movedFromRenamed${i} = ${i};`, i + 1),
+      moved: { path: "src/old-name.ts", line: i + 1 },
+    }));
+    const digest = buildDigest([
+      file("src/old.test.ts", [hunk("src/old.test.ts", 1, 1, testDel)]),
+      file("src/new.test.ts", [hunk("src/new.test.ts", 0, 1, testAdd)], { status: "added" }),
+      file("v1/format.ts", [hunk("v1/format.ts", 1, 0, repDel)], { status: "deleted" }),
+      file("v2/format.ts", [hunk("v2/format.ts", 0, 1, repAdd)], { status: "added" }),
+      file("src/partial.ts", [hunk("src/partial.ts", 0, 1, ninePlusOne)], { status: "added" }),
+      file("src/new-name.ts", [], {
+        oldPath: "src/old-name.ts",
+        status: "renamed",
+        relocation: { kind: "rename" },
+      }),
+      file("src/consumer.ts", [hunk("src/consumer.ts", 0, 1, fromRenamed)], { status: "added" }),
+    ]);
+    const text = formatDigest(digest, "base...head");
+    assert.match(
+      text,
+      /- src\/old\.test\.ts · modified \+0\/-6 · test · moved to src\/new\.test\.ts/,
+    );
+    assert.match(
+      text,
+      /- src\/new\.test\.ts · added \+6\/-0 · test · moved from src\/old\.test\.ts/,
+    );
+    assert.match(
+      text,
+      /- v1\/format\.ts · deleted \+0\/-12 · move · replaced by v2\/format\.ts, not a move$/m,
+    );
+    assert.match(
+      text,
+      /- v2\/format\.ts · added \+12\/-0 · move · replaces v1\/format\.ts, not a move$/m,
+    );
+    assert.match(text, /- src\/partial\.ts · added \+11\/-0 · logic$/m);
+    assert.match(
+      text,
+      /- src\/consumer\.ts · added \+10\/-0 · move · moved from src\/new-name\.ts/,
     );
   });
 });

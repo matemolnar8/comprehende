@@ -69,9 +69,15 @@ const MAX_MOVED_PEERS = 2;
 
 /** One line per file. No patch text, so this stays small on large diffs. */
 export function buildDigest(files: readonly DiffFile[]): ChangeDigest {
+  const renamedToPath = new Map<string, string>();
+  for (const file of files) {
+    if (file.oldPath !== undefined && file.relocation?.kind !== "copy") {
+      renamedToPath.set(file.oldPath, file.path);
+    }
+  }
   const listed = files
     .filter((file) => !file.binary || file.image)
-    .map((file) => ({ file, digest: digestFile(file) }));
+    .map((file) => ({ file, digest: digestFile(file, renamedToPath) }));
   markMirrors(listed);
   const digests = listed.map(({ digest }) => digest);
   markReplaces(digests);
@@ -82,7 +88,7 @@ export function buildDigest(files: readonly DiffFile[]): ChangeDigest {
   };
 }
 
-function digestFile(file: DiffFile): DigestFile {
+function digestFile(file: DiffFile, renamedToPath: ReadonlyMap<string, string>): DigestFile {
   const hunks: DigestHunk[] = file.hunks.map((hunk) => {
     const delta = lineDelta(hunk.lines);
     const addedLines = hunk.lines.filter((line) => line.kind === "add").map((line) => line.text);
@@ -121,7 +127,7 @@ function digestFile(file: DiffFile): DigestFile {
   if (file.oldPath !== undefined) {
     digest.oldPath = file.oldPath;
   }
-  const { movedFrom, movedTo } = collectMovedPeers(file);
+  const { movedFrom, movedTo } = collectMovedPeers(file, renamedToPath);
   if (movedFrom !== undefined) {
     digest.movedFrom = movedFrom;
   }
@@ -135,25 +141,33 @@ function digestFile(file: DiffFile): DigestFile {
   return digest;
 }
 
-function collectMovedPeers(file: DiffFile): {
-  movedFrom?: MovedPeer[];
-  movedTo?: MovedPeer[];
+function collectMovedPeers(
+  file: DiffFile,
+  renamedToPath: ReadonlyMap<string, string>,
+): {
+  movedFrom: MovedPeer[] | undefined;
+  movedTo: MovedPeer[] | undefined;
 } {
   const from = new Map<string, number>();
   const to = new Map<string, number>();
+  const oldSideSelf = file.oldPath ?? file.path;
   for (const hunk of file.hunks) {
     for (const line of hunk.lines) {
       if (line.moved === undefined) {
         continue;
       }
-      const peer = line.moved.path;
-      if (peer === file.path || peer === file.oldPath) {
-        continue;
-      }
+      const rawPeer = line.moved.path;
       if (line.kind === "add") {
+        if (rawPeer === oldSideSelf) {
+          continue;
+        }
+        const peer = renamedToPath.get(rawPeer) ?? rawPeer;
         from.set(peer, (from.get(peer) ?? 0) + 1);
       } else if (line.kind === "del") {
-        to.set(peer, (to.get(peer) ?? 0) + 1);
+        if (rawPeer === file.path) {
+          continue;
+        }
+        to.set(rawPeer, (to.get(rawPeer) ?? 0) + 1);
       }
     }
   }
@@ -165,12 +179,7 @@ function collectMovedPeers(file: DiffFile): {
       .map(([path, lines]) => ({ path, lines }))
       .sort((a, b) => b.lines - a.lines || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   };
-  const movedFrom = sortPeers(from);
-  const movedTo = sortPeers(to);
-  return {
-    ...(movedFrom !== undefined ? { movedFrom } : {}),
-    ...(movedTo !== undefined ? { movedTo } : {}),
-  };
+  return { movedFrom: sortPeers(from), movedTo: sortPeers(to) };
 }
 
 function classifyKind(file: DiffFile, hunks: DigestHunk[]): DigestKind {
@@ -459,12 +468,12 @@ function formatFile(file: DigestFile): string {
   if (file.oldPath !== undefined) {
     bits.push(`was ${file.oldPath}`);
   }
-  const pureMove = file.kind === "move";
-  const movedFrom = formatMovedSide(file.movedFrom, file.added, "from", pureMove);
+  const pureMove = file.hunks.length > 0 && file.hunks.every((hunk) => hunk.moved);
+  const movedFrom = formatMovedSide(file.movedFrom, file.added, "from", pureMove, file.replaces);
   if (movedFrom !== undefined) {
     bits.push(movedFrom);
   }
-  const movedTo = formatMovedSide(file.movedTo, file.removed, "to", pureMove);
+  const movedTo = formatMovedSide(file.movedTo, file.removed, "to", pureMove, file.replacedBy);
   if (movedTo !== undefined) {
     bits.push(movedTo);
   }
@@ -495,15 +504,17 @@ function formatMovedSide(
   sideTotal: number,
   side: "from" | "to",
   pureMove: boolean,
+  replacedPath: string | undefined,
 ): string | undefined {
   if (peers === undefined || peers.length === 0 || sideTotal === 0) {
     return undefined;
   }
-  const totalMoved = peers.reduce((sum, peer) => sum + peer.lines, 0);
-  const significant = peers.filter(
-    (peer) => peer.lines >= MIN_PEER_LINES || peer.lines * 10 >= totalMoved,
-  );
-  const kept = significant.length > 0 ? significant : pureMove ? peers : [];
+  const filtered =
+    replacedPath === undefined ? peers : peers.filter((peer) => peer.path !== replacedPath);
+  if (filtered.length === 0) {
+    return undefined;
+  }
+  const kept = pureMove ? filtered : filtered.filter((peer) => peer.lines >= MIN_PEER_LINES);
   const keptLines = kept.reduce((sum, peer) => sum + peer.lines, 0);
   if (kept.length === 0 || (!pureMove && keptLines < MIN_PARTIAL_MOVED_LINES)) {
     return undefined;
@@ -512,9 +523,9 @@ function formatMovedSide(
   const extra = kept.length - shown.length;
   const targets = extra > 0 ? `${shown.join(", ")} (+${extra} more)` : shown.join(", ");
   const verb = side === "from" ? "moved from" : "moved to";
-  if (pureMove && keptLines === sideTotal) {
+  if (pureMove) {
     return `${verb} ${targets}`;
   }
-  const unit = side === "from" ? "added" : "removed";
+  const unit = side === "from" ? "added lines" : "removed lines";
   return `${keptLines}/${sideTotal} ${unit} ${verb} ${targets}`;
 }
