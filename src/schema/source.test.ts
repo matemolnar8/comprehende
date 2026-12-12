@@ -134,14 +134,20 @@ describe("isLinePinned", () => {
 });
 
 describe("groupSourceIds", () => {
-  it("collects inline citations when group.sources is omitted", () => {
+  it("collects inline citations from all group prose fields when group.sources is omitted", () => {
     assert.deepEqual(
       groupSourceIds({
         ...group,
-        why: "[#24](source:s1) asks for a retry.",
         summary: "Adds retry logic.",
+        attention: { kind: "contract", note: "Capped per [review](source:s1)." },
+        questions: ["Does [the ticket](source:s2) require jitter?"],
+        focus: [
+          { path: "src/retry.ts", side: "new", start: 1, end: 5, caption: "See [PR](source:s3)." },
+        ],
+        notes: [{ path: "src/retry.ts", side: "new", line: 3, body: "From [comment](source:s4)." }],
+        fileNotes: { "src/retry.ts": "Matches [spec](source:s5)." },
       }),
-      ["s1"],
+      ["s1", "s2", "s3", "s4", "s5"],
     );
   });
 
@@ -149,11 +155,11 @@ describe("groupSourceIds", () => {
     assert.deepEqual(
       groupSourceIds({
         ...group,
-        sources: ["s2"],
+        sources: ["s3", "s2"],
         why: "[#24](source:s1) asks for a retry, matching [the earlier note](source:s2).",
         summary: "Adds retry logic for [#24](source:s1).",
       }),
-      ["s2", "s1"],
+      ["s3", "s2", "s1"],
     );
   });
 });

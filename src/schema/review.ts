@@ -253,7 +253,7 @@ const groupSchema = z.strictObject(
       "Short name of the independent story this group belongs to. Same name = same story. Different names could have been separate PRs.",
     ).optional(),
     sources: stringList(
-      "Ids of document sources this group names, even when the prose does not cite them inline.",
+      "Ids of document sources this group uses without citing them inline; inline citations attach on their own.",
     ),
     suggestedOrder: z
       .number({ error: "must be a finite number" })
