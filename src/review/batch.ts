@@ -104,7 +104,7 @@ function skipReason(file: DiffFile, digest: DigestFile | undefined): SkipReason 
   if (digest.mirrorOf !== undefined) {
     return { kind: "mirror", of: digest.mirrorOf };
   }
-  if ((digest.kind === "rename" || digest.kind === "copy") && digest.added + digest.removed === 0) {
+  if (digest.kind === "rename" || digest.kind === "copy") {
     return { kind: digest.kind };
   }
   if (digest.kind === "move" || digest.kind === "generated") {

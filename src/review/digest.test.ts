@@ -96,7 +96,7 @@ describe("buildDigest", () => {
     assert.equal(digest.files[2]?.mirrorOf, undefined);
   });
 
-  it("prefers rename over test and skips binaries", () => {
+  it("prefers pure rename over test and skips binaries", () => {
     const digest = buildDigest([
       file("a.test.ts", [], {
         oldPath: "b.test.ts",
@@ -107,6 +107,79 @@ describe("buildDigest", () => {
     ]);
     assert.equal(digest.files.length, 1);
     assert.equal(digest.files[0]?.kind, "rename");
+    assert.equal(isMechanicalFile(digest.files[0] as DigestFile), true);
+  });
+
+  it("classifies pure copies as copy and edited renames/copies by content kind", () => {
+    const digest = buildDigest([
+      file("src/copy.ts", [], {
+        oldPath: "src/orig.ts",
+        status: "renamed",
+        relocation: { kind: "copy", similarity: 100 },
+      }),
+      file("src/edited-rename.ts", [hunk("src/edited-rename.ts", 1, 1, [del("a"), add("b")])], {
+        oldPath: "src/old.ts",
+        status: "renamed",
+        relocation: { kind: "rename", similarity: 70 },
+      }),
+      file("src/edited.test.ts", [hunk("src/edited.test.ts", 1, 1, [add("it()")])], {
+        oldPath: "src/old.test.ts",
+        status: "renamed",
+        relocation: { kind: "rename", similarity: 80 },
+      }),
+      file("docs/edited.md", [hunk("docs/edited.md", 1, 1, [add("note")])], {
+        oldPath: "docs/old.md",
+        status: "renamed",
+        relocation: { kind: "rename", similarity: 85 },
+      }),
+      file("src/edited-copy.ts", [hunk("src/edited-copy.ts", 1, 1, [add("extra")])], {
+        oldPath: "src/orig.ts",
+        status: "renamed",
+        relocation: { kind: "copy", similarity: 90 },
+      }),
+      file("schema/out.schema.json", [hunk("schema/out.schema.json", 1, 1, [add('"a": 1')])], {
+        oldPath: "schema/old.schema.json",
+        status: "renamed",
+        relocation: { kind: "rename", similarity: 60 },
+        generated: true,
+      }),
+    ]);
+
+    const byPath = new Map(digest.files.map((item) => [item.path, item]));
+    const pureCopy = byPath.get("src/copy.ts");
+    const editedRename = byPath.get("src/edited-rename.ts");
+    const editedTest = byPath.get("src/edited.test.ts");
+    const editedDocs = byPath.get("docs/edited.md");
+    const editedCopy = byPath.get("src/edited-copy.ts");
+    const editedGen = byPath.get("schema/out.schema.json");
+    assert.ok(pureCopy && editedRename && editedTest && editedDocs && editedCopy && editedGen);
+
+    assert.equal(pureCopy.kind, "copy");
+    assert.equal(pureCopy.oldPath, "src/orig.ts");
+    assert.equal(isMechanicalFile(pureCopy), true);
+
+    assert.equal(editedRename.kind, "logic");
+    assert.equal(editedRename.oldPath, "src/old.ts");
+    assert.equal(isMechanicalFile(editedRename), false);
+
+    assert.equal(editedTest.kind, "test");
+    assert.equal(editedTest.pairsWith, "src/edited");
+    assert.equal(isMechanicalFile(editedTest), false);
+
+    assert.equal(editedDocs.kind, "docs");
+    assert.equal(isMechanicalFile(editedDocs), false);
+
+    assert.equal(editedCopy.kind, "logic");
+    assert.equal(editedCopy.oldPath, "src/orig.ts");
+    assert.equal(isMechanicalFile(editedCopy), false);
+
+    assert.equal(editedGen.kind, "generated");
+    assert.equal(isMechanicalFile(editedGen), true);
+
+    const text = formatDigest(digest, "base...head");
+    assert.match(text, /- src\/copy\.ts · renamed \+0\/-0 · copy · was src\/orig\.ts/);
+    assert.match(text, /- src\/edited-rename\.ts · renamed \+1\/-1 · logic · was src\/old\.ts/);
+    assert.match(text, /- src\/edited-copy\.ts · renamed \+1\/-0 · logic · was src\/orig\.ts/);
   });
 
   it("collapses a directory of mechanical files with pure renames into one ref", () => {
