@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it } from "vite-plus/test";
-import { parseReviewDocument, parseReviewJson } from "./parse.ts";
+import { parseReviewDocument, parseReviewJson, parseReviewJsonForValidate } from "./parse.ts";
 import { legacyLookForErrors } from "./review.ts";
 import { reviewFileBody, storedDocument } from "../review/write.ts";
 import { skillPaths } from "./skill-paths.ts";
@@ -723,6 +723,54 @@ describe("parseReviewDocument", () => {
           reserved,
         );
       }
+    }
+  });
+
+  it("preserves the JSON.parse syntax error detail and position", () => {
+    const result = parseReviewJson('{\n  "version": 1,\n  "title": "Test",\n}\n');
+    assert.equal(result.ok, false);
+    if (!result.ok) {
+      assert.equal(result.errors.length, 1);
+      assert.match(result.errors[0] ?? "", /^review document is not valid JSON: /);
+      assert.match(result.errors[0] ?? "", /position \d+|line \d+/i);
+    }
+  });
+
+  it("extracts a partial review on schema failure when source and groups are readable", () => {
+    const withPartial = parseReviewJsonForValidate(
+      JSON.stringify({
+        version: 1,
+        source: { baseRef: "main", headRef: "HEAD" },
+        size: "huge",
+        title: "Untitled",
+        groups: [
+          {
+            id: "g1",
+            title: "CLI",
+            summary: "Adds a command.",
+            suggestedOrder: 0,
+            hunkRefs: ["src/app.ts@1+1", "@1+2"],
+          },
+        ],
+      }),
+    );
+    assert.equal(withPartial.ok, false);
+    if (!withPartial.ok) {
+      assert.ok(withPartial.partial !== undefined);
+      assert.deepEqual(withPartial.partial.document.source, { baseRef: "main", headRef: "HEAD" });
+      assert.deepEqual(withPartial.partial.document.groups[0]?.hunkRefs, [
+        { path: "src/app.ts", oldStart: 1, newStart: 1 },
+      ]);
+      assert.equal(withPartial.partial.draft.title, "Untitled");
+      assert.equal(withPartial.partial.draft.summary, undefined);
+    }
+
+    const noGroups = parseReviewJsonForValidate(
+      JSON.stringify({ version: 1, source: { baseRef: "main", headRef: "HEAD" }, groups: "bad" }),
+    );
+    assert.equal(noGroups.ok, false);
+    if (!noGroups.ok) {
+      assert.equal(noGroups.partial, undefined);
     }
   });
 });

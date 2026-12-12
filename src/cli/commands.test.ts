@@ -17,9 +17,12 @@ import {
 } from "./commands.ts";
 import { run } from "./main.ts";
 import { git } from "../git/exec.ts";
+import { coverReview } from "../review/coverage.ts";
 import { skeletonPaths } from "../review/skeleton.ts";
+import { reviewFileBody } from "../review/write.ts";
 import { formatStoredHunkRef } from "../schema/identity.ts";
 import { isLockfilePath } from "../schema/lockfile.ts";
+import type { ReviewDocument } from "../schema/types.ts";
 import { createExampleRepo, SECRET_ADD } from "../test/example-repo.ts";
 import { initEmptyRepo } from "../test/init-repo.ts";
 import { createLockfileRepo, LOCKFILE_SECRET } from "../test/lockfile-repo.ts";
@@ -35,66 +38,80 @@ afterAll(() => {
 });
 
 describe("cmdReview git work", { concurrent: false }, () => {
-  itWithGitLog("pins the range once and writes a skeleton validate accepts", async () => {
-    const root = await mkdtemp(join(tmpdir(), "comprehende-review-git-"));
-    roots.push(root);
-    const repo = await createExampleRepo(join(root, "repo"));
-    const index = await cmdIndex(repo.root, repo.base, repo.head);
-    const dataPath = join(root, "out", "review.json");
+  itWithGitLog(
+    "pins the range once and writes a skeleton validate rejects until filled",
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), "comprehende-review-git-"));
+      roots.push(root);
+      const repo = await createExampleRepo(join(root, "repo"));
+      const index = await cmdIndex(repo.root, repo.base, repo.head);
+      const dataPath = join(root, "out", "review.json");
 
-    await withGitLog(join(root, "shim"), async (log) => {
-      const { document, index: reviewed } = await cmdReview(repo.root, dataPath, repo.base, "main");
-      const calls = await log.read();
-      assert.deepEqual(tally(calls), {
-        revParse: 2,
-        nameOnly: 1,
-        nameStatus: 0,
-        unified: 1,
-        numstat: 0,
-        grep: 0,
-        mergeBase: 0,
-        other: 0,
-      });
-      assert.deepEqual(
-        calls
-          .filter((argv) => gitCommand(argv) === "rev-parse")
-          .map((argv) => argv.at(-1))
-          .sort((a, b) => (a ?? "").localeCompare(b ?? "")),
-        [`${repo.base}^{commit}`, "main^{commit}"].sort((a, b) => a.localeCompare(b)),
-      );
-      const unified = calls.find((argv) => gitCommand(argv) === "diff" && argv.includes("-U3"));
-      assert.equal(
-        unified?.find((arg) => arg.includes("...")),
-        `${repo.base}...${repo.head}`,
-      );
-      assert.equal(document.source.baseRef, repo.base);
-      assert.equal(document.source.headRef, "main");
-      assert.equal(document.source.range, `${repo.base}...main`);
-      assert.deepEqual(reviewed.hunks, index.hunks);
-      assert.deepEqual(reviewed.skipped, index.skipped);
-      assert.deepEqual(
-        document.groups[0]?.hunkRefs,
-        skeletonPaths(index).map((path) => ({ path })),
-      );
-      assert.ok(
-        reviewed.skipped.some((item) => item.path === "assets/dot.bin" && item.reason === "binary"),
-      );
+      await withGitLog(join(root, "shim"), async (log) => {
+        const { document, index: reviewed } = await cmdReview(
+          repo.root,
+          dataPath,
+          repo.base,
+          "main",
+        );
+        const calls = await log.read();
+        assert.deepEqual(tally(calls), {
+          revParse: 2,
+          nameOnly: 1,
+          nameStatus: 0,
+          unified: 1,
+          numstat: 0,
+          grep: 0,
+          mergeBase: 0,
+          other: 0,
+        });
+        assert.deepEqual(
+          calls
+            .filter((argv) => gitCommand(argv) === "rev-parse")
+            .map((argv) => argv.at(-1))
+            .sort((a, b) => (a ?? "").localeCompare(b ?? "")),
+          [`${repo.base}^{commit}`, "main^{commit}"].sort((a, b) => a.localeCompare(b)),
+        );
+        const unified = calls.find((argv) => gitCommand(argv) === "diff" && argv.includes("-U3"));
+        assert.equal(
+          unified?.find((arg) => arg.includes("...")),
+          `${repo.base}...${repo.head}`,
+        );
+        assert.equal(document.source.baseRef, repo.base);
+        assert.equal(document.source.headRef, "main");
+        assert.equal(document.source.range, `${repo.base}...main`);
+        assert.deepEqual(reviewed.hunks, index.hunks);
+        assert.deepEqual(reviewed.skipped, index.skipped);
+        assert.deepEqual(
+          document.groups[0]?.hunkRefs,
+          skeletonPaths(index).map((path) => ({ path })),
+        );
+        assert.ok(
+          reviewed.skipped.some(
+            (item) => item.path === "assets/dot.bin" && item.reason === "binary",
+          ),
+        );
 
-      await log.clear();
-      const validated = await cmdValidate(repo.root, dataPath);
-      assert.deepEqual(validated.document, document);
-      assert.deepEqual(tally(await log.read()), {
-        revParse: 2,
-        nameOnly: 1,
-        nameStatus: 0,
-        unified: 1,
-        numstat: 0,
-        grep: 0,
-        mergeBase: 0,
-        other: 0,
+        await log.clear();
+        await assert.rejects(() => cmdValidate(repo.root, dataPath), /draft:/);
+        assert.deepEqual(tally(await log.read()), {
+          revParse: 2,
+          nameOnly: 1,
+          nameStatus: 0,
+          unified: 1,
+          numstat: 0,
+          grep: 0,
+          mergeBase: 0,
+          other: 0,
+        });
+
+        const filled = fillDraft(document);
+        await writeFile(dataPath, reviewFileBody(filled));
+        const validated = await cmdValidate(repo.root, dataPath);
+        assert.deepEqual(validated.document, filled);
       });
-    });
-  });
+    },
+  );
 
   itWithGitLog("stubs lockfiles from one covering diff", async () => {
     const root = await mkdtemp(join(tmpdir(), "comprehende-review-lock-"));
@@ -130,6 +147,8 @@ describe("cmdReview git work", { concurrent: false }, () => {
         ),
       );
       assert.ok(index.skipped.some((item) => item.path === "bun.lockb"));
+      await assert.rejects(() => cmdValidate(repo.root, dataPath), /draft:/);
+      await writeFile(dataPath, reviewFileBody(fillDraft(document)));
       await cmdValidate(repo.root, dataPath);
     });
   });
@@ -374,7 +393,7 @@ describe("cmdReview git work", { concurrent: false }, () => {
     assert.match(patch, /"helpers"/);
   });
 
-  it("pregroups a draft that validate accepts", async () => {
+  it("pregroups a covering draft that validate rejects until stub prose is filled", async () => {
     const root = await mkdtemp(join(tmpdir(), "comprehende-pregroup-"));
     roots.push(root);
     const repo = await createExampleRepo(join(root, "repo"));
@@ -382,6 +401,11 @@ describe("cmdReview git work", { concurrent: false }, () => {
     const { document } = await cmdPregroup(repo.root, dataPath, repo.base, repo.head);
     assert.ok(document.groups.some((group) => group.id === "change"));
     assert.ok(document.groups.some((group) => group.id === "mechanical"));
+    const { coverage } = await coverReview(repo.root, document);
+    assert.equal(coverage.unassigned.length, 0);
+    assert.equal(coverage.stale.length, 0);
+    await assert.rejects(() => cmdValidate(repo.root, dataPath), /draft:/);
+    await writeFile(dataPath, reviewFileBody(fillDraft(document)));
     await cmdValidate(repo.root, dataPath);
   });
 
@@ -414,6 +438,8 @@ describe("cmdReview git work", { concurrent: false }, () => {
     const refs = document.groups.flatMap((group) => group.hunkRefs.map(formatStoredHunkRef));
     assert.ok(refs.length > 0);
     assert.deepEqual(refs.filter(isLockfilePath), []);
+    await assert.rejects(() => cmdValidate(repo.root, dataPath), /draft:/);
+    await writeFile(dataPath, reviewFileBody(fillDraft(document)));
     await cmdValidate(repo.root, dataPath);
   });
 
@@ -446,6 +472,11 @@ describe("cmdReview git work", { concurrent: false }, () => {
       assert.match(result.digest, /^# Batch 1 of 1 · \d+ files · \d+ changed lines$/m);
       assert.match(result.digest, /^diff --git a\/src\/types\.ts/m);
       assert.match(result.digest, /# Last batch$/);
+      const { coverage } = await coverReview(repo.root, result.document);
+      assert.equal(coverage.unassigned.length, 0);
+      assert.equal(coverage.stale.length, 0);
+      await assert.rejects(() => cmdValidate(repo.root, dataPath), /draft:/);
+      await writeFile(dataPath, reviewFileBody(fillDraft(result.document)));
       await cmdValidate(repo.root, dataPath);
     });
   });
@@ -467,6 +498,11 @@ describe("cmdReview git work", { concurrent: false }, () => {
     );
     assert.doesNotMatch(result.digest, /^# Batch 1 of /m);
     assert.doesNotMatch(result.digest, /^diff --git /m);
+    const { coverage } = await coverReview(repo.root, result.document);
+    assert.equal(coverage.unassigned.length, 0);
+    assert.equal(coverage.stale.length, 0);
+    await assert.rejects(() => cmdValidate(repo.root, dataPath), /draft:/);
+    await writeFile(dataPath, reviewFileBody(fillDraft(result.document)));
     await cmdValidate(repo.root, dataPath);
   });
 
@@ -532,6 +568,51 @@ describe("cmdReview git work", { concurrent: false }, () => {
     assert.match(
       withDigest.stderr,
       new RegExp(`wrote draft {2}${digestPath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`),
+    );
+  });
+
+  it("reports schema, coverage, stale candidates, and draft errors in a single validate pass", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-validate-single-pass-"));
+    roots.push(root);
+    const repo = await createExampleRepo(join(root, "repo"));
+    const dataPath = join(root, "review.json");
+    await writeFile(
+      dataPath,
+      JSON.stringify(
+        {
+          version: 1,
+          source: { baseRef: repo.base, headRef: repo.head },
+          size: "huge",
+          title: "Untitled",
+          summary: "Updates the example repo.",
+          groups: [
+            {
+              id: "app",
+              title: "App",
+              summary: "   ",
+              suggestedOrder: 0,
+              hunkRefs: ["src/app.ts@99+99"],
+            },
+          ],
+        },
+        null,
+        2,
+      ),
+    );
+    await assert.rejects(
+      () => cmdValidate(repo.root, dataPath),
+      (error: unknown) => {
+        assert.ok(error instanceof Error);
+        assert.match(error.message, /size must be one of/);
+        assert.match(error.message, /coverage: \d+ hunk\(s\) are not referenced/);
+        assert.match(
+          error.message,
+          /src\/app\.ts@99\+99 · live: src\/app\.ts@97\+97, src\/app\.ts@1\+1/,
+        );
+        assert.match(error.message, /title still has draft placeholder "Untitled"/);
+        assert.match(error.message, /group "app" summary is empty/);
+        return true;
+      },
     );
   });
 
@@ -636,6 +717,18 @@ describe("cmdReview git work", { concurrent: false }, () => {
     assert.match(missingPreviousUrl, /^http:\/\/127\.0\.0\.1:\d+$/);
   });
 });
+
+function fillDraft(document: ReviewDocument): ReviewDocument {
+  return {
+    ...document,
+    title: "Example review",
+    summary: "Summarizes the changes in the example range.",
+    groups: document.groups.map(({ why: _why, ...group }) => ({
+      ...group,
+      summary: `Covers the ${group.id} group.`,
+    })),
+  };
+}
 
 type GitLog = {
   read: () => Promise<string[][]>;
