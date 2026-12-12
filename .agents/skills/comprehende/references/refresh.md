@@ -1,16 +1,20 @@
 # Refresh
 
-Carry an existing review over to new commits or a rebase. Prose for a hunk that did not change stays as it is; only the groups the report names get new words. `<cli>` is the CLI command SKILL.md uses: the pinned `npx` command, or the local executable the user named. In PowerShell, `references/powershell.md` replaces the block below.
+Carry an existing review over to new commits or a rebase. Prose for a hunk that did not change stays as it is; only the groups the report names get new words. `<cli>` is the CLI command SKILL.md uses: the pinned `npx` command, or the local executable the user named. In PowerShell, `references/powershell.md` replaces the blocks below.
 
-1. One shell call: copy the previous document into a fresh directory, fetch the refs, refresh, and print the document. The previous document is the `review.json` the user names, or the `document` field of a hosted export's `api/review.json`. For a local `review.json`, replace the `node -e` line with `cp "<path>" "$REVIEW_DIR/review.json" && \` (or set `REVIEW_DIR="<path>"` to the literal directory this session already wrote and drop the `mktemp` and copy lines). The refs default to the document's own `baseRef` and `headRef`, resolved again; pass `--head` or `--base` when the user names another. When the lower layer of a stack has merged and this request is still open, pass `--base` with the base branch the forge now reports.
+The previous document is the `review.json` the user names, or the `document` field of a hosted export's `api/review.json`. Copy it into a fresh directory first:
+
+```sh
+REVIEW_DIR=$(mktemp -d) && echo "$REVIEW_DIR" && node -e 'fetch(process.argv[1]).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((j) => require("fs").writeFileSync(process.argv[2], JSON.stringify(j.document, null, 2)))' "<site-url>/api/review.json" "$REVIEW_DIR/review.json"
+```
+
+1. One shell call: fetch the refs, refresh, and print the document. The refs default to the document's own `baseRef` and `headRef`, resolved again; pass `--head` or `--base` when the user names another. When the lower layer of a stack has merged and this request is still open, pass `--base` with the base branch the forge now reports.
 
    ```sh
-   REVIEW_DIR=$(mktemp -d) && echo "$REVIEW_DIR" && \
-     node -e 'const u = new URL(process.argv[1]); u.hash = ""; u.search = ""; let p = u.pathname; while (p.endsWith("/")) p = p.slice(0, -1); for (const s of ["/index.html", "/api/review.json"]) if (p.endsWith(s)) p = p.slice(0, -s.length); u.pathname = p + "/api/review.json"; fetch(u).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((j) => require("fs").writeFileSync(process.argv[2], JSON.stringify(j.document, null, 2)))' "<site-url>" "$REVIEW_DIR/review.json" && \
-     git fetch --quiet <remote> && {
-       <cli> refresh --data "$REVIEW_DIR/review.json"
-       cat "$REVIEW_DIR/review.json"
-     }
+   git fetch --quiet <remote> && {
+     <cli> refresh --data "$REVIEW_DIR/review.json"
+     cat "$REVIEW_DIR/review.json"
+   }
    ```
 
    `refresh` keeps a hunk whose path and changed lines are the same, wherever it now starts, and re-points its ref. A hunk edited in place (same file, same region, other lines) is `changed` and keeps its group; when only whitespace moved it is `reformat`. A ref whose hunk left the diff is dropped. Every hunk no group covers lands in a draft `update` group with stub prose, and so does every new hunk under a directory ref. A focus range or note follows a `same` hunk to its new lines. One on a `changed` or `reformat` hunk is dropped, and the report names its group; one on a `gone` hunk is dropped. A file note stays while every hunk of its file is `same`. When its file gains, edits, or loses a hunk, the note is dropped and the report counts it; one on a file that left the diff is dropped. The report prints the new commit subjects, one line per file whose hunks changed (`new`, `changed`, `reformat`, `same`, `gone`, and the groups it sits in), per group what moved, and a `read:` line when there are `new` or `changed` hunks (inlining their numbered patches up to `# End of delta` when they fit in one tool result, or listing the `show` command to fetch them). "nothing to refresh" means the refs still resolve to the commits the document names: fetch the right remote or name the head, then run it again. Done when the report and the document are in context.

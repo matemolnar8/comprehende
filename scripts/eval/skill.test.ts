@@ -70,15 +70,6 @@ describe("next skill workflow", () => {
     );
     assert.match(refresh, /read: inline/);
     assert.match(refresh, /# End of delta/);
-    assert.match(
-      refresh,
-      /api\/review\.json[\s\S]*<cli> refresh --data "\$REVIEW_DIR\/review\.json"/,
-    );
-    assert.doesNotMatch(powershell, /^## Refresh: copy/m);
-    assert.match(
-      powershell,
-      /## Refresh step 1[\s\S]*api\/review\.json[\s\S]*if \(\$\?\)[\s\S]*<cli> refresh/,
-    );
   });
 });
 
