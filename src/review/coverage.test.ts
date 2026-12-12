@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterAll, describe, it } from "vite-plus/test";
 import { rmSync } from "node:fs";
 import { readHunkIndex } from "../git/diff.ts";
-import { coverReview, dirRefErrors, joinCoverage } from "./coverage.ts";
+import { coverReview, coverageErrors, dirRefErrors, joinCoverage } from "./coverage.ts";
 import { cmdValidate } from "../cli/commands.ts";
 import { reviewFileBody, writeCoveringDocument } from "../test/covering-document.ts";
 import { createExampleRepo, SECRET_ADD, SECRET_DEL } from "../test/example-repo.ts";
@@ -265,6 +265,32 @@ describe("coverage join", () => {
     );
     assert.equal(coverage.groups[0]?.hunks.length, 2);
     assert.equal(coverage.assignedHunks, 2);
+  });
+
+  it("prints live candidate hunk refs beside each stale ref when the path has live hunks", () => {
+    const renamed = hunk("src/helpers.ts", 4, 4, { oldPath: "src/util.ts" });
+    const live = [hunk("a.ts", 1, 10), hunk("a.ts", 40, 55), renamed];
+    const coverage = joinCoverage(
+      doc([
+        { path: "a.ts", oldStart: 9, newStart: 9 },
+        { path: "src/helpers.ts", oldStart: 4, newStart: 4 },
+        { path: "src/util.ts", oldStart: 4, newStart: 4 },
+        { path: "missing.ts", oldStart: 2, newStart: 2 },
+        { dir: "gone/" },
+      ]),
+      live,
+    );
+    const errors = coverageErrors(coverage);
+    const stale = errors.find((error) => error.startsWith("stale:"));
+    assert.ok(stale !== undefined);
+    assert.match(stale, /^ {2}a\.ts@9\+9 · live: a\.ts@1\+10, a\.ts@40\+55$/m);
+    assert.match(
+      stale,
+      /^ {2}src\/helpers\.ts@4\+4 · live: src\/util\.ts -> src\/helpers\.ts@4\+4$/m,
+    );
+    assert.match(stale, /^ {2}src\/util\.ts@4\+4 · live: src\/util\.ts -> src\/helpers\.ts@4\+4$/m);
+    assert.match(stale, /^ {2}missing\.ts@2\+2$/m);
+    assert.match(stale, /^ {2}gone\/$/m);
   });
 });
 

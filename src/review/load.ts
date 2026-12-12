@@ -3,12 +3,18 @@ import { isAbsolute, resolve } from "node:path";
 import { parseReviewJson } from "../schema/parse.ts";
 import type { ReviewDocument } from "../schema/types.ts";
 
+export async function readDocumentText(dataPath: string): Promise<string> {
+  return decodeText(await readFile(dataPath));
+}
+
+export function formatParseErrors(errors: readonly string[]): string {
+  return `invalid review document:\n${errors.map((error) => `  - ${error}`).join("\n")}`;
+}
+
 export async function loadDocument(dataPath: string): Promise<ReviewDocument> {
-  const parsed = parseReviewJson(decodeText(await readFile(dataPath)));
+  const parsed = parseReviewJson(await readDocumentText(dataPath));
   if (!parsed.ok) {
-    throw new Error(
-      `invalid review document:\n${parsed.errors.map((error) => `  - ${error}`).join("\n")}`,
-    );
+    throw new Error(formatParseErrors(parsed.errors));
   }
   return parsed.document;
 }

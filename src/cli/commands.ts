@@ -24,7 +24,18 @@ import {
   readingPlan,
 } from "../review/batch.ts";
 import { digestDirOf, formatDigest, isMechanicalFile } from "../review/digest.ts";
-import { loadDocument, resolveCliPath } from "../review/load.ts";
+import {
+  DRAFT_GROUP_STUB,
+  DRAFT_PREGROUP_WHY,
+  draftStubErrors,
+  type DraftCheckTarget,
+} from "../review/draft.ts";
+import {
+  formatParseErrors,
+  loadDocument,
+  readDocumentText,
+  resolveCliPath,
+} from "../review/load.ts";
 import { commentPinErrors, staleCommentPins } from "../review/pins.ts";
 import { numberedPatch } from "../review/show.ts";
 import { formatRefresh, legacyLookForLine, refreshDocument } from "../review/refresh.ts";
@@ -33,6 +44,7 @@ import { writeDocument } from "../review/write.ts";
 import { listNewSubjects } from "../git/log.ts";
 import { parseHunkRefString } from "../schema/identity.ts";
 import { isLockfilePath } from "../schema/lockfile.ts";
+import { parseReviewJsonForValidate } from "../schema/parse.ts";
 import { legacyLookForErrors } from "../schema/review.ts";
 import { sourceCitationErrors } from "../schema/source.ts";
 import {
@@ -76,7 +88,38 @@ export async function cmdValidate(
   cwd: string,
   dataPath: string,
 ): Promise<{ document: ReviewDocument; warnings: string[]; assignedHunks: number }> {
-  const document = await loadDocument(dataPath);
+  const parsed = parseReviewJsonForValidate(await readDocumentText(dataPath));
+  if (!parsed.ok) {
+    const errors = [formatParseErrors(parsed.errors)];
+    if (parsed.partial !== undefined) {
+      try {
+        const live = await validateDocumentLive(
+          cwd,
+          parsed.partial.document,
+          parsed.partial.draft,
+          false,
+        );
+        errors.push(...live.errors);
+      } catch (error) {
+        errors.push(error instanceof Error ? error.message : String(error));
+      }
+    }
+    throw new Error(errors.join("\n\n"));
+  }
+  const { document } = parsed;
+  const { errors, assignedHunks } = await validateDocumentLive(cwd, document);
+  if (errors.length > 0) {
+    throw new Error(errors.join("\n\n"));
+  }
+  return { document, warnings: [], assignedHunks };
+}
+
+async function validateDocumentLive(
+  cwd: string,
+  document: ReviewDocument,
+  draft: DraftCheckTarget = document,
+  includeCitations = true,
+): Promise<{ errors: string[]; assignedHunks: number }> {
   const resolved = await resolveSource(cwd, document.source.baseRef, document.source.headRef);
   const [{ files, coverage }, pins] = await Promise.all([
     coverReview(cwd, document, resolved, { moved: documentHasDirRef(document) }),
@@ -87,14 +130,12 @@ export async function cmdValidate(
     ...dirRefErrors(coverage, files),
     ...anchorErrors(coverage),
     ...fileNoteErrors(coverage),
-    ...sourceCitationErrors(document),
+    ...(includeCitations ? sourceCitationErrors(document) : []),
     ...commentPinErrors(pins),
     ...legacyLookForErrors(document),
+    ...draftStubErrors(draft),
   ];
-  if (errors.length > 0) {
-    throw new Error(errors.join("\n\n"));
-  }
-  return { document, warnings: [], assignedHunks: coverage.assignedHunks };
+  return { errors, assignedHunks: coverage.assignedHunks };
 }
 
 /** One line per file. No patch text. Group from this; fetch patch with show. */
@@ -269,8 +310,8 @@ export async function cmdPregroup(
     groups.push({
       id: "change",
       title: "Change",
-      why: "Draft: the change minus repeats and mechanical files. Split by concern.",
-      summary: "Fill this group.",
+      why: DRAFT_PREGROUP_WHY.change,
+      summary: DRAFT_GROUP_STUB,
       suggestedOrder: 0,
       hunkRefs: change,
     });
@@ -279,8 +320,8 @@ export async function cmdPregroup(
     groups.push({
       id: `mirrors-${n + 1}`,
       title: "Same change in several files",
-      why: `Draft: the same change as in ${root}. Read one, skip the rest.`,
-      summary: "Fill this group.",
+      why: DRAFT_PREGROUP_WHY.mirror(root),
+      summary: DRAFT_GROUP_STUB,
       suggestedOrder: groups.length,
       hunkRefs: [...new Set(paths)],
     });
@@ -289,8 +330,8 @@ export async function cmdPregroup(
     groups.push({
       id: "mechanical",
       title: "Mechanical",
-      why: "Draft: renames, copies, moves, or generated output. Say what the reader can skip.",
-      summary: "Fill this group.",
+      why: DRAFT_PREGROUP_WHY.mechanical,
+      summary: DRAFT_GROUP_STUB,
       suggestedOrder: groups.length,
       hunkRefs: [...new Set(mechanical)],
     });

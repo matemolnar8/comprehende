@@ -36,6 +36,7 @@ export type ReviewCoverage = {
   groups: GroupCoverage[];
   unassigned: LiveHunk[];
   stale: ReviewHunkRef[];
+  liveByPath: ReadonlyMap<string, readonly LiveHunk[]>;
   totalHunks: number;
   assignedHunks: number;
 };
@@ -124,6 +125,7 @@ export function joinCoverage(document: ReviewDocument, live: LiveHunk[]): Review
     groups,
     unassigned,
     stale: allStale,
+    liveByPath,
     totalHunks: live.length,
     assignedHunks: assignedKeys.size,
   };
@@ -140,10 +142,42 @@ export function coverageErrors(coverage: ReviewCoverage): string[] {
   }
   if (coverage.stale.length > 0) {
     errors.push(
-      `stale: ${coverage.stale.length} ref(s) do not match the live git diff:\n${formatRefs(coverage.stale)}`,
+      `stale: ${coverage.stale.length} ref(s) do not match the live git diff:\n${formatStaleRefs(coverage)}`,
     );
   }
   return errors;
+}
+
+function formatStaleRefs(coverage: ReviewCoverage): string {
+  return coverage.stale
+    .map((ref) => {
+      const formatted = formatStoredHunkRef(ref);
+      const candidates = staleCandidates(coverage, ref);
+      if (candidates.length === 0) {
+        return `  ${formatted}`;
+      }
+      return `  ${formatted} · live: ${candidates.map((hunk) => formatStoredHunkRef(toHunkRef(hunk))).join(", ")}`;
+    })
+    .join("\n");
+}
+
+function staleCandidates(coverage: ReviewCoverage, ref: ReviewHunkRef): readonly LiveHunk[] {
+  if (isDirHunkRef(ref)) {
+    return [];
+  }
+  const byPath = coverage.liveByPath.get(ref.path);
+  if (byPath !== undefined && byPath.length > 0) {
+    return byPath;
+  }
+  const byOldPath: LiveHunk[] = [];
+  for (const hunks of coverage.liveByPath.values()) {
+    for (const hunk of hunks) {
+      if (hunk.oldPath === ref.path) {
+        byOldPath.push(hunk);
+      }
+    }
+  }
+  return byOldPath;
 }
 
 function refMatches(

@@ -18,6 +18,7 @@ import {
   reviewFileBody,
 } from "../test/covering-document.ts";
 import { createExampleRepo } from "../test/example-repo.ts";
+import { coverReview } from "./coverage.ts";
 import { formatRefresh, matchHunks, refreshDocument } from "./refresh.ts";
 
 const roots: string[] = [];
@@ -271,7 +272,7 @@ describe("refreshDocument", () => {
 });
 
 describe("cmdRefresh", () => {
-  it("carries a review over a new commit and validate accepts the result", async () => {
+  it("carries a review over a new commit, exports the draft, and validate rejects the update stub until filled", async () => {
     const root = await mkdtemp(join(tmpdir(), "comprehende-refresh-"));
     roots.push(root);
     const repo = await createExampleRepo(join(root, "repo"));
@@ -346,7 +347,25 @@ describe("cmdRefresh", () => {
 
     const written = parseReviewJson(await readFile(dataPath, "utf8"));
     assert.equal(written.ok, true, written.ok ? "" : written.errors.join("\n"));
-    const validated = await cmdValidate(repo.root, dataPath);
+    const { coverage } = await coverReview(repo.root, document);
+    assert.equal(coverage.unassigned.length, 0);
+    assert.equal(coverage.stale.length, 0);
+    await assert.rejects(
+      () => cmdValidate(repo.root, dataPath),
+      /draft:.*group "update" summary still has draft placeholder/s,
+    );
+
+    const filledPath = join(root, "review-filled.json");
+    const filled = {
+      ...document,
+      groups: document.groups.map(({ why, ...group }) =>
+        group.id === "update"
+          ? { ...group, summary: "Adds `src/extra.ts` flag export." }
+          : { ...group, ...(why === undefined ? {} : { why }) },
+      ),
+    };
+    await writeFile(filledPath, reviewFileBody(filled));
+    const validated = await cmdValidate(repo.root, filledPath);
     assert.equal(validated.document.groups.length, document.groups.length);
 
     const kept = `review.${shortSha(before.source.headSha ?? "")}.json`;
