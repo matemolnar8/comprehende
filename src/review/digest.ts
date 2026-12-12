@@ -80,6 +80,7 @@ export function buildDigest(files: readonly DiffFile[]): ChangeDigest {
     .map((file) => ({ file, digest: digestFile(file, renamedToPath) }));
   markMirrors(listed);
   const digests = listed.map(({ digest }) => digest);
+  markPairs(digests);
   markReplaces(digests);
   return {
     files: digests,
@@ -133,10 +134,6 @@ function digestFile(file: DiffFile, renamedToPath: ReadonlyMap<string, string>):
   }
   if (movedTo !== undefined) {
     digest.movedTo = movedTo;
-  }
-  const pair = pairTarget(file.path, digest.kind);
-  if (pair !== undefined) {
-    digest.pairsWith = pair;
   }
   return digest;
 }
@@ -241,12 +238,47 @@ function pairTarget(path: string, kind: DigestKind): string | undefined {
   const base = slash === -1 ? path : path.slice(slash + 1);
   const stem = base
     .replace(/\.(test|spec)(\.[a-z]+)?$/i, "")
-    .replace(/^test_/, "")
+    .replace(/^test_(.+?)(?:\.[a-z]+)?$/i, "$1")
     .replace(/_test(\.[a-z]+)?$/i, "");
-  if (stem === base) {
+  if (stem === base || stem === "") {
     return undefined;
   }
   return `${dir}${stem}`;
+}
+
+/** Pair a test file only when a non-test code file with the same directory and stem is in the diff. */
+function markPairs(digests: DigestFile[]): void {
+  const nonTestStems = new Set<string>();
+  for (const digest of digests) {
+    if (digest.kind === "test" || digest.kind === "docs" || digest.kind === "generated") {
+      continue;
+    }
+    for (const stem of fileStems(digest.path)) {
+      nonTestStems.add(stem);
+    }
+  }
+  for (const digest of digests) {
+    const target = pairTarget(digest.path, digest.kind);
+    if (target !== undefined && nonTestStems.has(target)) {
+      digest.pairsWith = target;
+    }
+  }
+}
+
+function fileStems(path: string): string[] {
+  const slash = path.lastIndexOf("/");
+  const dir = slash === -1 ? "" : path.slice(0, slash + 1);
+  const base = slash === -1 ? path : path.slice(slash + 1);
+  const stems = [path];
+  const dts = base.replace(/\.d\.[cm]?ts$/i, "");
+  if (dts !== base && dts !== "") {
+    stems.push(`${dir}${dts}`);
+  }
+  const dot = base.lastIndexOf(".");
+  if (dot > 0) {
+    stems.push(`${dir}${base.slice(0, dot)}`);
+  }
+  return stems;
 }
 
 /**

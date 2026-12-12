@@ -3,7 +3,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnChild } from "./children.ts";
 import { TASK_TIMEOUT_MS } from "./constants.ts";
+import { clipToolDetail, rawToolDetail } from "./headless.ts";
 import { errorLine } from "./infra.ts";
+import {
+  emptyCommandCounts,
+  isShellTool,
+  pushValidateError,
+  recordShellCommand,
+  type CommandCounts,
+} from "./telemetry.ts";
 
 export type ToolCallRecord = {
   name: string;
@@ -22,6 +30,10 @@ export type AgentRunResult = {
   reasoningTokens?: number;
   steps: number;
   toolCalls: ToolCallRecord[];
+  /** Shell command counts classified on full raw commands before detail clipping. */
+  commands?: CommandCounts;
+  /** Concise outputs from in-session `validate` shell calls that failed. */
+  validateErrors?: string[];
   sessionId?: string;
   /** List-price cost the agent reports. Claude Code only. */
   costUsd?: number;
@@ -54,6 +66,8 @@ const ZERO_USAGE: MuseUsage = {
 };
 
 type MuseEvent = {
+  id?: string;
+  causation_id?: string;
   stream?: {
     kind?: string;
     id?: string;
@@ -64,9 +78,11 @@ type MuseEvent = {
     terminal?: string;
     text?: string;
     reason?: string | null;
-    event?: { kind?: string; operation?: string; input?: unknown; args?: unknown };
+    event?: Record<string, unknown>;
   };
 };
+
+const MUSE_DETAIL_KEYS = ["command", "path", "globPattern", "pattern"] as const;
 
 export function parseMuseExecJsonl(stdout: string): MuseExecResult {
   const toolCalls: ToolCallRecord[] = [];
@@ -100,18 +116,17 @@ export function parseMuseExecJsonl(stdout: string): MuseExecResult {
       reason = payload.reason ?? undefined;
       continue;
     }
-    if (payload?.event?.kind === "side_effect_intent") {
-      const operation = payload.event.operation ?? "";
-      if (operation.startsWith("tool:")) {
-        const detail = detailOf(payload.event.input ?? payload.event.args);
-        toolCalls.push(
-          detail === undefined
-            ? { name: operation.slice("tool:".length) }
-            : { name: operation.slice("tool:".length), detail },
-        );
-      } else if (operation.startsWith("model.")) {
-        steps += 1;
-      }
+    const inner = payload?.event;
+    if (!isRecord(inner) || inner.kind !== "side_effect_intent") {
+      continue;
+    }
+    const operation = typeof inner.operation === "string" ? inner.operation : "";
+    if (operation.startsWith("tool:")) {
+      const name = operation.slice("tool:".length);
+      const detail = clipToolDetail(rawDetailOf(inner.input ?? inner.args));
+      toolCalls.push(detail === undefined ? { name } : { name, detail });
+    } else if (operation.startsWith("model.")) {
+      steps += 1;
     }
   }
   return { text, terminal, reason, toolCalls, steps, sessionId };
@@ -159,26 +174,105 @@ export function parseExportUsage(document: unknown): MuseUsage {
   return total;
 }
 
+export type MuseExportTelemetry = {
+  commands?: CommandCounts;
+  validateErrors: string[];
+};
+
+/**
+ * Extracts shell command counts and failed `validate` outputs from a `muse export --session <id>`
+ * document. Real Muse session logs record bash commands in `assistant_tool_calls_committed`
+ * (`tool_calls[].{call_id, name, args}`) and results in `tool_result_batch_committed`
+ * (`results[].{tool_call_id, text}` where `text` is JSON `{exit_code, output}`).
+ */
+export function parseExportTelemetry(document: unknown): MuseExportTelemetry {
+  if (!isRecord(document) || !Array.isArray(document.events)) {
+    return { validateErrors: [] };
+  }
+  const commands = emptyCommandCounts();
+  let sawShell = false;
+  const validateCallIds = new Set<string>();
+  const validateErrors: string[] = [];
+  for (const record of document.events) {
+    if (!isRecord(record) || !isRecord(record.envelope)) {
+      continue;
+    }
+    const payload = isRecord(record.envelope.payload) ? record.envelope.payload : undefined;
+    const inner = payload !== undefined && isRecord(payload.event) ? payload.event : undefined;
+    if (inner === undefined) {
+      continue;
+    }
+    if (inner.kind === "assistant_tool_calls_committed" && Array.isArray(inner.tool_calls)) {
+      for (const call of inner.tool_calls) {
+        if (
+          !isRecord(call) ||
+          typeof call.name !== "string" ||
+          !isShellTool(call.name) ||
+          typeof call.args !== "string"
+        ) {
+          continue;
+        }
+        const command = parseJsonCommand(call.args);
+        if (command === undefined) {
+          continue;
+        }
+        sawShell = true;
+        const kinds = recordShellCommand(commands, command);
+        if (kinds.includes("validate") && typeof call.call_id === "string" && call.call_id !== "") {
+          validateCallIds.add(call.call_id);
+        }
+      }
+    } else if (inner.kind === "tool_result_batch_committed" && Array.isArray(inner.results)) {
+      for (const result of inner.results) {
+        if (
+          !isRecord(result) ||
+          typeof result.tool_call_id !== "string" ||
+          !validateCallIds.has(result.tool_call_id) ||
+          typeof result.text !== "string"
+        ) {
+          continue;
+        }
+        pushValidateError(validateErrors, parseMuseBashFailure(result.text));
+      }
+    }
+  }
+  return { ...(sawShell ? { commands } : {}), validateErrors };
+}
+
+function parseJsonCommand(argsJson: string): string | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(argsJson);
+  } catch {
+    return undefined;
+  }
+  return isRecord(parsed) && typeof parsed.command === "string" && parsed.command !== ""
+    ? parsed.command
+    : undefined;
+}
+
+function parseMuseBashFailure(text: string): string | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(parsed) || typeof parsed.exit_code !== "number" || parsed.exit_code === 0) {
+    return undefined;
+  }
+  const output =
+    typeof parsed.output === "string" && parsed.output.trim() !== "" ? parsed.output : undefined;
+  return output ?? `exit code ${String(parsed.exit_code)}`;
+}
+
 function toCount(value: unknown): number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
 
-/** Best-effort tool detail (command, path, pattern) for the cli-hunt metric. */
-function detailOf(input: unknown): string | undefined {
-  if (typeof input !== "object" || input === null) {
-    return undefined;
-  }
-  const args = input as Record<string, unknown>;
-  const value =
-    (typeof args.command === "string" && args.command) ||
-    (typeof args.path === "string" && args.path) ||
-    (typeof args.globPattern === "string" && args.globPattern) ||
-    (typeof args.pattern === "string" && args.pattern) ||
-    undefined;
-  if (value === undefined || value === "") {
-    return undefined;
-  }
-  return value.length > 200 ? `${value.slice(0, 197)}...` : value;
+/** Unclipped tool detail (command, path, pattern) before clipping for `toolCalls` and cli-hunt. */
+function rawDetailOf(input: unknown): string | undefined {
+  return isRecord(input) ? rawToolDetail(input, MUSE_DETAIL_KEYS) : undefined;
 }
 
 /**
@@ -215,8 +309,12 @@ export function isCliHuntCall(call: ToolCallRecord): boolean {
   }
 }
 
-/** Offline `muse export --session <id>`. Returns zeros when the export fails. */
-async function readMuseUsage(sessionId: string, cwd: string): Promise<MuseUsage> {
+/** Offline `muse export --session <id>`. Returns zeros and no telemetry when the export fails. */
+async function readMuseExport(
+  sessionId: string,
+  cwd: string,
+  includeTelemetry: boolean,
+): Promise<{ usage: MuseUsage; telemetry: MuseExportTelemetry }> {
   const outPath = join(cwd, "usage-export.json");
   const code = await new Promise<number>((resolve) => {
     let child;
@@ -243,12 +341,16 @@ async function readMuseUsage(sessionId: string, cwd: string): Promise<MuseUsage>
     });
   });
   if (code !== 0) {
-    return { ...ZERO_USAGE };
+    return { usage: { ...ZERO_USAGE }, telemetry: { validateErrors: [] } };
   }
   try {
-    return parseExportUsage(JSON.parse(await readFile(outPath, "utf8")));
+    const doc: unknown = JSON.parse(await readFile(outPath, "utf8"));
+    return {
+      usage: parseExportUsage(doc),
+      telemetry: includeTelemetry ? parseExportTelemetry(doc) : { validateErrors: [] },
+    };
   } catch {
-    return { ...ZERO_USAGE };
+    return { usage: { ...ZERO_USAGE }, telemetry: { validateErrors: [] } };
   }
 }
 
@@ -416,12 +518,12 @@ export async function runMuseCodeAgent(opts: {
         error: museErrorLine(stderr) ?? `muse exec exited ${String(code)} with no terminal event`,
       };
     }
-    const usage =
+    const exported =
       parsed.sessionId === undefined
-        ? { ...ZERO_USAGE }
-        : await readMuseUsage(parsed.sessionId, tmp);
-    const inputTokens = usage.inputTokens;
-    const outputTokens = usage.outputTokens;
+        ? { usage: { ...ZERO_USAGE }, telemetry: { validateErrors: [] } }
+        : await readMuseExport(parsed.sessionId, tmp, !opts.readOnly);
+    const inputTokens = exported.usage.inputTokens;
+    const outputTokens = exported.usage.outputTokens;
     return {
       text: parsed.text,
       status: "finished",
@@ -429,10 +531,16 @@ export async function runMuseCodeAgent(opts: {
       tokens: inputTokens + outputTokens,
       inputTokens,
       outputTokens,
-      cacheReadTokens: usage.cachedTokens,
-      reasoningTokens: usage.reasoningTokens,
+      cacheReadTokens: exported.usage.cachedTokens,
+      reasoningTokens: exported.usage.reasoningTokens,
       steps: parsed.steps,
       toolCalls: parsed.toolCalls,
+      ...(exported.telemetry.commands === undefined
+        ? {}
+        : { commands: exported.telemetry.commands }),
+      ...(exported.telemetry.validateErrors.length > 0
+        ? { validateErrors: exported.telemetry.validateErrors }
+        : {}),
       sessionId: parsed.sessionId,
     };
   } finally {

@@ -70,14 +70,15 @@ export async function run(argv: string[]): Promise<number> {
         warnDrift(ctx.document, pin, dataPath);
         warnReview(ctx, "serve continues; git wins, unassigned/stale are visible");
         const running = await startServer({ cwd: request.cwd, dataPath, port: request.port, pin });
-        console.log(running.url);
+        const url = serveUrl(running.url, ctx.previous !== undefined);
+        console.log(url);
         if (request.port !== 0 && running.port !== request.port) {
           console.error(`port ${request.port} is in use; serving on ${running.port}`);
         }
         console.error(`serving ${dataPath}  cwd=${request.cwd}  localhost only`);
         noteThemes(ctx.themes);
         if (request.open) {
-          openUrl(running.url);
+          openUrl(url);
         }
         await waitForClose(running.server);
         return 0;
@@ -156,6 +157,10 @@ export async function run(argv: string[]): Promise<number> {
     console.error(error instanceof Error ? error.message : String(error));
     return 1;
   }
+}
+
+function serveUrl(baseUrl: string, hasPrevious: boolean): string {
+  return hasPrevious ? `${baseUrl}/#changes` : baseUrl;
 }
 
 function warnDrift(

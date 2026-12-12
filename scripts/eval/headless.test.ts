@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
-import { runHeadless } from "./headless.ts";
+import { clipToolDetail, rawToolDetail, runHeadless } from "./headless.ts";
 
 describe("runHeadless", () => {
   it("returns the exit when the child exits before it reads stdin", async () => {
@@ -11,5 +11,15 @@ describe("runHeadless", () => {
       timeoutMs: 10_000,
     });
     assert.equal(result.code, 0);
+  });
+});
+
+describe("rawToolDetail and clipToolDetail", () => {
+  it("returns the unclipped command via rawToolDetail and clips via clipToolDetail", () => {
+    const command = `${"a".repeat(300)}\nvalidate --data review.json`;
+    assert.equal(rawToolDetail({ command }, ["command"]), command);
+    const clipped = clipToolDetail(command);
+    assert.equal(clipped?.length, 200);
+    assert.ok(clipped?.endsWith("..."));
   });
 });

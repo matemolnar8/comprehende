@@ -135,6 +135,15 @@ function caseHtml(result: CaseResult): string {
   if (result.validateError !== undefined) {
     parts.push(block("Validate", `<p>${escapeHtml(result.validateError)}</p>`));
   }
+  const producerValidateErrors = result.producer?.validateErrors ?? [];
+  if (producerValidateErrors.length > 0) {
+    parts.push(
+      block(
+        "Producer validate errors",
+        `<ul>${producerValidateErrors.map((item) => `<li><code style="white-space:pre-wrap">${escapeHtml(item)}</code></li>`).join("")}</ul>`,
+      ),
+    );
+  }
   if (result.artifactError !== undefined) {
     parts.push(block("Artifact", `<p>${escapeHtml(result.artifactError)}</p>`));
   }
