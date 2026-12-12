@@ -56,7 +56,7 @@ const streamEvent = z.union([initEvent, toolCallEvent, resultEvent]);
 export type CursorStreamResult = {
   steps: number;
   toolCalls: ToolCallRecord[];
-  commands: CommandCounts;
+  commands?: CommandCounts;
   validateErrors: string[];
   sessionId: string | undefined;
   result: z.infer<typeof resultEvent> | undefined;
@@ -66,6 +66,7 @@ export type CursorStreamResult = {
 export function parseCursorStreamJson(stdout: string): CursorStreamResult {
   const toolCalls: ToolCallRecord[] = [];
   const commands = emptyCommandCounts();
+  let sawShell = false;
   const validateErrors: string[] = [];
   const validateCallIds = new Set<string>();
   const modelCalls = new Set<string>();
@@ -92,6 +93,7 @@ export function parseCursorStreamJson(stdout: string): CursorStreamResult {
       if (parsed !== undefined) {
         toolCalls.push(parsed.call);
         if (isShellTool(parsed.call.name) && parsed.rawDetail !== undefined) {
+          sawShell = true;
           const kinds = recordShellCommand(commands, parsed.rawDetail);
           if (kinds.includes("validate")) {
             validateCallIds.add(event.data.call_id);
@@ -106,7 +108,7 @@ export function parseCursorStreamJson(stdout: string): CursorStreamResult {
     // Tool calls of one model call share its id. The final answer is one more model call.
     steps: modelCalls.size + (result === undefined ? 0 : 1),
     toolCalls,
-    commands,
+    ...(sawShell ? { commands } : {}),
     validateErrors,
     sessionId: result?.session_id ?? sessionId,
     result,
@@ -152,12 +154,14 @@ function extractShellResultError(result: unknown): string | undefined {
   if (!isRecord(result)) {
     return undefined;
   }
-  const failure = result.failure ?? result.error ?? result.rejected;
+  const failure = [result.failure, result.rejected, result.error].find(
+    (value) => value !== undefined && value !== null && value !== false && value !== "",
+  );
   if (failure !== undefined) {
     return formatFailurePayload(failure) ?? "validate failed";
   }
-  const success = isRecord(result.success) ? result.success : result;
-  const exitCode = success.exitCode ?? success.exit_code;
+  const success = isRecord(result.success) ? result.success : undefined;
+  const exitCode = success?.exitCode;
   if (typeof exitCode === "number" && exitCode !== 0) {
     return formatFailurePayload(success) ?? `exit code ${String(exitCode)}`;
   }
@@ -173,7 +177,7 @@ function formatFailurePayload(payload: unknown): string | undefined {
   }
   const parts = [
     ...new Set(
-      ["stderr", "error", "message", "stdout", "output"]
+      ["stderr", "stdout", "message", "error"]
         .map((key) => payload[key])
         .filter((value): value is string => typeof value === "string" && value.trim() !== "")
         .map((value) => value.trim()),
@@ -232,7 +236,7 @@ export async function runCursorAgent(opts: {
     durationMs: Date.now() - started,
     steps,
     toolCalls,
-    commands,
+    ...(commands === undefined ? {} : { commands }),
     ...(validateErrors.length > 0 ? { validateErrors } : {}),
     sessionId,
   };

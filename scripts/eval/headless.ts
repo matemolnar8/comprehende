@@ -55,11 +55,3 @@ export function clipToolDetail(value: string | undefined): string | undefined {
   }
   return value.length > TOOL_DETAIL_MAX ? `${value.slice(0, TOOL_DETAIL_MAX - 3)}...` : value;
 }
-
-/** The first non-empty string among `keys` of a tool's input, clipped to 200 characters. */
-export function toolDetail(
-  input: Record<string, unknown> | undefined,
-  keys: readonly string[],
-): string | undefined {
-  return clipToolDetail(rawToolDetail(input, keys));
-}

@@ -208,7 +208,11 @@ describe("cursor stream-json", () => {
             args: {
               command: "node /tmp/cli/dist/cli/main.js validate --data /tmp/out/review.json",
             },
-            result: { success: { stdout: "ok 1 groups 2 hunk refs", exitCode: 0 } },
+            result: {
+              rejected: null,
+              error: "",
+              success: { stdout: "ok 1 groups 2 hunk refs", exitCode: 0 },
+            },
           },
         },
       },

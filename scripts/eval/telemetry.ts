@@ -29,22 +29,20 @@ export function emptyCommandCounts(): CommandCounts {
 
 /** True for shell execution tool names across Muse, Claude Code, and Cursor. */
 export function isShellTool(name: string): boolean {
-  const base = name.toLowerCase().replace(/[_-].*$/, "");
-  return base === "shell" || base === "bash" || base === "exec";
+  const lower = name.toLowerCase();
+  return lower === "bash" || lower === "shell";
 }
 
 /**
  * Classifies one raw shell command string (before any truncation) into the
  * distinct Comprehende workflow categories it invokes, or `["other"]` when none match.
- * Strips heredoc bodies first so JSON written to review.json never triggers false hits.
+ * Strips POSIX heredoc bodies first so JSON written to review.json never triggers false hits.
  */
 export function classifyShellCommand(rawCommand: string): ShellCommandKind[] {
   const matched = new Set<ShellCommandKind>();
   const stripped = stripHeredocs(rawCommand).replace(/\\\r?\n/g, " ");
-  for (const segment of splitShellSegments(stripped)) {
-    for (const kind of classifySegment(segment)) {
-      matched.add(kind);
-    }
+  for (const segment of stripped.split(/(?:&&|\|\||[;|\n])/)) {
+    classifySegment(segment, matched);
   }
   if (matched.size === 0) {
     return ["other"];
@@ -130,339 +128,70 @@ export function formatCommandCounts(counts: CommandCounts): string[] {
 const HEREDOC_OPENER =
   /(?:^|[^<])<<(-?)(?!<)\s*(?:'([^']+)'|"([^"]+)"|\\?([A-Za-z_][A-Za-z0-9_-]*))/;
 
-/** Removes POSIX heredoc and PowerShell here-string bodies when a matching closer exists. */
+/** Removes POSIX heredoc bodies when a matching closing delimiter exists. */
 function stripHeredocs(script: string): string {
   const lines = script.split(/\r?\n/);
-  const out: string[] = [];
+  const kept: string[] = [];
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i] ?? "";
-    out.push(line);
-
-    const posix = HEREDOC_OPENER.exec(line);
-    if (posix !== null) {
-      const stripTabs = posix[1] === "-";
-      const delimiter = posix[2] ?? posix[3] ?? posix[4];
-      if (delimiter !== undefined) {
-        const closeIndex = findCloser(
-          lines,
-          i + 1,
-          (candidate) => (stripTabs ? candidate.replace(/^\t+/, "") : candidate) === delimiter,
-        );
-        if (closeIndex !== -1) {
-          i = closeIndex;
-          continue;
-        }
-      }
+    kept.push(line);
+    const match = HEREDOC_OPENER.exec(line);
+    if (match === null) {
+      continue;
     }
-
-    const psQuote = /@(['"])\s*$/.exec(line)?.[1];
-    if (psQuote !== undefined) {
-      const closer = `${psQuote}@`;
-      const closeIndex = findCloser(lines, i + 1, (candidate) => candidate === closer);
-      if (closeIndex !== -1) {
-        i = closeIndex;
-      }
+    const stripTabs = match[1] === "-";
+    const delimiter = match[2] ?? match[3] ?? match[4];
+    if (delimiter === undefined || delimiter === "") {
+      continue;
+    }
+    const closer = findHeredocCloser(lines, i + 1, delimiter, stripTabs);
+    if (closer !== -1) {
+      i = closer;
     }
   }
-  return out.join("\n");
+  return kept.join("\n");
 }
 
-function findCloser(
+function findHeredocCloser(
   lines: readonly string[],
   start: number,
-  matches: (line: string) => boolean,
+  delimiter: string,
+  stripTabs: boolean,
 ): number {
   for (let i = start; i < lines.length; i += 1) {
-    if (matches(lines[i] ?? "")) {
+    const raw = lines[i] ?? "";
+    const candidate = stripTabs ? raw.replace(/^\t+/, "") : raw;
+    if (candidate === delimiter) {
       return i;
     }
   }
   return -1;
 }
 
-/** Splits a shell script into command segments on unquoted separators, skipping `#` comments. */
-function splitShellSegments(script: string): string[] {
-  const segments: string[] = [];
-  let current = "";
-  let quote: "'" | '"' | undefined;
+const CLI_SUBCOMMAND_RE =
+  /(?:comprehende(?:@[^\s'"]+)?|cli\/main\.js)['"]?\s+(pregroup|validate|show)\b/g;
+const GIT_GREP_RE = /(?:^|[\s({])git(?:\s+-\S+(?:\s+\S+)?)*\s+grep\b/;
+const PRINT_CMD_RE = /^(?:[({]\s*)*(?:echo|printf)\b/;
 
-  const flush = (): void => {
-    const trimmed = current.trim();
-    if (trimmed !== "") {
-      segments.push(trimmed);
-    }
-    current = "";
-  };
-
-  for (let i = 0; i < script.length; i += 1) {
-    const ch = script[i] ?? "";
-    const next = script[i + 1] ?? "";
-    const prev = i > 0 ? (script[i - 1] ?? "") : "";
-
-    if (quote === "'") {
-      current += ch;
-      if (ch === "'") {
-        quote = undefined;
-      }
-      continue;
-    }
-    if (quote === '"') {
-      current += ch;
-      if (ch === "\\" && next !== "") {
-        current += next;
-        i += 1;
-      } else if (ch === '"') {
-        quote = undefined;
-      }
-      continue;
-    }
-
-    if (ch === "\\" && next !== "") {
-      current += ch + next;
-      i += 1;
-      continue;
-    }
-    if (ch === "'" || ch === '"') {
-      quote = ch;
-      current += ch;
-      continue;
-    }
-    if (ch === "#" && (current.trim() === "" || /\s/.test(prev))) {
-      flush();
-      while (i < script.length && script[i] !== "\n") {
-        i += 1;
-      }
-      continue;
-    }
-    if (ch === "\n" || ch === "\r" || ch === ";" || ch === "{" || ch === "}") {
-      flush();
-      continue;
-    }
-    if (ch === "|") {
-      flush();
-      if (next === "|") {
-        i += 1;
-      }
-      continue;
-    }
-    if (ch === "&" && prev !== ">" && prev !== "<") {
-      if (next === "&") {
-        flush();
-        i += 1;
-        continue;
-      }
-      // Keep a leading PowerShell `& <cmd>` intact; treat trailing/infix `&` as a separator.
-      if (current.trim() !== "") {
-        flush();
-        continue;
-      }
-    }
-    current += ch;
+function classifySegment(segment: string, matched: Set<ShellCommandKind>): void {
+  const trimmed = segment.trim();
+  if (trimmed === "" || trimmed.startsWith("#") || PRINT_CMD_RE.test(trimmed)) {
+    return;
   }
-  flush();
-  return segments;
-}
-
-const SHELL_PREFIX_KEYWORDS = new Set([
-  "if",
-  "then",
-  "elif",
-  "else",
-  "do",
-  "!",
-  "command",
-  "time",
-  "&",
-]);
-
-const GIT_VALUE_FLAGS = new Set([
-  "-C",
-  "-c",
-  "--git-dir",
-  "--work-tree",
-  "--namespace",
-  "--exec-path",
-  "--super-prefix",
-  "--config-env",
-]);
-
-const NPX_VALUE_FLAGS = new Set(["-p", "--package", "-c", "--call"]);
-
-const CLI_SCRIPT_RE = /(?:^|[/\\])(?:comprehende(?:\.[cm]?[jt]s)?|cli[/\\]main\.[cm]?[jt]s)$/;
-
-function classifySegment(segment: string): ShellCommandKind[] {
-  const cleaned = segment.replace(/^(?:\(\s*)+/, "");
-  const tokens = tokenizeShellWords(cleaned);
-  let i = 0;
-  while (i < tokens.length) {
-    const token = tokens[i] ?? "";
-    if (SHELL_PREFIX_KEYWORDS.has(token) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(token)) {
-      i += 1;
-      continue;
-    }
-    break;
-  }
-  const cmd = tokens[i];
-  if (cmd === undefined) {
-    return [];
-  }
-  const base = commandBaseName(cmd);
-
-  if (base === "git") {
-    return isGitGrep(tokens, i + 1) ? ["grep"] : [];
-  }
-
-  const subIndex = comprehendeSubcommandIndex(tokens, i, base);
-  if (subIndex === undefined) {
-    return [];
-  }
-  const sub = tokens[subIndex];
-  const rest = tokens.slice(subIndex + 1);
-  if (sub === "pregroup") {
-    return ["pregroup"];
-  }
-  if (sub === "validate") {
-    return ["validate"];
-  }
-  if (sub === "show") {
-    const kinds: ShellCommandKind[] = [];
-    if (rest.some((arg) => arg === "--batch" || arg.startsWith("--batch="))) {
-      kinds.push("showBatch");
-    }
-    if (
-      rest.some(
-        (arg) =>
-          arg === "--file" ||
-          arg.startsWith("--file=") ||
-          arg === "--hunk" ||
-          arg.startsWith("--hunk="),
-      )
-    ) {
-      kinds.push("showTarget");
-    }
-    return kinds;
-  }
-  return [];
-}
-
-function isGitGrep(tokens: readonly string[], start: number): boolean {
-  for (let i = start; i < tokens.length; i += 1) {
-    const token = tokens[i] ?? "";
-    if (GIT_VALUE_FLAGS.has(token)) {
-      i += 1;
-      continue;
-    }
-    if (token.startsWith("-")) {
-      continue;
-    }
-    return token === "grep";
-  }
-  return false;
-}
-
-function comprehendeSubcommandIndex(
-  tokens: readonly string[],
-  start: number,
-  base: string,
-): number | undefined {
-  if (base === "comprehende") {
-    return start + 1;
-  }
-  if (base === "npx" || base === "pnpx") {
-    let i = start + 1;
-    while (i < tokens.length) {
-      const token = tokens[i] ?? "";
-      if (NPX_VALUE_FLAGS.has(token)) {
-        i += 2;
-        continue;
-      }
-      if (token.startsWith("-")) {
-        i += 1;
-        continue;
-      }
-      return /^comprehende(?:@.+)?$/.test(token) ? i + 1 : undefined;
-    }
-    return undefined;
-  }
-  if (base === "pnpm") {
-    let i = start + 1;
-    if (tokens[i] === "exec" || tokens[i] === "dlx") {
-      i += 1;
-    }
-    const pkg = tokens[i];
-    return pkg !== undefined && /^comprehende(?:@.+)?$/.test(pkg) ? i + 1 : undefined;
-  }
-  if (base === "node" || base === "vpx") {
-    let i = start + 1;
-    while (i < tokens.length && (tokens[i] ?? "").startsWith("-")) {
-      i += 1;
-    }
-    const script = tokens[i];
-    return script !== undefined && CLI_SCRIPT_RE.test(script) ? i + 1 : undefined;
-  }
-  return undefined;
-}
-
-function commandBaseName(token: string): string {
-  const normalized = token.replace(/\\/g, "/");
-  const slash = normalized.lastIndexOf("/");
-  return (slash === -1 ? normalized : normalized.slice(slash + 1))
-    .toLowerCase()
-    .replace(/\.(?:cmd|exe|bat)$/, "");
-}
-
-function tokenizeShellWords(segment: string): string[] {
-  const words: string[] = [];
-  let current = "";
-  let inWord = false;
-  let quote: "'" | '"' | undefined;
-
-  for (let i = 0; i < segment.length; i += 1) {
-    const ch = segment[i] ?? "";
-    const next = segment[i + 1] ?? "";
-
-    if (quote === "'") {
-      if (ch === "'") {
-        quote = undefined;
+  for (const match of trimmed.matchAll(CLI_SUBCOMMAND_RE)) {
+    const subcommand = match[1];
+    if (subcommand === "pregroup" || subcommand === "validate") {
+      matched.add(subcommand);
+    } else if (subcommand === "show") {
+      const rest = trimmed.slice((match.index ?? 0) + match[0].length);
+      if (/--batch\b/.test(rest)) {
+        matched.add("showBatch");
       } else {
-        current += ch;
+        matched.add("showTarget");
       }
-      continue;
     }
-    if (quote === '"') {
-      if (ch === "\\" && next !== "") {
-        current += next;
-        i += 1;
-      } else if (ch === '"') {
-        quote = undefined;
-      } else {
-        current += ch;
-      }
-      continue;
-    }
-
-    if (/\s/.test(ch)) {
-      if (inWord) {
-        words.push(current);
-        current = "";
-        inWord = false;
-      }
-      continue;
-    }
-    inWord = true;
-    if (ch === "'" || ch === '"') {
-      quote = ch;
-      continue;
-    }
-    if (ch === "\\" && next !== "") {
-      current += next;
-      i += 1;
-      continue;
-    }
-    current += ch;
   }
-  if (inWord) {
-    words.push(current);
+  if (GIT_GREP_RE.test(trimmed)) {
+    matched.add("grep");
   }
-  return words;
 }

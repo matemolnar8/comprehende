@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import * as z from "zod";
 import { infraStopSchema } from "./infra.ts";
 import { caseFailed, formatDuration, formatTokens, trialLost } from "./result.ts";
+import { SHELL_COMMAND_KINDS, type CommandCounts } from "./telemetry.ts";
 
 export const COMPARE_USAGE = `Usage: pnpm eval:compare <runDirA> <runDirB> [--force]
 
@@ -15,14 +16,11 @@ Refuses when the runs differ in case set, producer model or effort, or grader mo
 
 const verdict = z.object({ yes: z.boolean() });
 
-const commandCountsSchema = z.object({
-  pregroup: z.number().int().nonnegative(),
-  showBatch: z.number().int().nonnegative(),
-  showTarget: z.number().int().nonnegative(),
-  grep: z.number().int().nonnegative(),
-  validate: z.number().int().nonnegative(),
-  other: z.number().int().nonnegative(),
-});
+const commandCountsSchema: z.ZodType<CommandCounts> = z.object(
+  Object.fromEntries(
+    SHELL_COMMAND_KINDS.map((kind) => [kind, z.number().int().nonnegative()]),
+  ) as Record<(typeof SHELL_COMMAND_KINDS)[number], z.ZodNumber>,
+);
 
 /** The parts of result.ts CaseResult that compare reads. */
 const trialSchema = z.object({
@@ -110,13 +108,12 @@ const METRICS: Metric[] = [
   },
   { name: "words", value: (t) => t.checks?.words, format: plain },
   { name: "steps", value: (t) => t.producer?.steps, format: plain },
-  {
-    name: "show",
-    value: (t) => mapDefined(t.producer?.commands, (c) => c.showBatch + c.showTarget),
-    format: plain,
-  },
+  { name: "pregroup", value: (t) => t.producer?.commands?.pregroup, format: plain },
+  { name: "show", value: (t) => t.producer?.commands?.showBatch, format: plain },
+  { name: "show-target", value: (t) => t.producer?.commands?.showTarget, format: plain },
   { name: "grep", value: (t) => t.producer?.commands?.grep, format: plain },
   { name: "validate", value: (t) => t.producer?.commands?.validate, format: plain },
+  { name: "val-fail", value: (t) => t.producer?.validateErrors?.length, format: plain },
   {
     name: "tokens",
     value: (t) => t.tokens,

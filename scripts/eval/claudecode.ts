@@ -76,7 +76,7 @@ const streamEvent = z.union([assistantEvent, userEvent, resultEvent]);
 export type ClaudeStreamResult = {
   steps: number;
   toolCalls: ToolCallRecord[];
-  commands: CommandCounts;
+  commands?: CommandCounts;
   validateErrors: string[];
   result: z.infer<typeof resultEvent> | undefined;
 };
@@ -101,6 +101,7 @@ function toolResultText(
 export function parseClaudeStreamJson(stdout: string): ClaudeStreamResult {
   const toolCalls: ToolCallRecord[] = [];
   const commands = emptyCommandCounts();
+  let sawShell = false;
   const validateErrors: string[] = [];
   const validateCallIds = new Set<string>();
   const messageIds = new Set<string>();
@@ -129,7 +130,7 @@ export function parseClaudeStreamJson(stdout: string): ClaudeStreamResult {
             block.tool_use_id !== undefined &&
             validateCallIds.has(block.tool_use_id)
           ) {
-            pushValidateError(validateErrors, toolResultText(block.content) ?? "validate failed");
+            pushValidateError(validateErrors, toolResultText(block.content));
           }
         }
       }
@@ -143,6 +144,7 @@ export function parseClaudeStreamJson(stdout: string): ClaudeStreamResult {
         const detail = clipToolDetail(raw);
         toolCalls.push(detail === undefined ? { name } : { name, detail });
         if (isShellTool(name) && raw !== undefined) {
+          sawShell = true;
           const kinds = recordShellCommand(commands, raw);
           if (kinds.includes("validate") && block.id !== undefined) {
             validateCallIds.add(block.id);
@@ -151,7 +153,13 @@ export function parseClaudeStreamJson(stdout: string): ClaudeStreamResult {
       }
     }
   }
-  return { steps: messageIds.size, toolCalls, commands, validateErrors, result };
+  return {
+    steps: messageIds.size,
+    toolCalls,
+    ...(sawShell ? { commands } : {}),
+    validateErrors,
+    result,
+  };
 }
 
 /**
@@ -201,7 +209,7 @@ export async function runClaudeCodeAgent(opts: {
     durationMs: Date.now() - started,
     steps,
     toolCalls,
-    commands,
+    ...(commands === undefined ? {} : { commands }),
     ...(validateErrors.length > 0 ? { validateErrors } : {}),
     sessionId: result?.session_id,
     costUsd: result?.total_cost_usd,

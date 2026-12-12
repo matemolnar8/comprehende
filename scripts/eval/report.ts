@@ -140,7 +140,7 @@ function caseHtml(result: CaseResult): string {
     parts.push(
       block(
         "Producer validate errors",
-        `<ul>${producerValidateErrors.map((item) => `<li><code>${escapeHtml(item)}</code></li>`).join("")}</ul>`,
+        `<ul>${producerValidateErrors.map((item) => `<li><code style="white-space:pre-wrap">${escapeHtml(item)}</code></li>`).join("")}</ul>`,
       ),
     );
   }
