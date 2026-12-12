@@ -18,13 +18,23 @@ import { resolveDataPath } from "../review/load.ts";
 import { exportStaticSite } from "../api/snapshot.ts";
 import { openReview, pinReviewSource, reviewProblems } from "../api/live.ts";
 import { loadThemes, THEME_FILE, type LoadedTheme } from "../api/theme.ts";
+import {
+  checkThemeContrast,
+  formatContrastFailure,
+  formatUncheckedContrastPair,
+} from "../schema/theme-contrast.ts";
 import { assertWorkTree, readRepoIdentity } from "../git/repo.ts";
 import { readPackageVersion } from "../package-root.ts";
 import { startServer } from "../server/http.ts";
 import type { ReviewDocument } from "../schema/types.ts";
 
-export async function run(argv: string[]): Promise<number> {
-  const request = parseArgv(argv);
+export type RunOptions = {
+  cwd?: string;
+  home?: string;
+};
+
+export async function run(argv: string[], options?: RunOptions): Promise<number> {
+  const request = parseArgv(argv, options?.cwd);
   if (request.kind === "help") {
     console.log(USAGE);
     return 0;
@@ -120,14 +130,36 @@ export async function run(argv: string[]): Promise<number> {
         return 0;
       }
       case "theme": {
+        const home = options?.home ?? homedir();
         const { root } = await readRepoIdentity(request.cwd);
-        const loaded = await loadThemes(root);
-        console.log(
-          loaded.length === 0
-            ? `no theme  looked for ${join(root, THEME_FILE)} and ${join(homedir(), THEME_FILE)}`
-            : loaded.map((theme) => `ok  ${theme.source}  ${theme.path}`).join("\n"),
-        );
-        return 0;
+        const loaded = await loadThemes(root, home);
+        if (loaded.length === 0) {
+          console.log(
+            `no theme  looked for ${join(root, THEME_FILE)} and ${join(home, THEME_FILE)}`,
+          );
+          return 0;
+        }
+        let failed = false;
+        for (const entry of loaded) {
+          const report = checkThemeContrast(entry.theme);
+          if (report.failures.length > 0) {
+            failed = true;
+            const lines = report.failures.map((failure) => `  ${formatContrastFailure(failure)}`);
+            for (const pair of report.unchecked) {
+              lines.push(`  ${formatUncheckedContrastPair(pair)}`);
+            }
+            console.error(`contrast failed  ${entry.source}  ${entry.path}\n${lines.join("\n")}`);
+          } else {
+            console.log(`ok  ${entry.source}  ${entry.path}`);
+            if (report.unchecked.length > 0) {
+              const lines = report.unchecked.map(
+                (pair) => `  ${formatUncheckedContrastPair(pair)}`,
+              );
+              console.error(`unchecked  ${entry.source}  ${entry.path}\n${lines.join("\n")}`);
+            }
+          }
+        }
+        return failed ? 1 : 0;
       }
       case "pregroup": {
         const dataPath = resolveDataPath(request.data, request.cwd);
