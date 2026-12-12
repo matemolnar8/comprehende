@@ -4,6 +4,7 @@ import {
   contributorMode,
   contributorModel,
   parseExportUsage,
+  parseExportValidateErrors,
   parseMuseAllowance,
   parseMuseExecJsonl,
 } from "./musecode.ts";
@@ -91,6 +92,67 @@ describe("muse exec JSONL", () => {
     assert.equal(parsed.text, "");
     assert.deepEqual(parsed.toolCalls, [{ name: "read_file" }]);
   });
+
+  it("classifies raw shell commands before clipping and captures failed validate outcomes", () => {
+    const step5 = [
+      `cat > /tmp/out/review.json <<'EOF'`,
+      JSON.stringify({ padding: "x".repeat(500), summary: "pregroup and show --batch" }),
+      "EOF",
+      "node /tmp/cli/dist/cli/main.js validate --data /tmp/out/review.json",
+    ].join("\n");
+    const shellIntent = (id: string, command: string): string =>
+      JSON.stringify({
+        id,
+        stream: { kind: "session", id: "s1" },
+        payload: {
+          kind: "task_lifecycle",
+          event: { kind: "side_effect_intent", operation: "tool:shell", input: { command } },
+        },
+      });
+    const out = [
+      shellIntent("i1", "node /tmp/cli/dist/cli/main.js pregroup --data r.json --digest"),
+      shellIntent("i2", "node /tmp/cli/dist/cli/main.js show --base a --head b --batch 1"),
+      shellIntent("i3", "node /tmp/cli/dist/cli/main.js show --base a --head b --file src/a.ts"),
+      shellIntent("i4", "git grep -n symbol HEAD"),
+      shellIntent("i5", step5),
+      JSON.stringify({
+        id: "r5",
+        causation_id: "i5",
+        stream: { kind: "session", id: "s1" },
+        payload: {
+          kind: "task_lifecycle",
+          event: {
+            kind: "side_effect_outcome",
+            exit_code: 1,
+            stderr: "Unassigned hunks: src/a.ts@1+1",
+          },
+        },
+      }),
+      shellIntent("i6", "node /tmp/cli/dist/cli/main.js validate --data /tmp/out/review.json"),
+      JSON.stringify({
+        id: "r6",
+        causation_id: "i6",
+        stream: { kind: "session", id: "s1" },
+        payload: {
+          kind: "task_lifecycle",
+          event: { kind: "side_effect_outcome", exit_code: 0, stdout: "ok 1 groups" },
+        },
+      }),
+      terminal("completed", "DONE"),
+    ].join("\n");
+
+    const parsed = parseMuseExecJsonl(out);
+    assert.deepEqual(parsed.commands, {
+      pregroup: 1,
+      showBatch: 1,
+      showTarget: 1,
+      grep: 1,
+      validate: 2,
+      other: 0,
+    });
+    assert.equal(parsed.toolCalls[4]?.detail?.length, 200);
+    assert.deepEqual(parsed.validateErrors, ["Unassigned hunks: src/a.ts@1+1"]);
+  });
 });
 
 function exportRecord(usage: unknown): unknown {
@@ -157,6 +219,44 @@ describe("muse export usage", () => {
       ...zero,
       completions: 1,
     });
+  });
+
+  it("extracts failed validate errors from session export events and omits them when absent", () => {
+    const doc = {
+      events: [
+        {
+          envelope: {
+            id: "e1",
+            payload: {
+              event: {
+                kind: "side_effect_intent",
+                operation: "tool:bash",
+                input: { command: "npx comprehende@0.16.0 validate --data review.json" },
+              },
+            },
+          },
+        },
+        {
+          envelope: {
+            id: "e2",
+            causation_id: "e1",
+            payload: {
+              event: {
+                kind: "tool_completed",
+                ok: false,
+                output: { stderr: "Invalid citation source:s9" },
+              },
+            },
+          },
+        },
+      ],
+    };
+    assert.deepEqual(parseExportValidateErrors(doc), ["Invalid citation source:s9"]);
+    assert.deepEqual(
+      parseExportValidateErrors({ events: [exportRecord({ input_tokens: 10 })] }),
+      [],
+    );
+    assert.deepEqual(parseExportValidateErrors(undefined), []);
   });
 });
 

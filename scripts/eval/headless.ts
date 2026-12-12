@@ -36,16 +36,30 @@ export function runHeadless(
   });
 }
 
+export const TOOL_DETAIL_MAX = 200;
+
+/** The first non-empty string among `keys` of a tool's input, unclipped. */
+export function rawToolDetail(
+  input: Record<string, unknown> | undefined,
+  keys: readonly string[],
+): string | undefined {
+  return keys
+    .map((key) => input?.[key])
+    .find((item): item is string => typeof item === "string" && item !== "");
+}
+
+/** Clips a tool detail string to 200 characters for compact display and storage. */
+export function clipToolDetail(value: string | undefined): string | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  return value.length > TOOL_DETAIL_MAX ? `${value.slice(0, TOOL_DETAIL_MAX - 3)}...` : value;
+}
+
 /** The first non-empty string among `keys` of a tool's input, clipped to 200 characters. */
 export function toolDetail(
   input: Record<string, unknown> | undefined,
   keys: readonly string[],
 ): string | undefined {
-  const value = keys
-    .map((key) => input?.[key])
-    .find((item): item is string => typeof item === "string" && item !== "");
-  if (value === undefined) {
-    return undefined;
-  }
-  return value.length > 200 ? `${value.slice(0, 197)}...` : value;
+  return clipToolDetail(rawToolDetail(input, keys));
 }

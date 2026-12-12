@@ -110,6 +110,47 @@ describe("compareLines", () => {
     assert.deepEqual(row(lines, "x", "lost"), ["1", "0"]);
     assert.deepEqual(row(lines, "total", "lost"), ["1", "0"]);
   });
+
+  it("compares steps and command telemetry when present and omits them on legacy summaries", () => {
+    const legacyLines = compareLines(
+      summary({}, [trial("x", 1, 4, 100)]),
+      summary({}, [trial("x", 1, 4, 100)]),
+    );
+    assert.equal(
+      legacyLines.some((line) => /\b(?:steps|show|grep|validate)\b/.test(line)),
+      false,
+    );
+
+    const withTelemetry = (
+      id: string,
+      n: number,
+      steps: number,
+      showBatch: number,
+      showTarget: number,
+      grep: number,
+      validate: number,
+    ) => ({
+      ...trial(id, n, 4, 100),
+      producer: {
+        steps,
+        commands: { pregroup: 1, showBatch, showTarget, grep, validate, other: 0 },
+      },
+    });
+    const a = summary({}, [
+      withTelemetry("x", 1, 7, 2, 1, 2, 2),
+      withTelemetry("x", 2, 5, 2, 0, 1, 1),
+    ]);
+    const b = summary({}, [
+      withTelemetry("x", 1, 4, 1, 0, 1, 1),
+      withTelemetry("x", 2, 4, 0, 0, 0, 1),
+    ]);
+    const lines = compareLines(a, b);
+    assert.deepEqual(row(lines, "x", "steps"), ["5/6/7", "4/4/4"]);
+    assert.deepEqual(row(lines, "x", "show"), ["2/2.5/3", "0/0.5/1"]);
+    assert.deepEqual(row(lines, "x", "grep"), ["1/1.5/2", "0/0.5/1"]);
+    assert.deepEqual(row(lines, "x", "validate"), ["1/1.5/2", "1/1/1"]);
+    assert.deepEqual(row(lines, "total", "validate"), ["1/1.5/2", "1/1/1"]);
+  });
 });
 
 describe("runCompare", () => {

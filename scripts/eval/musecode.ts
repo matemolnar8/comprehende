@@ -3,7 +3,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnChild } from "./children.ts";
 import { TASK_TIMEOUT_MS } from "./constants.ts";
+import { clipToolDetail, rawToolDetail } from "./headless.ts";
 import { errorLine } from "./infra.ts";
+import {
+  classifyShellCommand,
+  emptyCommandCounts,
+  isShellTool,
+  pushValidateError,
+  recordShellCommand,
+  type CommandCounts,
+} from "./telemetry.ts";
 
 export type ToolCallRecord = {
   name: string;
@@ -22,6 +31,10 @@ export type AgentRunResult = {
   reasoningTokens?: number;
   steps: number;
   toolCalls: ToolCallRecord[];
+  /** Shell command counts classified on full raw commands before detail clipping. */
+  commands?: CommandCounts;
+  /** Concise outputs from in-session `validate` shell calls that failed. */
+  validateErrors?: string[];
   sessionId?: string;
   /** List-price cost the agent reports. Claude Code only. */
   costUsd?: number;
@@ -33,6 +46,8 @@ export type MuseExecResult = {
   terminal: string;
   reason?: string;
   toolCalls: ToolCallRecord[];
+  commands: CommandCounts;
+  validateErrors: string[];
   steps: number;
   sessionId?: string;
 };
@@ -54,6 +69,8 @@ const ZERO_USAGE: MuseUsage = {
 };
 
 type MuseEvent = {
+  id?: string;
+  causation_id?: string;
   stream?: {
     kind?: string;
     id?: string;
@@ -64,12 +81,31 @@ type MuseEvent = {
     terminal?: string;
     text?: string;
     reason?: string | null;
-    event?: { kind?: string; operation?: string; input?: unknown; args?: unknown };
+    event?: Record<string, unknown>;
   };
+};
+
+const MUSE_DETAIL_KEYS = ["command", "path", "globPattern", "pattern"] as const;
+
+const MUSE_TOOL_RESULT_KINDS = new Set([
+  "side_effect_outcome",
+  "side_effect_result",
+  "side_effect_completed",
+  "tool_result",
+  "tool_completed",
+  "tool_execution_completed",
+]);
+
+type ValidateTracker = {
+  intentIds: Set<string>;
+  pending: boolean;
+  errors: string[];
 };
 
 export function parseMuseExecJsonl(stdout: string): MuseExecResult {
   const toolCalls: ToolCallRecord[] = [];
+  const commands = emptyCommandCounts();
+  const tracker: ValidateTracker = { intentIds: new Set(), pending: false, errors: [] };
   let steps = 0;
   let terminal = "";
   let text = "";
@@ -100,21 +136,41 @@ export function parseMuseExecJsonl(stdout: string): MuseExecResult {
       reason = payload.reason ?? undefined;
       continue;
     }
-    if (payload?.event?.kind === "side_effect_intent") {
-      const operation = payload.event.operation ?? "";
+    const inner = payload?.event;
+    if (!isRecord(inner)) {
+      continue;
+    }
+    const kind = typeof inner.kind === "string" ? inner.kind : "";
+    if (kind === "side_effect_intent") {
+      const operation = typeof inner.operation === "string" ? inner.operation : "";
       if (operation.startsWith("tool:")) {
-        const detail = detailOf(payload.event.input ?? payload.event.args);
-        toolCalls.push(
-          detail === undefined
-            ? { name: operation.slice("tool:".length) }
-            : { name: operation.slice("tool:".length), detail },
-        );
+        const name = operation.slice("tool:".length);
+        const raw = rawDetailOf(inner.input ?? inner.args);
+        const detail = clipToolDetail(raw);
+        toolCalls.push(detail === undefined ? { name } : { name, detail });
+        if (isShellTool(name) && raw !== undefined) {
+          const kinds = recordShellCommand(commands, raw);
+          trackMuseValidateIntent(tracker, event, inner, kinds.includes("validate"));
+        } else {
+          tracker.pending = false;
+        }
       } else if (operation.startsWith("model.")) {
         steps += 1;
       }
+    } else if (MUSE_TOOL_RESULT_KINDS.has(kind)) {
+      trackMuseValidateOutcome(tracker, event, inner);
     }
   }
-  return { text, terminal, reason, toolCalls, steps, sessionId };
+  return {
+    text,
+    terminal,
+    reason,
+    toolCalls,
+    commands,
+    validateErrors: tracker.errors,
+    steps,
+    sessionId,
+  };
 }
 
 /**
@@ -159,26 +215,129 @@ export function parseExportUsage(document: unknown): MuseUsage {
   return total;
 }
 
+/**
+ * Best-effort extraction of failed `validate` tool results from a `muse export --session <id>`
+ * document. Returns empty when the export carries no matching tool result events.
+ */
+export function parseExportValidateErrors(document: unknown): string[] {
+  if (!isRecord(document) || !Array.isArray(document.events)) {
+    return [];
+  }
+  const tracker: ValidateTracker = { intentIds: new Set(), pending: false, errors: [] };
+  for (const record of document.events) {
+    if (!isRecord(record) || !isRecord(record.envelope)) {
+      continue;
+    }
+    const envelope = record.envelope as MuseEvent;
+    const inner = envelope.payload?.event;
+    if (!isRecord(inner)) {
+      continue;
+    }
+    const kind = typeof inner.kind === "string" ? inner.kind : "";
+    if (kind === "side_effect_intent") {
+      const operation = typeof inner.operation === "string" ? inner.operation : "";
+      if (operation.startsWith("tool:")) {
+        const name = operation.slice("tool:".length);
+        const raw = rawDetailOf(inner.input ?? inner.args);
+        const isValidate =
+          isShellTool(name) && raw !== undefined
+            ? classifyShellCommand(raw).includes("validate")
+            : false;
+        trackMuseValidateIntent(tracker, envelope, inner, isValidate);
+      }
+    } else if (MUSE_TOOL_RESULT_KINDS.has(kind)) {
+      trackMuseValidateOutcome(tracker, envelope, inner);
+    }
+  }
+  return tracker.errors;
+}
+
+function trackMuseValidateIntent(
+  tracker: ValidateTracker,
+  envelope: MuseEvent,
+  inner: Record<string, unknown>,
+  isValidate: boolean,
+): void {
+  tracker.pending = isValidate;
+  if (!isValidate) {
+    return;
+  }
+  for (const id of [envelope.id, inner.id, inner.intent_id, inner.call_id, inner.tool_call_id]) {
+    if (typeof id === "string" && id !== "") {
+      tracker.intentIds.add(id);
+    }
+  }
+}
+
+function trackMuseValidateOutcome(
+  tracker: ValidateTracker,
+  envelope: MuseEvent,
+  inner: Record<string, unknown>,
+): void {
+  const linkIds = [
+    inner.intent_id,
+    inner.call_id,
+    inner.tool_call_id,
+    envelope.causation_id,
+  ].filter((id): id is string => typeof id === "string" && id !== "");
+  const matched =
+    linkIds.length > 0 ? linkIds.some((id) => tracker.intentIds.has(id)) : tracker.pending;
+  tracker.pending = false;
+  if (!matched) {
+    return;
+  }
+  pushValidateError(tracker.errors, extractMuseToolError(inner));
+}
+
+function extractMuseToolError(inner: Record<string, unknown>): string | undefined {
+  const nested = isRecord(inner.result)
+    ? inner.result
+    : isRecord(inner.output)
+      ? inner.output
+      : undefined;
+  const exitCode = inner.exit_code ?? inner.exitCode ?? nested?.exit_code ?? nested?.exitCode;
+  const status = typeof inner.status === "string" ? inner.status : undefined;
+  const failed =
+    inner.is_error === true ||
+    inner.ok === false ||
+    inner.success === false ||
+    status === "error" ||
+    status === "failed" ||
+    (typeof exitCode === "number" && exitCode !== 0) ||
+    (typeof inner.error === "string" && inner.error.trim() !== "");
+  if (!failed) {
+    return undefined;
+  }
+  const parts = [
+    ...new Set(
+      [
+        inner.error,
+        inner.stderr,
+        nested?.stderr,
+        nested?.error,
+        inner.stdout,
+        nested?.stdout,
+        typeof inner.output === "string" ? inner.output : undefined,
+        typeof inner.result === "string" ? inner.result : undefined,
+        typeof inner.content === "string" ? inner.content : undefined,
+      ]
+        .filter((value): value is string => typeof value === "string" && value.trim() !== "")
+        .map((value) => value.trim()),
+    ),
+  ];
+  if (parts.length > 0) {
+    return parts.join("\n");
+  }
+  return typeof exitCode === "number" ? `exit code ${String(exitCode)}` : "validate failed";
+}
+
 function toCount(value: unknown): number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
 
-/** Best-effort tool detail (command, path, pattern) for the cli-hunt metric. */
-function detailOf(input: unknown): string | undefined {
-  if (typeof input !== "object" || input === null) {
-    return undefined;
-  }
-  const args = input as Record<string, unknown>;
-  const value =
-    (typeof args.command === "string" && args.command) ||
-    (typeof args.path === "string" && args.path) ||
-    (typeof args.globPattern === "string" && args.globPattern) ||
-    (typeof args.pattern === "string" && args.pattern) ||
-    undefined;
-  if (value === undefined || value === "") {
-    return undefined;
-  }
-  return value.length > 200 ? `${value.slice(0, 197)}...` : value;
+/** Unclipped tool detail (command, path, pattern) for command classification and cli-hunt. */
+function rawDetailOf(input: unknown): string | undefined {
+  return isRecord(input) ? rawToolDetail(input, MUSE_DETAIL_KEYS) : undefined;
 }
 
 /**
@@ -215,8 +374,11 @@ export function isCliHuntCall(call: ToolCallRecord): boolean {
   }
 }
 
-/** Offline `muse export --session <id>`. Returns zeros when the export fails. */
-async function readMuseUsage(sessionId: string, cwd: string): Promise<MuseUsage> {
+/** Offline `muse export --session <id>`. Returns zeros and no errors when the export fails. */
+async function readMuseExport(
+  sessionId: string,
+  cwd: string,
+): Promise<{ usage: MuseUsage; validateErrors: string[] }> {
   const outPath = join(cwd, "usage-export.json");
   const code = await new Promise<number>((resolve) => {
     let child;
@@ -243,12 +405,13 @@ async function readMuseUsage(sessionId: string, cwd: string): Promise<MuseUsage>
     });
   });
   if (code !== 0) {
-    return { ...ZERO_USAGE };
+    return { usage: { ...ZERO_USAGE }, validateErrors: [] };
   }
   try {
-    return parseExportUsage(JSON.parse(await readFile(outPath, "utf8")));
+    const doc: unknown = JSON.parse(await readFile(outPath, "utf8"));
+    return { usage: parseExportUsage(doc), validateErrors: parseExportValidateErrors(doc) };
   } catch {
-    return { ...ZERO_USAGE };
+    return { usage: { ...ZERO_USAGE }, validateErrors: [] };
   }
 }
 
@@ -383,6 +546,11 @@ export async function runMuseCodeAgent(opts: {
       throw new Error(`agent timed out after ${timeoutMs}ms`);
     }
     const parsed = parseMuseExecJsonl(stdout);
+    const commandTelemetry = opts.readOnly ? {} : { commands: parsed.commands };
+    const parsedErrors =
+      !opts.readOnly && parsed.validateErrors.length > 0
+        ? { validateErrors: parsed.validateErrors }
+        : {};
     if (code !== 0 && parsed.terminal === "") {
       return {
         text: parsed.text,
@@ -391,6 +559,8 @@ export async function runMuseCodeAgent(opts: {
         tokens: 0,
         steps: parsed.steps,
         toolCalls: parsed.toolCalls,
+        ...commandTelemetry,
+        ...parsedErrors,
         error: museErrorLine(stderr) || `muse exec exited ${String(code)}`,
       };
     }
@@ -402,6 +572,8 @@ export async function runMuseCodeAgent(opts: {
         tokens: 0,
         steps: parsed.steps,
         toolCalls: parsed.toolCalls,
+        ...commandTelemetry,
+        ...parsedErrors,
         error: parsed.reason ?? museErrorLine(stderr) ?? `muse run ended ${parsed.terminal}`,
       };
     }
@@ -413,15 +585,22 @@ export async function runMuseCodeAgent(opts: {
         tokens: 0,
         steps: parsed.steps,
         toolCalls: parsed.toolCalls,
+        ...commandTelemetry,
+        ...parsedErrors,
         error: museErrorLine(stderr) ?? `muse exec exited ${String(code)} with no terminal event`,
       };
     }
-    const usage =
+    const exported =
       parsed.sessionId === undefined
-        ? { ...ZERO_USAGE }
-        : await readMuseUsage(parsed.sessionId, tmp);
-    const inputTokens = usage.inputTokens;
-    const outputTokens = usage.outputTokens;
+        ? { usage: { ...ZERO_USAGE }, validateErrors: [] }
+        : await readMuseExport(parsed.sessionId, tmp);
+    const validateErrors = opts.readOnly
+      ? []
+      : parsed.validateErrors.length > 0
+        ? parsed.validateErrors
+        : exported.validateErrors;
+    const inputTokens = exported.usage.inputTokens;
+    const outputTokens = exported.usage.outputTokens;
     return {
       text: parsed.text,
       status: "finished",
@@ -429,10 +608,12 @@ export async function runMuseCodeAgent(opts: {
       tokens: inputTokens + outputTokens,
       inputTokens,
       outputTokens,
-      cacheReadTokens: usage.cachedTokens,
-      reasoningTokens: usage.reasoningTokens,
+      cacheReadTokens: exported.usage.cachedTokens,
+      reasoningTokens: exported.usage.reasoningTokens,
       steps: parsed.steps,
       toolCalls: parsed.toolCalls,
+      ...commandTelemetry,
+      ...(validateErrors.length > 0 ? { validateErrors } : {}),
       sessionId: parsed.sessionId,
     };
   } finally {

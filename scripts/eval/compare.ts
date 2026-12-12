@@ -15,12 +15,28 @@ Refuses when the runs differ in case set, producer model or effort, or grader mo
 
 const verdict = z.object({ yes: z.boolean() });
 
+const commandCountsSchema = z.object({
+  pregroup: z.number().int().nonnegative(),
+  showBatch: z.number().int().nonnegative(),
+  showTarget: z.number().int().nonnegative(),
+  grep: z.number().int().nonnegative(),
+  validate: z.number().int().nonnegative(),
+  other: z.number().int().nonnegative(),
+});
+
 /** The parts of result.ts CaseResult that compare reads. */
 const trialSchema = z.object({
   id: z.string(),
   trial: z.number().int().optional(),
   durationMs: z.number(),
   tokens: z.number(),
+  producer: z
+    .object({
+      steps: z.number().int().nonnegative().optional(),
+      commands: commandCountsSchema.optional(),
+      validateErrors: z.array(z.string()).optional(),
+    })
+    .optional(),
   producerError: z.string().optional(),
   validateError: z.string().optional(),
   infraStop: infraStopSchema.optional(),
@@ -93,6 +109,14 @@ const METRICS: Metric[] = [
     format: plain,
   },
   { name: "words", value: (t) => t.checks?.words, format: plain },
+  { name: "steps", value: (t) => t.producer?.steps, format: plain },
+  {
+    name: "show",
+    value: (t) => mapDefined(t.producer?.commands, (c) => c.showBatch + c.showTarget),
+    format: plain,
+  },
+  { name: "grep", value: (t) => t.producer?.commands?.grep, format: plain },
+  { name: "validate", value: (t) => t.producer?.commands?.validate, format: plain },
   {
     name: "tokens",
     value: (t) => t.tokens,
