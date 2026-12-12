@@ -16,9 +16,17 @@ export function draftUpdateWhy(since: string): string {
   return `${DRAFT_WHY_PREFIX} hunks new since ${since}. Move each into its group, or give it a group.`;
 }
 
-const DRAFT_MIRROR_WHY_RE = /^Draft: the same change as in .+\. Read one, skip the rest\.$/;
-const DRAFT_UPDATE_WHY_RE =
-  /^Draft: hunks new since .+\. Move each into its group, or give it a group\.$/;
+function escapeRegExp(value: string): string {
+  return value.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function templateRegex(template: (value: string) => string): RegExp {
+  const token = "__COMPREHENDE_PLACEHOLDER__";
+  return new RegExp(`^${escapeRegExp(template(token)).replace(token, ".+")}$`);
+}
+
+const DRAFT_MIRROR_WHY_RE = templateRegex(DRAFT_PREGROUP_WHY.mirror);
+const DRAFT_UPDATE_WHY_RE = templateRegex(draftUpdateWhy);
 
 function isDraftWhyStub(why: string): boolean {
   return (
