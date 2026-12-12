@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { existsSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -223,5 +223,51 @@ describe("export static site", () => {
       () => exportStaticSite({ cwd: repo.root, dataPath, outDir: join(root, "site"), uiRoot }),
       /no-such-base|Needed a single revision|unknown revision|ambiguous argument/i,
     );
+  });
+
+  it("refuses exporting inside the git work tree or through a symlink into it, while allowing sibling prefixes", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-export-inside-"));
+    roots.push(root);
+    const repo = await createExampleRepo(join(root, "repo"));
+    const dataPath = join(root, "review.json");
+    await writeCoveringDocument(dataPath, await cmdIndex(repo.root, repo.base, repo.head));
+
+    const uiRoot = join(root, "ui");
+    await mkdir(uiRoot);
+    await writeFile(join(uiRoot, "index.html"), "<!doctype html>\n");
+
+    const subdir = join(repo.root, "export-subdir");
+    await assert.rejects(
+      () => exportStaticSite({ cwd: repo.root, dataPath, outDir: subdir, uiRoot }),
+      /refusing to write export inside the git work tree/,
+    );
+    assert.equal(existsSync(subdir), false);
+
+    const nested = join(repo.root, "a", "b", "export");
+    await assert.rejects(
+      () => exportStaticSite({ cwd: repo.root, dataPath, outDir: nested, uiRoot }),
+      /refusing to write export inside the git work tree/,
+    );
+    assert.equal(existsSync(join(repo.root, "a")), false);
+
+    if (process.platform !== "win32") {
+      const linkToRepo = join(root, "repo-link");
+      await symlink(repo.root, linkToRepo);
+      await assert.rejects(
+        () =>
+          exportStaticSite({
+            cwd: repo.root,
+            dataPath,
+            outDir: join(linkToRepo, "via-symlink"),
+            uiRoot,
+          }),
+        /refusing to write export inside the git work tree/,
+      );
+      assert.equal(existsSync(join(repo.root, "via-symlink")), false);
+    }
+
+    const siblingPrefix = join(root, "repo-export");
+    await exportStaticSite({ cwd: repo.root, dataPath, outDir: siblingPrefix, uiRoot });
+    assert.equal(existsSync(join(siblingPrefix, "index.html")), true);
   });
 });

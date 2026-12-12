@@ -15,7 +15,7 @@ const GIT_DIR_VARS = new Set([
   "GIT_PREFIX",
 ]);
 
-/** Drop inherited git dir vars so `cwd` is the repository, including linked worktrees. */
+/** Drop inherited git dir vars so `cwd` is the repository, and disable interactive auth prompts. */
 export function gitEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(base)) {
@@ -24,6 +24,7 @@ export function gitEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv
     }
     env[key] = value;
   }
+  env.GIT_TERMINAL_PROMPT = "0";
   return env;
 }
 

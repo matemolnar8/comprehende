@@ -1,7 +1,7 @@
 import { cp, mkdir, rm, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { availableParallelism } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { blobCacheKey, readBlobs, type BlobSpec } from "../git/blob.ts";
 import { findPackageRoot } from "../package-root.ts";
 import {
@@ -48,6 +48,9 @@ export async function exportStaticSite(opts: ExportOptions): Promise<ExportResul
   }
 
   const opened = await openReview(opts.cwd, opts.dataPath);
+  if (opened.repo.root !== null && isSameOrInside(outDir, opened.repo.root)) {
+    throw new Error(`refusing to write export inside the git work tree: ${outDir}`);
+  }
   const ctx = { ...opened, repo: { ...opened.repo, root: null } };
   const baseResources = listResources(ctx);
   const blobs = new Map<string, Buffer | undefined>();
@@ -240,4 +243,29 @@ async function writeResources(
     throw writeError;
   }
   return written.filter((rel): rel is string => rel !== undefined);
+}
+
+function isSameOrInside(target: string, dir: string): boolean {
+  const rel = relative(resolveRealPath(dir), resolveRealPath(target));
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+}
+
+/** Resolve symlinks on the deepest existing ancestor so non-existent export paths match real roots. */
+function resolveRealPath(target: string): string {
+  const abs = resolve(target);
+  const tail: string[] = [];
+  let cursor = abs;
+  while (true) {
+    try {
+      const real = realpathSync(cursor);
+      return tail.length === 0 ? real : join(real, ...tail.reverse());
+    } catch {
+      const parent = dirname(cursor);
+      if (parent === cursor) {
+        return abs;
+      }
+      tail.push(basename(cursor));
+      cursor = parent;
+    }
+  }
 }

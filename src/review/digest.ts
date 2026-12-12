@@ -62,6 +62,7 @@ export function buildDigest(files: readonly DiffFile[]): ChangeDigest {
     .map((file) => ({ file, digest: digestFile(file) }));
   markMirrors(listed);
   const digests = listed.map(({ digest }) => digest);
+  markPairs(digests);
   markReplaces(digests);
   return {
     files: digests,
@@ -108,10 +109,6 @@ function digestFile(file: DiffFile): DigestFile {
   };
   if (file.oldPath !== undefined) {
     digest.oldPath = file.oldPath;
-  }
-  const pair = pairTarget(file.path, digest.kind);
-  if (pair !== undefined) {
-    digest.pairsWith = pair;
   }
   return digest;
 }
@@ -175,12 +172,42 @@ function pairTarget(path: string, kind: DigestKind): string | undefined {
   const base = slash === -1 ? path : path.slice(slash + 1);
   const stem = base
     .replace(/\.(test|spec)(\.[a-z]+)?$/i, "")
-    .replace(/^test_/, "")
+    .replace(/^test_(.+?)(?:\.[a-z]+)?$/i, "$1")
     .replace(/_test(\.[a-z]+)?$/i, "");
-  if (stem === base) {
+  if (stem === base || stem === "") {
     return undefined;
   }
   return `${dir}${stem}`;
+}
+
+/** Pair a test file only when a non-test file with the same directory and stem is in the diff. */
+function markPairs(digests: DigestFile[]): void {
+  const nonTestStems = new Set<string>();
+  for (const digest of digests) {
+    if (digest.kind === "test") {
+      continue;
+    }
+    for (const prefix of stemPrefixes(digest.path)) {
+      nonTestStems.add(prefix);
+    }
+  }
+  for (const digest of digests) {
+    const target = pairTarget(digest.path, digest.kind);
+    if (target !== undefined && nonTestStems.has(target)) {
+      digest.pairsWith = target;
+    }
+  }
+}
+
+function stemPrefixes(path: string): string[] {
+  const slash = path.lastIndexOf("/");
+  const dir = slash === -1 ? "" : path.slice(0, slash + 1);
+  const base = slash === -1 ? path : path.slice(slash + 1);
+  const prefixes = [path];
+  for (let i = base.indexOf(".", 1); i !== -1; i = base.indexOf(".", i + 1)) {
+    prefixes.push(`${dir}${base.slice(0, i)}`);
+  }
+  return prefixes;
 }
 
 /**
