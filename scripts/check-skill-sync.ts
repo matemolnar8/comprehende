@@ -10,18 +10,58 @@ import {
   skillSyncErrors,
 } from "../src/schema/skill-sync.ts";
 
+const SCHEMA_SOURCE_FILES = [
+  "src/schema/review.ts",
+  "src/schema/types.ts",
+  "src/schema/identity.ts",
+  "src/schema/source.ts",
+] as const;
+
 const staged = process.argv.includes("--staged");
 const input = staged ? loadStagedSkillSync() : await loadWorkingTreeSkillSync();
-const schemaStaged =
-  !staged ||
-  execFileSync("git", ["diff", "--cached", "--name-only", "--", "src/schema"], {
-    encoding: "utf8",
-    env: gitEnv(),
-  }).trim() !== "";
+
+function stagedExpectedSchema(): string | undefined {
+  if (!staged) {
+    return reviewJsonSchemaText();
+  }
+  const schemaChanged =
+    execFileSync(
+      "git",
+      [
+        "diff",
+        "--cached",
+        "--name-only",
+        "--",
+        ...SCHEMA_SOURCE_FILES,
+        "src/schema/review.schema.json",
+      ],
+      { encoding: "utf8", env: gitEnv() },
+    ).trim() !== "";
+  if (!schemaChanged) {
+    return undefined;
+  }
+  const unstagedSources = execFileSync(
+    "git",
+    ["diff", "--name-only", "--", ...SCHEMA_SOURCE_FILES],
+    { encoding: "utf8", env: gitEnv() },
+  )
+    .trim()
+    .split("\n")
+    .filter(Boolean);
+  if (unstagedSources.length > 0) {
+    console.error(
+      `warning: skipping staged review.schema.json freshness check because ${unstagedSources.join(", ")} have unstaged edits; run pnpm check:skill after staging all schema changes`,
+    );
+    return undefined;
+  }
+  return reviewJsonSchemaText();
+}
+
+const expectedSchema = stagedExpectedSchema();
 const errors = [
   ...skillSyncErrors({
     ...input,
-    ...(schemaStaged ? { expectedSchema: reviewJsonSchemaText() } : {}),
+    ...(expectedSchema === undefined ? {} : { expectedSchema }),
   }),
   ...skillStructureErrors(input.nextFiles).map((error) => `skills-next/comprehende/${error}`),
 ];

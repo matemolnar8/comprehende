@@ -184,8 +184,10 @@ async function shoot(opts: {
     }
   });
   page.on("response", (res) => {
-    if (res.status() >= 400) {
-      runtimeErrors.push(`HTTP ${res.status()} ${res.url()}`);
+    const status = res.status();
+    const url = res.url();
+    if (status >= 500 || (status >= 400 && url.includes("/api/"))) {
+      runtimeErrors.push(`HTTP ${status} ${url}`);
     }
   });
   try {

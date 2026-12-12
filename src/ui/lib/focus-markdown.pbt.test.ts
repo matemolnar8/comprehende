@@ -81,11 +81,9 @@ describe("focus slicing and markdown markNodes properties", () => {
         fc.integer({ min: 0, max: 10 }),
         (specs, a, b) => {
           const { patch, hunks } = buildPatchAndHunks(specs);
-          const first = hunks[0]!;
-          const newNums = first.lines.flatMap((l) => (l.newNumber === null ? [] : [l.newNumber]));
-          if (newNums.length === 0) {
-            return;
-          }
+          const withNew = hunks.find((h) => h.lines.some((l) => l.newNumber !== null));
+          fc.pre(withNew !== undefined);
+          const newNums = withNew.lines.flatMap((l) => (l.newNumber === null ? [] : [l.newNumber]));
           const lo = newNums[Math.min(a, b) % newNums.length]!;
           const hi = newNums[Math.max(a, b) % newNums.length]!;
           const range: FocusRange = {

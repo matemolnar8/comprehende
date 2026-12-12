@@ -27,10 +27,90 @@ function parseWordOrNumber(token: string): number {
   return index === -1 ? Number(token) : index;
 }
 
+const ALLOWED_GLOBAL_SELECTOR =
+  /^(?::root(?:\[[^\]]+\])?|\.dark|diffs-container|\*(?:::(?:before|after))?|html|body|#root|code|pre|kbd|::view-transition-(?:old|new|group|image-pair)\([^)]*\)|from|to)$/;
+
+function splitSelectorList(header: string): string[] {
+  const parts: string[] = [];
+  let current = "";
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  for (const ch of header) {
+    if (ch === "(") {
+      parenDepth += 1;
+    } else if (ch === ")") {
+      parenDepth = Math.max(0, parenDepth - 1);
+    } else if (ch === "[") {
+      bracketDepth += 1;
+    } else if (ch === "]") {
+      bracketDepth = Math.max(0, bracketDepth - 1);
+    }
+    if (ch === "," && parenDepth === 0 && bracketDepth === 0) {
+      const normalized = current.trim().replace(/\s+/g, " ");
+      if (normalized !== "") {
+        parts.push(normalized);
+      }
+      current = "";
+      continue;
+    }
+    current += ch;
+  }
+  const tail = current.trim().replace(/\s+/g, " ");
+  if (tail !== "") {
+    parts.push(tail);
+  }
+  return parts;
+}
+
+function disallowedGlobalSelectors(css: string): string[] {
+  const stripped = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const bad: string[] = [];
+  let buf = "";
+  let quote: '"' | "'" | undefined;
+  let escaped = false;
+  for (const ch of stripped) {
+    if (quote !== undefined) {
+      buf += ch;
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === quote) {
+        quote = undefined;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      buf += ch;
+      continue;
+    }
+    if (ch === ";" || ch === "}") {
+      buf = "";
+      continue;
+    }
+    if (ch === "{") {
+      const header = buf.trim();
+      buf = "";
+      if (header === "" || header.startsWith("@")) {
+        continue;
+      }
+      for (const selector of splitSelectorList(header)) {
+        if (!ALLOWED_GLOBAL_SELECTOR.test(selector)) {
+          bad.push(selector);
+        }
+      }
+      continue;
+    }
+    buf += ch;
+  }
+  return bad;
+}
+
 describe("repo hygiene invariants", () => {
   it("contains no git conflict markers in tracked text files", async () => {
     const conflicts: string[] = [];
-    const marker = /^(?:<{7} |={7}$|>{7} )/m;
+    const marker = /^(?:<{7} |>{7} |\|{7} )/m;
     for (const rel of trackedFiles()) {
       if (
         rel === "scripts/repo-hygiene.test.ts" ||
@@ -70,25 +150,13 @@ describe("repo hygiene invariants", () => {
 
   it("keeps src/ui/styles.css free of component-owned descendant selectors", async () => {
     const css = await readFile(join(root, "src/ui/styles.css"), "utf8");
-    const stripped = css.replace(/\/\*[\s\S]*?\*\//g, "");
-    const allowedSelector =
-      /^(?:@|to\b|from\b|:root\b|\.dark\b|diffs-container\b|\*|html\b|body\b|#root\b|code\b|pre\b|kbd\b|::view-transition-)/;
-    const bad: string[] = [];
-    for (const line of stripped.split("\n")) {
-      const trimmed = line.trim();
-      if (!trimmed.endsWith("{") || trimmed.startsWith("@")) {
-        continue;
-      }
-      const selector = trimmed.slice(0, -1).trim();
-      const parts = selector.split(",").map((part) => part.trim());
-      for (const part of parts) {
-        if (part === "" || allowedSelector.test(part)) {
-          continue;
-        }
-        bad.push(part);
-      }
-    }
-    assert.deepEqual(bad, []);
+    assert.deepEqual(disallowedGlobalSelectors(css), []);
+    assert.deepEqual(
+      disallowedGlobalSelectors(
+        ".dark .card { color: red; }\nbody .btn { padding: 0; }\n#root > .panel { display: block; }\n.card,\nbody { margin: 0; }\n",
+      ),
+      [".dark .card", "body .btn", "#root > .panel", ".card"],
+    );
   });
 
   it("keeps src/ui/ free of Node-only layer imports", async () => {

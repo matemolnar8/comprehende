@@ -102,14 +102,28 @@ const transcriptSourceSchema = z.strictObject(
   { error: objectError },
 );
 
+export const SOURCE_KINDS = ["ticket", "pr", "pr-comment", "commit", "transcript"] as const;
+
 const prCommentSourceSchema = z
   .strictObject(
     {
       ...baseSourceFields,
       kind: z.literal("pr-comment"),
       url: nonemptyString("Omit for transcripts.").optional(),
-      author: nonemptyString("pr-comment only."),
-      body: anyString("pr-comment only. The comment, faithful."),
+      author: z
+        .string({
+          error: (iss) =>
+            iss.input === undefined ? "is required on pr-comment sources" : "must be a string",
+        })
+        .min(1, { error: "must be a non-empty string" })
+        .refine((value) => value.trim() !== "", { error: "must be a non-empty string" })
+        .meta({ description: "pr-comment only." }),
+      body: z
+        .string({
+          error: (iss) =>
+            iss.input === undefined ? "is required on pr-comment sources" : "must be a string",
+        })
+        .meta({ description: "pr-comment only. The comment, faithful." }),
       path: nonemptyString(
         "pr-comment only. Git path. With side and line, pins the comment to live git.",
       ).optional(),
@@ -401,19 +415,31 @@ function collectDependsOnCycles(
     }
   }
   const state = new Map<string, "visiting" | "done">();
-  const stack: string[] = [];
   const reported = new Set<string>();
-  const visit = (id: string): void => {
-    state.set(id, "visiting");
-    stack.push(id);
-    for (const dep of depsById.get(id) ?? []) {
-      if (dep === id || !depsById.has(dep)) {
+  for (const start of depsById.keys()) {
+    if (state.has(start)) {
+      continue;
+    }
+    const frames: { id: string; next: number }[] = [{ id: start, next: 0 }];
+    const path: string[] = [start];
+    state.set(start, "visiting");
+    while (frames.length > 0) {
+      const top = frames[frames.length - 1]!;
+      const deps = depsById.get(top.id) ?? [];
+      if (top.next >= deps.length) {
+        frames.pop();
+        path.pop();
+        state.set(top.id, "done");
+        continue;
+      }
+      const dep = deps[top.next++]!;
+      if (dep === top.id || !depsById.has(dep)) {
         continue;
       }
       const depState = state.get(dep);
       if (depState === "visiting") {
-        const at = stack.indexOf(dep);
-        const cycle = [...stack.slice(at), dep];
+        const at = path.indexOf(dep);
+        const cycle = [...path.slice(at), dep];
         const key = [...new Set(cycle)].sort().join("\0");
         if (!reported.has(key)) {
           reported.add(key);
@@ -422,15 +448,10 @@ function collectDependsOnCycles(
         continue;
       }
       if (depState === undefined) {
-        visit(dep);
+        state.set(dep, "visiting");
+        path.push(dep);
+        frames.push({ id: dep, next: 0 });
       }
-    }
-    stack.pop();
-    state.set(id, "done");
-  };
-  for (const id of depsById.keys()) {
-    if (!state.has(id)) {
-      visit(id);
     }
   }
 }

@@ -5,6 +5,7 @@ import {
   focusSchema,
   noteSchema,
   reviewDocumentSchema,
+  SOURCE_KINDS,
   sourceSchema,
   type GroupSchemaKey,
   type ReviewDocument,
@@ -51,9 +52,9 @@ const UNKNOWN_FIELD_NOTE = "review documents may not store patch text or file co
 const COMMENT_ONLY_KEYS = new Set(["author", "body", "path", "side", "line"]);
 
 /**
- * Compile-time exhaustiveness table for `extractPartialReview`: adding a field to `groupSchema`
- * in `review.ts` fails typecheck here until it is explicitly classified as live-extracted or
- * schema-only.
+ * Compile-time reminder for `extractPartialReview`: adding a field to `groupSchema` in `review.ts`
+ * fails typecheck here until you record whether `extractPartialReview` extracts it or leaves it
+ * to full schema validation.
  */
 const _PARTIAL_GROUP_FIELDS = {
   id: "extracted",
@@ -245,6 +246,21 @@ function collectIssues(
         } else {
           errors.push(`${where} has unknown field "${key}" (${UNKNOWN_FIELD_NOTE})`);
         }
+      }
+      continue;
+    }
+    if (
+      (issue.code === "invalid_union" || (issue.code === "invalid_type" && path.length === 2)) &&
+      path[0] === "sources" &&
+      typeof path[1] === "number"
+    ) {
+      const list = root.sources;
+      const item: unknown = Array.isArray(list) ? list[path[1]] : undefined;
+      const itemWhere = formatPath(path.slice(0, 2));
+      if (!isRecord(item)) {
+        errors.push(`${itemWhere} must be an object`);
+      } else {
+        errors.push(`${itemWhere}.kind must be one of ${SOURCE_KINDS.join(", ")}`);
       }
       continue;
     }

@@ -55,9 +55,14 @@ async function loadRun(arg: string): Promise<Run> {
   if (split !== -1) {
     return { dir, label: arg.slice(0, split) };
   }
-  const summary = summarySchema.parse(
-    JSON.parse(await readFile(join(dir, "summary.json"), "utf8")),
-  );
+  const summaryPath = join(dir, "summary.json");
+  const parsed = summarySchema.safeParse(JSON.parse(await readFile(summaryPath, "utf8")));
+  if (!parsed.success) {
+    throw new Error(
+      `invalid ${summaryPath}: ${parsed.error.issues.map((issue) => issue.message).join("; ")}`,
+    );
+  }
+  const summary = parsed.data;
   if (summary.skill !== undefined) {
     return { dir, label: basename(summary.skill) };
   }

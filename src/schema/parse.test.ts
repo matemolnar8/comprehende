@@ -738,6 +738,52 @@ describe("parseReviewDocument", () => {
     }
   });
 
+  it("formats clear errors for malformed sources and missing pr-comment fields", () => {
+    const base = {
+      version: 1,
+      source: { baseRef: "main", headRef: "HEAD" },
+      size: "small",
+      title: "Review command",
+      summary: "Adds a review command.",
+      groups: [
+        {
+          id: "g1",
+          title: "CLI",
+          why: "The command is how an agent starts a review.",
+          summary: "Adds a command.",
+          suggestedOrder: 0,
+          hunkRefs: [],
+        },
+      ],
+    };
+    const nonObject = parseReviewDocument({ ...base, sources: ["oops"] });
+    assert.equal(nonObject.ok, false);
+    if (!nonObject.ok) {
+      assert.match(nonObject.errors.join("\n"), /sources\[0\] must be an object/);
+    }
+    const badKind = parseReviewDocument({
+      ...base,
+      sources: [{ id: "s1", kind: "bogus", label: "x" }],
+    });
+    assert.equal(badKind.ok, false);
+    if (!badKind.ok) {
+      assert.match(
+        badKind.errors.join("\n"),
+        /sources\[0\]\.kind must be one of ticket, pr, pr-comment, commit, transcript/,
+      );
+    }
+    const missingComment = parseReviewDocument({
+      ...base,
+      sources: [{ id: "s1", kind: "pr-comment", label: "alice" }],
+    });
+    assert.equal(missingComment.ok, false);
+    if (!missingComment.ok) {
+      const text = missingComment.errors.join("\n");
+      assert.match(text, /sources\[0\]\.author is required on pr-comment sources/);
+      assert.match(text, /sources\[0\]\.body is required on pr-comment sources/);
+    }
+  });
+
   it("extracts a partial review on schema failure when source and groups are readable", () => {
     const withPartial = parseReviewJsonForValidate(
       JSON.stringify({

@@ -43,6 +43,10 @@ Bugbot reads this file. Each rule here is a judgement call. A fixed pattern belo
 - The publish job needs npm 11.5 or newer from the Node that `voidzero-dev/setup-vp` installs. `pnpm/setup` does not put npm on PATH. A version check must reject too-new majors as well as too-old ones (#61, #62).
 - `secrets` is not readable in a step `if`. Copy it to `env` first (#125).
 
+## Skill text
+
+- Skill prose under `skills-next/comprehende/` must fit any git repository: no product-specific concepts or ecosystem-specific file lists beyond what the deterministic checks in `skill-structure.ts` catch.
+
 ## UI
 
 - Build UI from shadcn primitives first (`components.json`). Check `npx shadcn@latest view <name>` before you hand-build a row, list, card, or item.

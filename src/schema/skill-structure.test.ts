@@ -157,10 +157,17 @@ describe("skill structure", () => {
   it("fails when the skill names repo internals or ecosystem lockfiles", () => {
     assert.deepEqual(
       errorsWith({ "SKILL.md": `${SKILL}\nSee src/review/coverage.ts for details.\n` }),
-      ['SKILL.md: names this repo\'s internals ("src/review/"); skill rules must fit any repo'],
+      ['SKILL.md: names this repo\'s internals ("src/review"); skill rules must fit any repo'],
+    );
+    assert.deepEqual(
+      errorsWith({ "SKILL.md": `${SKILL}\nCheck \`src/schema/\` and \`src/cli/\`.\n` }),
+      ['SKILL.md: names this repo\'s internals ("src/schema"); skill rules must fit any repo'],
     );
     assert.deepEqual(errorsWith({ "SKILL.md": `${SKILL}\nSkip pnpm-lock.yaml automatically.\n` }), [
       'SKILL.md: lists ecosystem lockfile "pnpm-lock.yaml"; take lockfiles from the diff instead',
+    ]);
+    assert.deepEqual(errorsWith({ "SKILL.md": `${SKILL}\nSkip bun.lock too.\n` }), [
+      'SKILL.md: lists ecosystem lockfile "bun.lock"; take lockfiles from the diff instead',
     ]);
   });
 });

@@ -470,7 +470,15 @@ async function readSummary(runDir: string) {
 }
 
 async function printBaseline(baselineDir: string, summary: RunSummary): Promise<void> {
-  const previous = await readSummary(baselineDir);
+  let previous;
+  try {
+    previous = await readSummary(baselineDir);
+  } catch (error) {
+    console.error(
+      `baseline summary in ${baselineDir} is unreadable: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return;
+  }
   const byKey = new Map(previous.cases.map((item) => [caseKey(item), item]));
   console.log("baseline deltas");
   for (const item of summary.cases) {

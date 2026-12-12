@@ -237,7 +237,7 @@ describe("markMovedLines properties", () => {
     );
   });
 
-  it("matches the O(N^3) reference matcher in total matched score and exact pairs", () => {
+  it("matches the O(N^3) reference matcher in total matched alphanumeric score", () => {
     fc.assert(
       fc.property(diffFilesArb, (input) => {
         const fast = cloneFiles(input);

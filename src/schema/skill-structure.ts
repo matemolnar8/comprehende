@@ -35,11 +35,11 @@ const SHORT_CLI_CALL = new RegExp(String.raw`\`([a-z][\w-]*)((?:${FLAG})+)`, "g"
 
 /** Repo-specific internals that must never leak into the portable skill prose. */
 const REPO_LEAK_PATTERN =
-  /\b(?:skills-next|Taste Lab|BUGBOT|PierreDiff|eval\/cases|src\/(?:review|schema)\/)\b/;
+  /\b(?:skills-next|Taste Lab|BUGBOT|PierreDiff|eval\/cases|src\/(?:cli|git|review|schema))\b/;
 
-/** Ecosystem lockfile filenames: the skill derives mechanical files from the diff, never a static list. */
+/** Partial denylist of ecosystem lockfile filenames: the skill derives mechanical files from the diff, never a static list. */
 const ECOSYSTEM_LOCKFILE_PATTERN =
-  /\b(?:package-lock\.json|pnpm-lock\.yaml|yarn\.lock|Cargo\.lock|poetry\.lock|uv\.lock|Gemfile\.lock|composer\.lock|go\.sum)\b/;
+  /\b(?:package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|Gemfile\.lock|composer\.lock|go\.sum|flake\.lock)\b/;
 
 /**
  * Checks that the skill's cross-references hold: step references, reachable

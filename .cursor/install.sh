@@ -33,5 +33,5 @@ fi
 pnpm install --frozen-lockfile
 
 if ! command -v vp >/dev/null 2>&1; then
-  curl -fsSL https://vite.plus | bash
+  curl -fsSL https://vite.plus | bash || echo "warning: could not install global vp; use pnpm exec vp" >&2
 fi
