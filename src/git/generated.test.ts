@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { rmSync } from "node:fs";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { afterAll, describe, it } from "vite-plus/test";
 import { initEmptyRepo } from "../test/init-repo.ts";
 import { readDiff } from "./diff.ts";
 import { git } from "./exec.ts";
 import { generatedPaths, hasGeneratedMarker } from "./generated.ts";
+
+const itPosix = it.skipIf(process.platform === "win32");
 
 const roots: string[] = [];
 
@@ -95,4 +98,109 @@ describe("generatedPaths", () => {
     const flagged = files.filter((file) => file.generated === true).map((file) => file.path);
     assert.deepEqual(flagged.sort(), ["src/gen/api.ts", "src/å dir/report [1].ts"]);
   });
+
+  it("detects linguist-generated from .gitattributes at ref and respects false/unset negations", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-gen-attr-"));
+    roots.push(root);
+    await initEmptyRepo(root);
+    await mkdir(join(root, "schema"), { recursive: true });
+    await mkdir(join(root, "src/å dir"), { recursive: true });
+    await writeFile(
+      join(root, ".gitattributes"),
+      [
+        "*.schema.json linguist-generated",
+        "*.explicit.json linguist-generated=true",
+        "schema/manual.schema.json linguist-generated=false",
+        "schema/unset.schema.json -linguist-generated",
+        "src/opt-out.ts linguist-generated=false",
+      ].join("\n") + "\n",
+      "utf8",
+    );
+    await writeFile(join(root, "schema/config.schema.json"), '{"type":"object"}\n', "utf8");
+    await git(root, ["add", "."]);
+    await git(root, ["commit", "-m", "base"]);
+    const base = (await git(root, ["rev-parse", "HEAD"])).trim();
+
+    await writeFile(
+      join(root, "schema/config.schema.json"),
+      '{"type":"object","properties":{"host":{"type":"string"}}}\n',
+      "utf8",
+    );
+    await writeFile(join(root, "src/å dir/out [1].explicit.json"), '{"version":1}\n', "utf8");
+    await writeFile(join(root, "schema/manual.schema.json"), '{"manual":true}\n', "utf8");
+    await writeFile(join(root, "schema/unset.schema.json"), '{"manual":true}\n', "utf8");
+    await writeFile(
+      join(root, "src/opt-out.ts"),
+      "// @generated once, now hand-maintained\nexport const kept = 1;\n",
+      "utf8",
+    );
+    await writeFile(join(root, "src/plain.ts"), "export const plain = 1;\n", "utf8");
+    await git(root, ["add", "."]);
+    await git(root, ["commit", "-m", "head"]);
+    const head = (await git(root, ["rev-parse", "HEAD"])).trim();
+
+    // Dirty the working tree .gitattributes to confirm --source=<head> reads the committed tree.
+    await writeFile(join(root, ".gitattributes"), "src/plain.ts linguist-generated\n", "utf8");
+
+    const paths = [
+      "schema/config.schema.json",
+      "src/å dir/out [1].explicit.json",
+      "schema/manual.schema.json",
+      "schema/unset.schema.json",
+      "src/opt-out.ts",
+      "src/plain.ts",
+    ];
+    assert.deepEqual([...(await generatedPaths(root, head, paths))].sort(), [
+      "schema/config.schema.json",
+      "src/å dir/out [1].explicit.json",
+    ]);
+
+    const files = await readDiff(root, base, head);
+    const flagged = files.filter((file) => file.generated === true).map((file) => file.path);
+    assert.deepEqual(flagged.sort(), [
+      "schema/config.schema.json",
+      "src/å dir/out [1].explicit.json",
+    ]);
+  });
+
+  itPosix(
+    "falls back cleanly when git check-attr does not support --source (git <2.40)",
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), "comprehende-gen-oldgit-"));
+      roots.push(root);
+      const repo = join(root, "repo");
+      const bin = join(root, "bin");
+      await mkdir(repo, { recursive: true });
+      await mkdir(bin, { recursive: true });
+      await initEmptyRepo(repo);
+      await writeFile(join(repo, ".gitattributes"), "*.schema.json linguist-generated\n", "utf8");
+      await writeFile(join(repo, "a.schema.json"), "{}\n", "utf8");
+      await writeFile(join(repo, "a.ts"), "// @generated\nexport const a = 1;\n", "utf8");
+      await git(repo, ["add", "."]);
+      await git(repo, ["commit", "-m", "head"]);
+      const head = (await git(repo, ["rev-parse", "HEAD"])).trim();
+
+      const realGit = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+      const shim = join(bin, "git");
+      await writeFile(
+        shim,
+        `#!/bin/bash\nfor arg in "$@"; do\n  if [[ "$arg" == --source=* ]]; then\n    echo "error: unknown option \\\`source'" >&2\n    exit 129\n  fi\ndone\nexec '${realGit.replaceAll("'", `'\\''`)}' "$@"\n`,
+        "utf8",
+      );
+      await chmod(shim, 0o755);
+
+      const prevPath = process.env.PATH;
+      process.env.PATH = `${bin}${delimiter}${prevPath ?? ""}`;
+      try {
+        const detected = await generatedPaths(repo, head, ["a.schema.json", "a.ts"]);
+        assert.deepEqual([...detected], ["a.ts"]);
+      } finally {
+        if (prevPath === undefined) {
+          delete process.env.PATH;
+        } else {
+          process.env.PATH = prevPath;
+        }
+      }
+    },
+  );
 });
