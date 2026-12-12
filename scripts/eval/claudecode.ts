@@ -1,8 +1,15 @@
 import * as z from "zod";
 import { TASK_TIMEOUT_MS } from "./constants.ts";
-import { runHeadless, toolDetail } from "./headless.ts";
+import { clipToolDetail, rawToolDetail, runHeadless } from "./headless.ts";
 import { errorLine } from "./infra.ts";
 import type { AgentRunResult, ToolCallRecord } from "./musecode.ts";
+import {
+  emptyCommandCounts,
+  isShellTool,
+  pushValidateError,
+  recordShellCommand,
+  type CommandCounts,
+} from "./telemetry.ts";
 
 export const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 export type ClaudeEffort = (typeof CLAUDE_EFFORTS)[number];
@@ -16,10 +23,33 @@ const assistantEvent = z.object({
     content: z.array(
       z.looseObject({
         type: z.string(),
+        id: z.string().optional(),
         name: z.string().optional(),
         input: z.record(z.string(), z.unknown()).optional(),
       }),
     ),
+  }),
+});
+
+const toolResultContent = z.union([
+  z.string(),
+  z.array(z.looseObject({ type: z.string(), text: z.string().optional() })),
+]);
+
+const userEvent = z.object({
+  type: z.literal("user"),
+  message: z.object({
+    content: z.union([
+      z.string(),
+      z.array(
+        z.looseObject({
+          type: z.string(),
+          tool_use_id: z.string().optional(),
+          is_error: z.boolean().optional(),
+          content: toolResultContent.optional(),
+        }),
+      ),
+    ]),
   }),
 });
 
@@ -41,17 +71,39 @@ const resultEvent = z.object({
     .optional(),
 });
 
-const streamEvent = z.union([assistantEvent, resultEvent]);
+const streamEvent = z.union([assistantEvent, userEvent, resultEvent]);
 
 export type ClaudeStreamResult = {
   steps: number;
   toolCalls: ToolCallRecord[];
+  commands?: CommandCounts;
+  validateErrors: string[];
   result: z.infer<typeof resultEvent> | undefined;
 };
+
+function toolResultText(
+  content: z.infer<typeof toolResultContent> | undefined,
+): string | undefined {
+  if (typeof content === "string") {
+    return content.trim() === "" ? undefined : content;
+  }
+  if (Array.isArray(content)) {
+    const joined = content
+      .map((item) => item.text)
+      .filter((text): text is string => typeof text === "string" && text !== "")
+      .join("\n");
+    return joined === "" ? undefined : joined;
+  }
+  return undefined;
+}
 
 /** Reads `claude -p --output-format stream-json --verbose` stdout. Unknown lines are skipped. */
 export function parseClaudeStreamJson(stdout: string): ClaudeStreamResult {
   const toolCalls: ToolCallRecord[] = [];
+  const commands = emptyCommandCounts();
+  let sawShell = false;
+  const validateErrors: string[] = [];
+  const validateCallIds = new Set<string>();
   const messageIds = new Set<string>();
   let result: ClaudeStreamResult["result"];
   for (const line of stdout.split("\n")) {
@@ -69,16 +121,45 @@ export function parseClaudeStreamJson(stdout: string): ClaudeStreamResult {
       result = event.data;
       continue;
     }
+    if (event.data.type === "user") {
+      if (Array.isArray(event.data.message.content)) {
+        for (const block of event.data.message.content) {
+          if (
+            block.type === "tool_result" &&
+            block.is_error === true &&
+            block.tool_use_id !== undefined &&
+            validateCallIds.has(block.tool_use_id)
+          ) {
+            pushValidateError(validateErrors, toolResultText(block.content));
+          }
+        }
+      }
+      continue;
+    }
     messageIds.add(event.data.message.id);
     for (const block of event.data.message.content) {
       if (block.type === "tool_use" && block.name !== undefined) {
         const name = block.name.toLowerCase();
-        const detail = toolDetail(block.input, ["command", "file_path", "pattern"]);
+        const raw = rawToolDetail(block.input, ["command", "file_path", "pattern"]);
+        const detail = clipToolDetail(raw);
         toolCalls.push(detail === undefined ? { name } : { name, detail });
+        if (isShellTool(name) && raw !== undefined) {
+          sawShell = true;
+          const kinds = recordShellCommand(commands, raw);
+          if (kinds.includes("validate") && block.id !== undefined) {
+            validateCallIds.add(block.id);
+          }
+        }
       }
     }
   }
-  return { steps: messageIds.size, toolCalls, result };
+  return {
+    steps: messageIds.size,
+    toolCalls,
+    ...(sawShell ? { commands } : {}),
+    validateErrors,
+    result,
+  };
 }
 
 /**
@@ -122,12 +203,14 @@ export async function runClaudeCodeAgent(opts: {
   if (code === "timeout") {
     throw new Error(`agent timed out after ${timeoutMs}ms`);
   }
-  const { steps, toolCalls, result } = parseClaudeStreamJson(stdout);
+  const { steps, toolCalls, commands, validateErrors, result } = parseClaudeStreamJson(stdout);
   const base = {
     text: result?.result ?? "",
     durationMs: Date.now() - started,
     steps,
     toolCalls,
+    ...(commands === undefined ? {} : { commands }),
+    ...(validateErrors.length > 0 ? { validateErrors } : {}),
     sessionId: result?.session_id,
     costUsd: result?.total_cost_usd,
   };

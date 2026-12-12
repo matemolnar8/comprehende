@@ -13,7 +13,7 @@ import { storedDocument } from "../review/write.ts";
 import { isImagePath } from "../schema/image.ts";
 import { isLockfilePath } from "../schema/lockfile.ts";
 import { legacyLookForErrors } from "../schema/review.ts";
-import { sourceCitationErrors } from "../schema/source.ts";
+import { groupSourceIds, sourceCitationErrors } from "../schema/source.ts";
 import type { DiffFile, LiveHunk, ReviewDocument } from "../schema/types.ts";
 import { AGENT_MD_MEDIA_TYPE, agentMd } from "./agent-md.ts";
 import { changesPayload, type CodeChanges } from "./changes.ts";
@@ -217,7 +217,7 @@ export function reviewPayload(ctx: ReviewContext): ApiReview {
         questions: group.group.questions ?? [],
         dependsOn: group.group.dependsOn ?? [],
         part: group.group.part,
-        sources: group.group.sources ?? [],
+        sources: groupSourceIds(group.group),
         suggestedOrder: group.group.suggestedOrder,
         hunkCount: group.hunks.length,
         staleCount: group.stale.length,

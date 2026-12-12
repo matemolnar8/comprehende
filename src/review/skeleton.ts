@@ -1,4 +1,5 @@
 import type { HunkIndex, ReviewSource } from "../schema/types.ts";
+import { DRAFT_GROUP_STUB, DRAFT_SUMMARY, DRAFT_TITLE } from "./draft.ts";
 
 export type SkeletonDocument = {
   version: 1;
@@ -38,13 +39,13 @@ export function skeletonDocument(index: HunkIndex): SkeletonDocument {
     version: 1,
     source: index.source,
     size: "small",
-    title: "Untitled",
-    summary: "Fill this review.",
+    title: DRAFT_TITLE,
+    summary: DRAFT_SUMMARY,
     groups: [
       {
         id: "ungrouped",
         title: "Ungrouped",
-        why: "Fill this group.",
+        why: DRAFT_GROUP_STUB,
         summary: "",
         suggestedOrder: 0,
         hunkRefs: skeletonPaths(index),

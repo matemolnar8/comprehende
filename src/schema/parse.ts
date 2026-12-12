@@ -1,5 +1,15 @@
 import * as z from "zod";
-import { reviewDocumentSchema, type ReviewDocument } from "./review.ts";
+import { parseHunkRefString, parseStoredHunkRef, type ReviewHunkRef } from "./identity.ts";
+import {
+  fileNotesSchema,
+  focusSchema,
+  noteSchema,
+  reviewDocumentSchema,
+  sourceSchema,
+  type ReviewDocument,
+  type ReviewGroup,
+  type Source,
+} from "./review.ts";
 
 export type ParseFailure = {
   ok: false;
@@ -13,7 +23,38 @@ export type ParseSuccess = {
 
 export type ParseResult = ParseSuccess | ParseFailure;
 
+export type PartialDraftTarget = {
+  title?: string;
+  summary?: string;
+  groups: readonly {
+    id: string;
+    summary?: string;
+    why?: string;
+  }[];
+};
+
+export type PartialReviewForValidate = {
+  document: ReviewDocument;
+  draft: PartialDraftTarget;
+};
+
+export type ValidateParseResult =
+  | ParseSuccess
+  | {
+      ok: false;
+      errors: string[];
+      partial?: PartialReviewForValidate;
+    };
+
 const UNKNOWN_FIELD_NOTE = "review documents may not store patch text or file contents";
+
+const looseSourceSchema = z.object({
+  baseRef: z.string().refine((value) => value.trim() !== ""),
+  headRef: z.string().refine((value) => value.trim() !== ""),
+});
+const focusListSchema = z.array(focusSchema);
+const noteListSchema = z.array(noteSchema);
+const legacyLookForSchema = z.array(z.string().refine((value) => value.trim() !== ""));
 
 export function parseReviewDocument(input: unknown): ParseResult {
   if (!isRecord(input)) {
@@ -27,13 +68,117 @@ export function parseReviewDocument(input: unknown): ParseResult {
 }
 
 export function parseReviewJson(text: string): ParseResult {
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    return { ok: false, errors: ["review document is not valid JSON"] };
+  const json = parseJsonText(text);
+  if (!json.ok) {
+    return json;
   }
-  return parseReviewDocument(value);
+  return parseReviewDocument(json.value);
+}
+
+/**
+ * Like `parseReviewJson`, but on schema failure also extracts any readable `source`, `groups`,
+ * `sources`, and prose fields so `validate` can report schema and live-git errors in one pass.
+ */
+export function parseReviewJsonForValidate(text: string): ValidateParseResult {
+  const json = parseJsonText(text);
+  if (!json.ok) {
+    return json;
+  }
+  const parsed = parseReviewDocument(json.value);
+  if (parsed.ok) {
+    return parsed;
+  }
+  const partial = extractPartialReview(json.value);
+  return partial === undefined ? parsed : { ...parsed, partial };
+}
+
+function parseJsonText(text: string): { ok: true; value: unknown } | ParseFailure {
+  try {
+    return { ok: true, value: JSON.parse(text) };
+  } catch (error) {
+    const detail = error instanceof Error && error.message !== "" ? `: ${error.message}` : "";
+    return { ok: false, errors: [`review document is not valid JSON${detail}`] };
+  }
+}
+
+/**
+ * Extracts fields read by live-git and draft checks (`source`, `sources`, `title`, `summary`,
+ * and each group's `id`, `summary`, `why`, `hunkRefs`, `focus`, `notes`, `fileNotes`, `lookFor`).
+ * Keep in sync with `groupSchema` in `review.ts` when adding new live-checked fields.
+ */
+function extractPartialReview(input: unknown): PartialReviewForValidate | undefined {
+  if (!isRecord(input)) {
+    return undefined;
+  }
+  const sourceResult = looseSourceSchema.safeParse(input.source);
+  if (!sourceResult.success) {
+    return undefined;
+  }
+  if (!Array.isArray(input.groups) || !input.groups.every(isRecord)) {
+    return undefined;
+  }
+  const sources: Source[] = [];
+  if (Array.isArray(input.sources)) {
+    for (const item of input.sources) {
+      const parsed = sourceSchema.safeParse(item);
+      if (parsed.success) {
+        sources.push(parsed.data);
+      }
+    }
+  }
+  const groups: ReviewGroup[] = [];
+  const draftGroups: { id: string; summary?: string; why?: string }[] = [];
+  for (const [index, rawGroup] of input.groups.entries()) {
+    const id =
+      typeof rawGroup.id === "string" && rawGroup.id.trim() !== ""
+        ? rawGroup.id
+        : `groups[${index}]`;
+    const hunkRefs: ReviewHunkRef[] = [];
+    if (Array.isArray(rawGroup.hunkRefs)) {
+      for (const item of rawGroup.hunkRefs) {
+        if (typeof item === "string" && parseHunkRefString(item) !== undefined) {
+          hunkRefs.push(parseStoredHunkRef(item));
+        }
+      }
+    }
+    const parsedFocus = focusListSchema.safeParse(rawGroup.focus);
+    const parsedNotes = noteListSchema.safeParse(rawGroup.notes);
+    const parsedFileNotes = fileNotesSchema.safeParse(rawGroup.fileNotes);
+    const parsedLegacyLookFor = legacyLookForSchema.safeParse(rawGroup.lookFor);
+    groups.push({
+      id,
+      title: typeof rawGroup.title === "string" ? rawGroup.title : id,
+      summary: typeof rawGroup.summary === "string" ? rawGroup.summary : "",
+      suggestedOrder: typeof rawGroup.suggestedOrder === "number" ? rawGroup.suggestedOrder : index,
+      hunkRefs,
+      ...(parsedFocus.success ? { focus: parsedFocus.data } : {}),
+      ...(parsedNotes.success ? { notes: parsedNotes.data } : {}),
+      ...(parsedFileNotes.success ? { fileNotes: parsedFileNotes.data } : {}),
+      ...(parsedLegacyLookFor.success && parsedLegacyLookFor.data.length > 0
+        ? { legacyLookFor: parsedLegacyLookFor.data }
+        : {}),
+    });
+    draftGroups.push({
+      id,
+      ...(typeof rawGroup.summary === "string" ? { summary: rawGroup.summary } : {}),
+      ...(typeof rawGroup.why === "string" ? { why: rawGroup.why } : {}),
+    });
+  }
+  const document: ReviewDocument = {
+    version: 1,
+    size: "small",
+    source: sourceResult.data,
+    title: typeof input.title === "string" ? input.title : "",
+    summary: typeof input.summary === "string" ? input.summary : "",
+    ...(sources.length > 0 ? { sources } : {}),
+    groups,
+  };
+  const draft: PartialDraftTarget = {
+    ...(typeof input.title === "string" ? { title: input.title } : {}),
+    ...(typeof input.summary === "string" ? { summary: input.summary } : {}),
+    groups: draftGroups,
+  };
+  return { document, draft };
 }
 
 function formatZodIssues(error: z.ZodError): string[] {

@@ -67,7 +67,6 @@ describe("eval deterministic checks", () => {
           why: "Second story.",
           summary: "The README names the flag.",
           part: "docs",
-          dependsOn: ["ui"],
           suggestedOrder: 1,
           hunkRefs: [hunk("README.md")],
         },
@@ -95,7 +94,6 @@ describe("eval deterministic checks", () => {
     assert.ok(checks.has("why"));
     assert.ok(checks.has("parts"));
     assert.ok(checks.has("groups"));
-    assert.ok(checks.has("dependsOn"));
     assert.ok(checks.has("size"));
     assert.ok(checks.has("together"));
     assert.ok(checks.has("apart"));
@@ -494,6 +492,49 @@ describe("eval deterministic checks", () => {
       "summary has 3 sentences",
       "group core summary names 4 paths",
       "group docs summary has 6 sentences",
+    ]);
+  });
+
+  it("allows a third sentence in a one-file group summary while capping multi-file groups at two", () => {
+    const document = doc({
+      groups: [
+        {
+          id: "one-file",
+          title: "One file",
+          summary: "First sentence. Second sentence. Third sentence with file facts.",
+          suggestedOrder: 0,
+          hunkRefs: [
+            { path: "src/a.ts", oldStart: 1, newStart: 1 },
+            { path: "src/a.ts", oldStart: 20, newStart: 25 },
+          ],
+        },
+        {
+          id: "one-file-long",
+          title: "One file too long",
+          summary: "One. Two. Three. Four.",
+          suggestedOrder: 1,
+          hunkRefs: [{ path: "src/b.ts" }],
+        },
+        {
+          id: "multi-file",
+          title: "Multi file",
+          summary: "First sentence. Second sentence. Third sentence is too many.",
+          suggestedOrder: 2,
+          hunkRefs: [{ path: "src/c.ts" }, { path: "src/d.ts" }],
+        },
+        {
+          id: "dir-group",
+          title: "Directory group",
+          summary: "First sentence. Second sentence. Third sentence is too many.",
+          suggestedOrder: 3,
+          hunkRefs: [{ dir: "docs/" }],
+        },
+      ],
+    });
+    assert.deepEqual(proseLints(document), [
+      "group one-file-long summary has 4 sentences",
+      "group multi-file summary has 3 sentences",
+      "group dir-group summary has 3 sentences",
     ]);
   });
 

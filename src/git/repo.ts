@@ -128,7 +128,14 @@ export async function defaultBaseRef(cwd: string): Promise<string> {
   if (trimmed.startsWith("refs/remotes/")) {
     return trimmed.slice("refs/remotes/".length);
   }
-  for (const candidate of ["main", "master", "trunk"]) {
+  for (const candidate of [
+    "main",
+    "master",
+    "trunk",
+    "origin/main",
+    "origin/master",
+    "origin/trunk",
+  ]) {
     if (await gitOk(cwd, ["rev-parse", "--verify", "--end-of-options", `${candidate}^{commit}`])) {
       return candidate;
     }
