@@ -126,6 +126,6 @@ export type DiffFile = {
   /** Present on lockfile stubs that never loaded patch text. */
   added?: number;
   removed?: number;
-  /** The head blob says it is generated in its first lines. Set by readDiff. */
+  /** The head blob carries a generated marker in its first lines or `linguist-generated` in `.gitattributes`. Set by readDiff. */
   generated?: boolean;
 };

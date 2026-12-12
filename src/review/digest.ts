@@ -122,6 +122,7 @@ function classifyKind(
   added: number,
   removed: number,
 ): DigestKind {
+  // Check similarity too so hunkless (binary/image) relocations with edits are not treated as pure.
   const pureRelocation =
     added === 0 &&
     removed === 0 &&
@@ -295,7 +296,7 @@ export function isMechanicalFile(file: DigestFile): boolean {
 }
 
 function isPureRename(file: DigestFile): boolean {
-  return file.kind === "rename" && file.added === 0 && file.removed === 0;
+  return file.kind === "rename";
 }
 
 /** Every directory above a path, `a/` then `a/b/`. The root is not one. */

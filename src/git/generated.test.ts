@@ -51,7 +51,7 @@ describe("hasGeneratedMarker", () => {
   });
 });
 
-describe("generatedPaths", () => {
+describe("generatedPaths", { concurrent: false }, () => {
   it("reads the marker from the first lines of the head blob", async () => {
     const root = await mkdtemp(join(tmpdir(), "comprehende-gen-"));
     roots.push(root);

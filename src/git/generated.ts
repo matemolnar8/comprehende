@@ -126,5 +126,5 @@ function isUnsupportedCheckAttrSource(error: unknown): boolean {
   if (!(error instanceof GitError)) {
     return false;
   }
-  return error.code === 129 || /unknown option/i.test(error.stderr);
+  return /(?:unknown|unrecognized) option.*source/i.test(error.stderr);
 }
