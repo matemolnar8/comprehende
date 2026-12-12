@@ -150,6 +150,42 @@ describe("eval HTML report", () => {
       "&lt;a href=&quot;x&quot;&gt;&#39;&amp;&lt;/a&gt;",
     );
   });
+
+  it("renders command telemetry and escaped producer validate errors when present", () => {
+    const html = evalReportHtml({
+      stamp: "2026-12-12T00-00-00-000Z",
+      skillTree: "963f6069f91e1b36d3fc5afb6f3beaac6f525d25",
+      producerModel: "claude-sonnet-5-5",
+      graderModel: "muse-ember-1.0",
+      graders: false,
+      cases: [
+        caseResult({
+          id: "comprehende-50",
+          producer: {
+            text: "ok",
+            status: "finished",
+            durationMs: 1000,
+            tokens: 500,
+            steps: 4,
+            toolCalls: [],
+            commands: {
+              pregroup: 1,
+              showBatch: 1,
+              showTarget: 0,
+              grep: 1,
+              validate: 2,
+              other: 0,
+            },
+            validateErrors: ["Missing <fileNotes> for src/a.ts"],
+          },
+        }),
+        caseResult({ id: "comprehende-57" }),
+      ],
+    });
+    assert.match(html, /pregroup 1  show 1  grep 1  val 2/);
+    assert.match(html, /<h3>Producer validate errors<\/h3>/);
+    assert.match(html, /Missing &lt;fileNotes&gt; for src\/a\.ts/);
+  });
 });
 
 describe("repeated runs", () => {

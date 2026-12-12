@@ -6,7 +6,12 @@ import { afterAll, describe, it } from "vite-plus/test";
 import { rmSync } from "node:fs";
 import { createExampleRepo } from "../test/example-repo.ts";
 import { git } from "./exec.ts";
-import { nameFromRemoteUrl, readRepoIdentity, stripRemoteCredentials } from "./repo.ts";
+import {
+  defaultBaseRef,
+  nameFromRemoteUrl,
+  readRepoIdentity,
+  stripRemoteCredentials,
+} from "./repo.ts";
 
 const roots: string[] = [];
 
@@ -66,5 +71,37 @@ describe("readRepoIdentity", () => {
     const identity = await readRepoIdentity(repo.root);
     assert.equal(identity.origin, null);
     assert.equal(identity.name, basename(repo.root));
+  });
+});
+
+describe("defaultBaseRef", () => {
+  it("uses origin/HEAD when configured", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-base-origin-head-"));
+    roots.push(root);
+    const repo = await createExampleRepo(root);
+    const sha = (await git(repo.root, ["rev-parse", "HEAD"])).trim();
+    await git(repo.root, ["update-ref", "refs/remotes/origin/trunk", sha]);
+    await git(repo.root, ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"]);
+    assert.equal(await defaultBaseRef(repo.root), "origin/trunk");
+  });
+
+  it("falls back to local main, then origin/main, origin/master, origin/trunk when origin/HEAD is absent", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-base-fallback-"));
+    roots.push(root);
+    const repo = await createExampleRepo(root);
+    assert.equal(await defaultBaseRef(repo.root), "main");
+
+    const sha = (await git(repo.root, ["rev-parse", "HEAD"])).trim();
+    await git(repo.root, ["branch", "-m", "main", "feature"]);
+    await assert.rejects(() => defaultBaseRef(repo.root), /could not detect a default base branch/);
+
+    await git(repo.root, ["update-ref", "refs/remotes/origin/trunk", sha]);
+    assert.equal(await defaultBaseRef(repo.root), "origin/trunk");
+
+    await git(repo.root, ["update-ref", "refs/remotes/origin/master", sha]);
+    assert.equal(await defaultBaseRef(repo.root), "origin/master");
+
+    await git(repo.root, ["update-ref", "refs/remotes/origin/main", sha]);
+    assert.equal(await defaultBaseRef(repo.root), "origin/main");
   });
 });

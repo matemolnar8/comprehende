@@ -116,7 +116,34 @@ async function run(): Promise<void> {
     throw new Error("review skeleton group is missing id");
   }
 
-  const validateOut = execFileSync(bin, ["validate", "--data", dataPath], {
+  const draftValidate = spawnSync(bin, ["validate", "--data", dataPath], {
+    cwd: repo.root,
+    encoding: "utf8",
+  });
+  assert.equal(draftValidate.status, 1, "validate must reject an unfilled skeleton draft");
+  assert.match(draftValidate.stderr, /draft:/);
+
+  const filledPath = join(work, "review-filled.json");
+  await writeFile(
+    filledPath,
+    `${JSON.stringify(
+      {
+        ...skeletonRaw,
+        title: "Example review",
+        summary: "Summarizes all hunks in the example repo.",
+        groups: [
+          {
+            ...skeletonGroups[0],
+            why: undefined,
+            summary: "Covers every changed file in the example diff.",
+          },
+        ],
+      },
+      null,
+      2,
+    )}\n`,
+  );
+  const validateOut = execFileSync(bin, ["validate", "--data", filledPath], {
     cwd: repo.root,
     encoding: "utf8",
   });
@@ -139,7 +166,9 @@ async function run(): Promise<void> {
     await waitForExit(child);
   }
 
-  const outDir = join(work, "site");
+  const exportParent = await mkdtemp(join(tmpdir(), "comprehende-export-"));
+  roots.push(exportParent);
+  const outDir = join(exportParent, "site");
   const exportOut = execFileSync(bin, ["export", "--data", dataPath, "--out", outDir], {
     cwd: repo.root,
     encoding: "utf8",

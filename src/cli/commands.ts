@@ -7,6 +7,7 @@ import {
   readPathDiff,
   resolveSource,
 } from "../git/diff.ts";
+import { git } from "../git/exec.ts";
 import { defaultBaseRef, resolveCommitPair } from "../git/repo.ts";
 import { anchorErrors, fileNoteErrors } from "../review/anchors.ts";
 import {
@@ -24,7 +25,13 @@ import {
   readingPlan,
 } from "../review/batch.ts";
 import { digestDirOf, formatDigest, isMechanicalFile } from "../review/digest.ts";
-import { loadDocument, resolveCliPath } from "../review/load.ts";
+import { DRAFT_GROUP_STUB, DRAFT_PREGROUP_WHY, draftStubErrors } from "../review/draft.ts";
+import {
+  formatParseErrors,
+  loadDocument,
+  readDocumentText,
+  resolveCliPath,
+} from "../review/load.ts";
 import { commentPinErrors, staleCommentPins } from "../review/pins.ts";
 import { numberedPatch } from "../review/show.ts";
 import { formatRefresh, legacyLookForLine, refreshDocument } from "../review/refresh.ts";
@@ -33,8 +40,8 @@ import { writeDocument } from "../review/write.ts";
 import { listNewSubjects } from "../git/log.ts";
 import { parseHunkRefString } from "../schema/identity.ts";
 import { isLockfilePath } from "../schema/lockfile.ts";
+import { parseReviewJsonForValidate, type PartialDraftTarget } from "../schema/parse.ts";
 import { legacyLookForErrors } from "../schema/review.ts";
-import { sourceCitationErrors } from "../schema/source.ts";
 import {
   shortSha,
   type DiffFile,
@@ -76,7 +83,32 @@ export async function cmdValidate(
   cwd: string,
   dataPath: string,
 ): Promise<{ document: ReviewDocument; warnings: string[]; assignedHunks: number }> {
-  const document = await loadDocument(dataPath);
+  const parsed = parseReviewJsonForValidate(await readDocumentText(dataPath));
+  if (!parsed.ok) {
+    const errors = [formatParseErrors(parsed.errors)];
+    if (parsed.partial !== undefined) {
+      try {
+        const live = await validateDocumentLive(cwd, parsed.partial.document, parsed.partial.draft);
+        errors.push(...live.errors);
+      } catch (error) {
+        errors.push(error instanceof Error ? error.message : String(error));
+      }
+    }
+    throw new Error(errors.join("\n\n"));
+  }
+  const { document } = parsed;
+  const { errors, assignedHunks } = await validateDocumentLive(cwd, document);
+  if (errors.length > 0) {
+    throw new Error(errors.join("\n\n"));
+  }
+  return { document, warnings: [], assignedHunks };
+}
+
+async function validateDocumentLive(
+  cwd: string,
+  document: ReviewDocument,
+  draft: PartialDraftTarget = document,
+): Promise<{ errors: string[]; assignedHunks: number }> {
   const resolved = await resolveSource(cwd, document.source.baseRef, document.source.headRef);
   const [{ files, coverage }, pins] = await Promise.all([
     coverReview(cwd, document, resolved, { moved: documentHasDirRef(document) }),
@@ -87,14 +119,11 @@ export async function cmdValidate(
     ...dirRefErrors(coverage, files),
     ...anchorErrors(coverage),
     ...fileNoteErrors(coverage),
-    ...sourceCitationErrors(document),
     ...commentPinErrors(pins),
     ...legacyLookForErrors(document),
+    ...draftStubErrors(draft),
   ];
-  if (errors.length > 0) {
-    throw new Error(errors.join("\n\n"));
-  }
-  return { document, warnings: [], assignedHunks: coverage.assignedHunks };
+  return { errors, assignedHunks: coverage.assignedHunks };
 }
 
 /** One line per file. No patch text. Group from this; fetch patch with show. */
@@ -227,6 +256,24 @@ export async function cmdPregroup(
   const headRef = head ?? "HEAD";
   const { source, baseSha, headSha } = await resolveSource(cwd, baseRef, headRef);
   const files = await readDiff(cwd, baseSha, headSha);
+  if (files.length === 0) {
+    const range = source.range ?? `${baseRef}...${headRef}`;
+    let uncommitted = 0;
+    try {
+      const status = await git(cwd, ["status", "--porcelain"]);
+      uncommitted = status.split(/\r?\n/).filter((line) => line.trim() !== "").length;
+    } catch {
+      // Fall back to the plain empty-diff message when status cannot be read.
+    }
+    if (uncommitted > 0) {
+      throw new Error(
+        `no committed diff in ${range} (${uncommitted} uncommitted ${uncommitted === 1 ? "file" : "files"} in the work tree). Comprehende reviews commits only; commit the change or pass --base and --head.`,
+      );
+    }
+    throw new Error(
+      `no committed diff in ${range}. Pass --base and --head for a range with changes.`,
+    );
+  }
   const plan = options?.digest ? readingPlan(files, options.budget) : undefined;
   const { digest: changeDigest, size } = plan ?? digestAndSize(files);
   const digests = changeDigest.files;
@@ -269,8 +316,8 @@ export async function cmdPregroup(
     groups.push({
       id: "change",
       title: "Change",
-      why: "Draft: the change minus repeats and mechanical files. Split by concern.",
-      summary: "Fill this group.",
+      why: DRAFT_PREGROUP_WHY.change,
+      summary: DRAFT_GROUP_STUB,
       suggestedOrder: 0,
       hunkRefs: change,
     });
@@ -279,8 +326,8 @@ export async function cmdPregroup(
     groups.push({
       id: `mirrors-${n + 1}`,
       title: "Same change in several files",
-      why: `Draft: the same change as in ${root}. Read one, skip the rest.`,
-      summary: "Fill this group.",
+      why: DRAFT_PREGROUP_WHY.mirror(root),
+      summary: DRAFT_GROUP_STUB,
       suggestedOrder: groups.length,
       hunkRefs: [...new Set(paths)],
     });
@@ -289,8 +336,8 @@ export async function cmdPregroup(
     groups.push({
       id: "mechanical",
       title: "Mechanical",
-      why: "Draft: renames, copies, moves, or generated output. Say what the reader can skip.",
-      summary: "Fill this group.",
+      why: DRAFT_PREGROUP_WHY.mechanical,
+      summary: DRAFT_GROUP_STUB,
       suggestedOrder: groups.length,
       hunkRefs: [...new Set(mechanical)],
     });

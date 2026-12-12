@@ -5,6 +5,7 @@ import type { DeterministicReport } from "./checks.ts";
 import type { InfraStop } from "./infra.ts";
 import { isCliHuntCall, type AgentRunResult } from "./musecode.ts";
 import { rubricCounts, type RubricCounts, type RubricResult } from "./graders.ts";
+import { firstValidateErrorLine, formatCommandCounts, sumCommandCounts } from "./telemetry.ts";
 
 export type CaseResult = {
   id: string;
@@ -119,9 +120,6 @@ export function formatCaseLine(result: CaseResult): string {
     if (checks.partsApartTotal > 0) {
       bits.push(`partsApart ${checks.partsApartOk}/${checks.partsApartTotal}`);
     }
-    if (failed(checks, "dependsOn")) {
-      bits.push("dependsOn FAIL");
-    }
     if (failed(checks, "worktree")) {
       bits.push("worktree dirty");
     }
@@ -157,6 +155,14 @@ export function formatCaseLine(result: CaseResult): string {
         result.producer.outputTokens ?? 0,
       ),
     );
+    if (result.producer.commands !== undefined) {
+      bits.push(...formatCommandCounts(result.producer.commands));
+    }
+    const validateErrors = result.producer.validateErrors;
+    if (validateErrors !== undefined && validateErrors.length > 0) {
+      const first = validateErrors[0] ?? "";
+      bits.push(`val-fail ${validateErrors.length}: ${firstValidateErrorLine(first)}`);
+    }
   }
   if (result.rubric !== undefined) {
     bits.push(`grader ${formatTokens(result.rubric.run.tokens)}`);
@@ -285,6 +291,11 @@ export function formatRunTotals(summary: RunSummary): string {
   const producerOutput = sum(summary.cases, (item) => item.producer?.outputTokens ?? 0);
   const graderTools = sum(summary.cases, (item) => item.rubric?.run.toolCalls.length ?? 0);
   const producerCost = sum(summary.cases, (item) => item.producer?.costUsd ?? 0);
+  const commandTotals = sumCommandCounts(summary.cases.map((item) => item.producer?.commands));
+  const totalValidateErrors = sum(
+    summary.cases,
+    (item) => item.producer?.validateErrors?.length ?? 0,
+  );
   const bits = [
     "total",
     `words ${sum(summary.cases, (item) => item.checks?.words ?? 0)}`,
@@ -295,6 +306,8 @@ export function formatRunTotals(summary: RunSummary): string {
     `graders ${formatTokens(graderTokens)}`,
     `cli-hunt ${producerHunt}/${producerTools} producer tools`,
     `grader-tools ${graderTools}`,
+    ...(commandTotals === undefined ? [] : formatCommandCounts(commandTotals)),
+    ...(totalValidateErrors > 0 ? [`val-fail ${totalValidateErrors}`] : []),
   ];
   return bits.join("  ");
 }

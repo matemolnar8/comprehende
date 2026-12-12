@@ -109,7 +109,7 @@ const sourceShape = z.strictObject(
   { error: objectError },
 );
 
-const sourceSchema = sourceShape.check(sourceRules).meta({ id: "source" });
+export const sourceSchema = sourceShape.check(sourceRules).meta({ id: "source" });
 
 function sourceRules(ctx: z.core.ParsePayload<z.infer<typeof sourceShape>>): void {
   const source = ctx.value;
@@ -185,7 +185,7 @@ const focusShape = z.strictObject(
   { error: objectError },
 );
 
-const focusSchema = focusShape.check((ctx) => {
+export const focusSchema = focusShape.check((ctx) => {
   const { start, end } = ctx.value;
   if (end < start) {
     addIssue(ctx, "must not be before start", ["end"]);
@@ -194,7 +194,7 @@ const focusSchema = focusShape.check((ctx) => {
   }
 });
 
-const noteSchema = z.strictObject(
+export const noteSchema = z.strictObject(
   {
     path: nonemptyString("Git path of a file this group covers."),
     side: lineSideSchema,
@@ -217,6 +217,10 @@ const groupIdSchema = z
     description:
       "Lowercase slug of letters, digits, and hyphens (for example, auth-fix). Windows reserved device names are not allowed.",
   });
+
+export const fileNotesSchema = z.record(nonemptyString(), nonemptyString(), {
+  error: "must be an object of strings",
+});
 
 const groupSchema = z.strictObject(
   {
@@ -241,13 +245,10 @@ const groupSchema = z.strictObject(
       .max(NOTES_MAX, { error: `must hold at most ${NOTES_MAX} notes` })
       .optional()
       .meta({ description: "Line-anchored notes the UI letters A, B, C." }),
-    fileNotes: z
-      .record(nonemptyString(), nonemptyString(), { error: "must be an object of strings" })
-      .optional()
-      .meta({
-        description:
-          "Keyed by the git path of a file this group covers: what changed in that file, past what the summary says. One per file in a group of two or more.",
-      }),
+    fileNotes: fileNotesSchema.optional().meta({
+      description:
+        "Keyed by the git path of a file this group covers: what changed in that file, past what the summary says. One per file in a group of two or more.",
+    }),
     dependsOn: stringList("Ids of earlier groups this one depends on. Same story only."),
     part: nonemptyString(
       "Short name of the independent story this group belongs to. Same name = same story. Different names could have been separate PRs.",
