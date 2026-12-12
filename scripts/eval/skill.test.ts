@@ -64,6 +64,12 @@ describe("next skill workflow", () => {
       "utf8",
     );
     assert.doesNotMatch(example, /review\.schema\.json/);
+    const refresh = await readFile(
+      join(skillPaths(findPackageRoot()).nextSkill, "references/refresh.md"),
+      "utf8",
+    );
+    assert.match(refresh, /read: inline/);
+    assert.match(refresh, /# End of delta/);
   });
 });
 

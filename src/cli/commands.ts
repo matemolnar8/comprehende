@@ -17,6 +17,7 @@ import {
   documentHasDirRef,
 } from "../review/coverage.ts";
 import {
+  BATCH_CHARS,
   digestAndSize,
   formatBatch,
   formatPregroupDigest,
@@ -30,7 +31,7 @@ import { commentPinErrors, staleCommentPins } from "../review/pins.ts";
 import { numberedPatch } from "../review/show.ts";
 import { formatRefresh, legacyLookForLine, refreshDocument } from "../review/refresh.ts";
 import { skeletonDocument } from "../review/skeleton.ts";
-import { writeDocument } from "../review/write.ts";
+import { reviewFileBody, writeDocument } from "../review/write.ts";
 import { listNewSubjects } from "../git/log.ts";
 import { parseHunkRefString } from "../schema/identity.ts";
 import { isLockfilePath } from "../schema/lockfile.ts";
@@ -329,17 +330,23 @@ export async function cmdPregroup(
   };
 }
 
+export type RefreshOptions = {
+  budget?: number;
+};
+
 /**
  * Carry an existing review over to the range's current commits. Refs follow their hunks,
  * refs whose hunk left the diff are dropped, and new hunks land in a draft update group.
  * The old document is kept beside it under its head SHA, and `previous` names that file.
- * Returns the report; `changed` is false when both commits are the ones the document names.
+ * Returns the report (inlining `new` and `changed` patches when they fit within `options.budget`);
+ * `changed` is false when both commits are the ones the document names.
  */
 export async function cmdRefresh(
   cwd: string,
   dataPath: string,
   base: string | undefined,
   head: string | undefined,
+  options?: RefreshOptions,
 ): Promise<{ document: ReviewDocument; report: string; changed: boolean }> {
   const document = await loadDocument(dataPath);
   const previous = document.source;
@@ -376,9 +383,11 @@ export async function cmdRefresh(
   await copyFile(dataPath, join(dirname(dataPath), kept));
   const refreshed = { ...result.document, previous: kept };
   await writeDocument(dataPath, refreshed);
+  // Leave room for `cat review.json` in the same Refresh step-1 shell call.
+  const budget = options?.budget ?? Math.max(0, BATCH_CHARS - reviewFileBody(refreshed).length);
   return {
     document: refreshed,
-    report: formatRefresh(result, nextFiles, { commits, stalePins }),
+    report: formatRefresh(result, nextFiles, { commits, stalePins }, budget),
     changed: true,
   };
 }

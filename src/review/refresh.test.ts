@@ -4,7 +4,9 @@ import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, describe, it } from "vite-plus/test";
-import { cmdIndex, cmdRefresh, cmdValidate, sourceDrift } from "../cli/commands.ts";
+import { cmdIndex, cmdRefresh, cmdShow, cmdValidate, sourceDrift } from "../cli/commands.ts";
+import { parseArgv } from "../cli/args.ts";
+import { parseUnifiedDiff } from "../git/diff.ts";
 import { apiFsRel } from "../api/paths.ts";
 import { exportStaticSite } from "../api/snapshot.ts";
 import type { ApiReview } from "../api/types.ts";
@@ -268,6 +270,285 @@ describe("refreshDocument", () => {
     assert.match(text, /^Pins off a live line: s9$/m);
     assert.match(text, /^lookFor to convert to attention: b$/m);
   });
+
+  it("inlines only new and changed numbered patches when within budget, excluding same, reformat, lockfiles, binaries, and images", () => {
+    const previous = parseUnifiedDiff(
+      [
+        "diff --git a/src/code.ts b/src/code.ts",
+        "--- a/src/code.ts",
+        "+++ b/src/code.ts",
+        "@@ -1,3 +1,4 @@",
+        " const a = 1;",
+        "+const kept = 1;",
+        " const b = 2;",
+        " const c = 3;",
+        "@@ -20,3 +21,4 @@",
+        " function run() {",
+        "+  return oldValue();",
+        " }",
+        " // end",
+        "@@ -40,2 +42,3 @@",
+        " // fmt",
+        "+call(x, y);",
+        " // tail",
+        "",
+      ].join("\n"),
+    );
+    const next = [
+      ...parseUnifiedDiff(
+        [
+          "diff --git a/src/code.ts b/src/code.ts",
+          "--- a/src/code.ts",
+          "+++ b/src/code.ts",
+          "@@ -1,3 +1,4 @@",
+          " const a = 1;",
+          "+const kept = 1;",
+          " const b = 2;",
+          " const c = 3;",
+          "@@ -20,3 +21,4 @@",
+          " function run() {",
+          "+  return newValue();",
+          " }",
+          " // end",
+          "@@ -40,2 +42,5 @@",
+          " // fmt",
+          "+call(",
+          "+  x, y",
+          "+);",
+          " // tail",
+          "@@ -60,2 +65,3 @@",
+          " // extra",
+          "+export const added = true;",
+          " // done",
+          "diff --git a/src/fresh.ts b/src/fresh.ts",
+          "new file mode 100644",
+          "--- /dev/null",
+          "+++ b/src/fresh.ts",
+          "@@ -0,0 +1,2 @@",
+          "+export const one = 1;",
+          "+export const two = 2;",
+          "diff --git a/package-lock.json b/package-lock.json",
+          "--- a/package-lock.json",
+          "+++ b/package-lock.json",
+          "@@ -1 +1 @@",
+          '-"version": "1.0.0"',
+          '+"version": "2.0.0"',
+          "diff --git a/assets/blob.bin b/assets/blob.bin",
+          "Binary files a/assets/blob.bin and b/assets/blob.bin differ",
+          "",
+        ].join("\n"),
+      ),
+      file("shots/new.png", [hunk("shots/new.png", 0, 0, [])], {
+        status: "added",
+        image: true,
+        headerPatch: "diff --git a/shots/new.png b/shots/new.png\nnew file mode 100644\n",
+      }),
+    ];
+    const before = document([
+      {
+        id: "code",
+        title: "Code",
+        why: "w",
+        summary: "s",
+        suggestedOrder: 0,
+        hunkRefs: [{ path: "src/code.ts" }],
+      },
+    ]);
+    const source = { ...before.source, headSha: "c".repeat(40) };
+    const result = refreshDocument(before, previous, next, source);
+    const text = formatRefresh(result, next, { commits: ["Update run"], stalePins: [] });
+
+    assert.match(text, /^read: inline · 3 hunks in 2 files · 4 changed lines$/m);
+    assert.match(text, /^# Delta · 3 hunks in 2 files · 4 changed lines$/m);
+    assert.match(text, /22 \+ {2}return newValue\(\);/, "changed hunk is numbered and inlined");
+    assert.match(text, /66 \+export const added = true;/, "new hunk in edited file is inlined");
+    assert.match(text, /^1 \+export const one = 1;$/m, "new added file uses single-column numbers");
+    assert.match(text, /^2 \+export const two = 2;$/m);
+    assert.doesNotMatch(text, /\+const kept = 1;/, "same hunk is excluded from delta");
+    assert.doesNotMatch(text, /\+call\(/, "reformat hunk is excluded from delta");
+    assert.doesNotMatch(text, /package-lock\.json/, "lockfile is excluded from delta");
+    assert.doesNotMatch(text, /blob\.bin/, "binary is excluded from delta");
+    assert.doesNotMatch(text, /diff --git a\/shots\/new\.png/, "image is excluded from delta");
+    assert.match(text, /# End of delta$/);
+  });
+
+  it("emits read: show targets without silent truncation when delta exceeds budget", () => {
+    const previous = parseUnifiedDiff(
+      [
+        "diff --git a/src/code.ts b/src/code.ts",
+        "--- a/src/code.ts",
+        "+++ b/src/code.ts",
+        "@@ -1,2 +1,3 @@",
+        " // top",
+        "+const keep = 1;",
+        " // mid",
+        "@@ -20,2 +21,3 @@",
+        " // low",
+        "+const oldVal = 1;",
+        " // end",
+        "",
+      ].join("\n"),
+    );
+    const next = parseUnifiedDiff(
+      [
+        "diff --git a/src/code.ts b/src/code.ts",
+        "--- a/src/code.ts",
+        "+++ b/src/code.ts",
+        "@@ -1,2 +1,3 @@",
+        " // top",
+        "+const keep = 1;",
+        " // mid",
+        "@@ -20,2 +21,3 @@",
+        " // low",
+        `+const newVal = "${"x".repeat(400)}";`,
+        " // end",
+        "diff --git a/src/added.ts b/src/added.ts",
+        "new file mode 100644",
+        "--- /dev/null",
+        "+++ b/src/added.ts",
+        "@@ -0,0 +1,2 @@",
+        `+export const big = "${"y".repeat(400)}";`,
+        "+export const more = 2;",
+        "diff --git a/src/old.ts b/src/moved.ts",
+        "similarity index 80%",
+        "rename from src/old.ts",
+        "rename to src/moved.ts",
+        "--- a/src/old.ts",
+        "+++ b/src/moved.ts",
+        "@@ -1,2 +1,2 @@",
+        " const same = true;",
+        "-export const v = 1;",
+        "+export const v = 2;",
+        "",
+      ].join("\n"),
+    );
+    const before = document([
+      {
+        id: "code",
+        title: "Code",
+        why: "w",
+        summary: "s",
+        suggestedOrder: 0,
+        hunkRefs: [{ path: "src/code.ts" }],
+      },
+    ]);
+    const source = { ...before.source, headSha: "c".repeat(40) };
+    const result = refreshDocument(before, previous, next, source);
+    const text = formatRefresh(result, next, { commits: [], stalePins: [] }, 600);
+
+    assert.doesNotMatch(text, /^read: inline/m);
+    assert.doesNotMatch(text, /^# Delta/m);
+    assert.doesNotMatch(text, /^diff --git /m);
+    assert.doesNotMatch(text, /# End of delta/);
+    const expectedRead = `read: show --base ${"a".repeat(40)} --head ${"c".repeat(40)} --hunk 'src/code.ts@20+21' --file 'src/added.ts' --hunk 'src/old.ts -> src/moved.ts@1+1'`;
+    assert.ok(text.includes(expectedRead), `expected read line:\n${expectedRead}\nin:\n${text}`);
+    assert.ok(
+      text.indexOf("Groups:") < text.indexOf(expectedRead),
+      "read: show sits below Files and Groups so long target lists never push summaries down",
+    );
+  });
+
+  it("single-quotes shell metacharacters in read: show and omits generated files from inline deltas", () => {
+    const previous = parseUnifiedDiff("");
+    const next = parseUnifiedDiff(
+      [
+        "diff --git a/src/$price`1`.ts b/src/$price`1`.ts",
+        "new file mode 100644",
+        "--- /dev/null",
+        "+++ b/src/$price`1`.ts",
+        "@@ -0,0 +1,1 @@",
+        `+export const p = "${"x".repeat(400)}";`,
+        "diff --git a/src/gen.ts b/src/gen.ts",
+        "new file mode 100644",
+        "--- /dev/null",
+        "+++ b/src/gen.ts",
+        "@@ -0,0 +1,1 @@",
+        "+export const generated = true;",
+        "",
+      ].join("\n"),
+    );
+    const genFile = next.find((file) => file.path === "src/gen.ts");
+    assert.ok(genFile);
+    genFile.generated = true;
+
+    const before = document([]);
+    const source = { ...before.source, headSha: "c".repeat(40) };
+    const result = refreshDocument(before, previous, next, source);
+    const overBudget = formatRefresh(result, next, { commits: [], stalePins: [] }, 100);
+    assert.ok(
+      overBudget.includes("--file 'src/$price`1`.ts'"),
+      `expected single-quoted path in:\n${overBudget}`,
+    );
+    assert.doesNotMatch(overBudget, /--file 'src\/gen\.ts'/);
+
+    const inline = formatRefresh(result, next, { commits: [], stalePins: [] }, 27_000);
+    assert.match(inline, /^read: inline · 1 hunk in 1 file/m);
+    assert.doesNotMatch(inline, /diff --git a\/src\/gen\.ts/);
+  });
+
+  it("emits no read line or delta block when only same, reformat, or gone hunks exist", () => {
+    const previous = parseUnifiedDiff(
+      [
+        "diff --git a/src/a.ts b/src/a.ts",
+        "--- a/src/a.ts",
+        "+++ b/src/a.ts",
+        "@@ -1,2 +1,3 @@",
+        " // top",
+        "+foo(a, b);",
+        " // end",
+        "diff --git a/src/gone.ts b/src/gone.ts",
+        "--- a/src/gone.ts",
+        "+++ b/src/gone.ts",
+        "@@ -1,2 +1,3 @@",
+        " // gone",
+        "+const gone = 1;",
+        " // end",
+        "",
+      ].join("\n"),
+    );
+    const next = parseUnifiedDiff(
+      [
+        "diff --git a/src/a.ts b/src/a.ts",
+        "--- a/src/a.ts",
+        "+++ b/src/a.ts",
+        "@@ -1,2 +1,5 @@",
+        " // top",
+        "+foo(",
+        "+  a, b",
+        "+);",
+        " // end",
+        "",
+      ].join("\n"),
+    );
+    const before = document([
+      {
+        id: "a",
+        title: "A",
+        why: "w",
+        summary: "s",
+        suggestedOrder: 0,
+        hunkRefs: [{ path: "src/a.ts" }],
+      },
+      {
+        id: "gone",
+        title: "Gone",
+        why: "w",
+        summary: "s",
+        suggestedOrder: 1,
+        hunkRefs: [{ path: "src/gone.ts" }],
+      },
+    ]);
+    const source = { ...before.source, headSha: "c".repeat(40) };
+    const result = refreshDocument(before, previous, next, source);
+    const text = formatRefresh(result, next, { commits: ["Format and drop gone"], stalePins: [] });
+
+    assert.doesNotMatch(text, /^read:/m);
+    assert.doesNotMatch(text, /^# Delta/m);
+    assert.doesNotMatch(text, /^diff --git /m);
+    assert.doesNotMatch(text, /# End of delta/);
+    assert.match(text, /^- a: 1 hunk reformatted$/m);
+    assert.match(text, /^- gone: 1 ref gone · now empty$/m);
+  });
 });
 
 describe("cmdRefresh", () => {
@@ -343,6 +624,15 @@ describe("cmdRefresh", () => {
       report,
       /^- same: app-test, helpers, types, relocations, move-block, legacy, guide, images$/m,
     );
+    assert.match(report, /^read: inline · 2 hunks in 2 files · \d+ changed lines$/m);
+    assert.match(report, /^# Delta · 2 hunks in 2 files · \d+ changed lines$/m);
+    assert.match(report, /^diff --git a\/src\/app\.ts b\/src\/app\.ts$/m);
+    assert.match(report, /\+export const version = 3;/);
+    assert.match(report, /^diff --git a\/src\/extra\.ts b\/src\/extra\.ts$/m);
+    assert.match(report, /^1 \+export const extra = true;$/m);
+    assert.doesNotMatch(report, /beta-end/, "same hunk in src/app.ts stays out of inline delta");
+    assert.doesNotMatch(report, /diff --git a\/src\/types\.ts/, "unchanged files stay out");
+    assert.match(report, /# End of delta$/);
 
     const written = parseReviewJson(await readFile(dataPath, "utf8"));
     assert.equal(written.ok, true, written.ok ? "" : written.errors.join("\n"));
@@ -396,6 +686,66 @@ describe("cmdRefresh", () => {
       () => cmdRefresh(repo.root, dataPath, undefined, undefined),
       /source\.baseSha and source\.headSha/,
     );
+  });
+
+  it("prints executable read: show targets when cmdRefresh exceeds budget", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-refresh-budget-"));
+    roots.push(root);
+    const repo = await createExampleRepo(join(root, "repo"));
+    const index = await cmdIndex(repo.root, repo.base, "main");
+    const before = mixedCoveringDocument(index);
+    const dataPath = join(root, "review.json");
+    await writeFile(dataPath, reviewFileBody(before));
+
+    const app = await readFile(join(repo.root, "src/app.ts"), "utf8");
+    await writeFile(
+      join(repo.root, "src/app.ts"),
+      app.replace(
+        'export const name = "beta";\n',
+        'export const name = "beta";\nexport const version = 3;\n',
+      ),
+    );
+    await writeFile(join(repo.root, "src/extra.ts"), "export const extra = true;\n", "utf8");
+    await git(repo.root, ["add", "-A"]);
+    await git(repo.root, ["commit", "-m", "Add version and extra"]);
+
+    const { report } = await cmdRefresh(repo.root, dataPath, undefined, undefined, { budget: 200 });
+    assert.doesNotMatch(report, /^read: inline/m);
+    assert.doesNotMatch(report, /^# Delta/m);
+    assert.doesNotMatch(report, /^diff --git /m);
+    const readLine = report.split("\n").find((line) => line.startsWith("read: show "));
+    assert.ok(readLine, `expected read: show line in:\n${report}`);
+    const tokens = [...readLine.slice("read: ".length).matchAll(/'([^']*)'|(\S+)/g)].map(
+      (match) => match[1] ?? match[2] ?? "",
+    );
+    const parsed = parseArgv(tokens, repo.root);
+    assert.equal(parsed.kind, "command");
+    assert.equal(parsed.command, "show");
+    const fetched = await cmdShow(repo.root, parsed.base, parsed.head, parsed.show);
+    assert.match(fetched, /\+export const version = 3;/);
+    assert.match(fetched, /^1 \+export const extra = true;$/m);
+    assert.doesNotMatch(fetched, /beta-end/);
+  });
+
+  it("accounts for the written review.json size in the default inline budget", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-refresh-doc-budget-"));
+    roots.push(root);
+    const repo = await createExampleRepo(join(root, "repo"));
+    const index = await cmdIndex(repo.root, repo.base, "main");
+    const before = {
+      ...mixedCoveringDocument(index),
+      summary: "Long review prose. ".repeat(1400).trim(),
+    };
+    const dataPath = join(root, "review.json");
+    await writeFile(dataPath, reviewFileBody(before));
+
+    await writeFile(join(repo.root, "src/extra.ts"), "export const extra = true;\n", "utf8");
+    await git(repo.root, ["add", "-A"]);
+    await git(repo.root, ["commit", "-m", "Add extra"]);
+
+    const { report } = await cmdRefresh(repo.root, dataPath, undefined, undefined);
+    assert.doesNotMatch(report, /^read: inline/m);
+    assert.match(report, /^read: show /m);
   });
 });
 
