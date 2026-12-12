@@ -159,7 +159,7 @@ export async function run(argv: string[]): Promise<number> {
   }
 }
 
-export function serveUrl(baseUrl: string, hasPrevious: boolean): string {
+function serveUrl(baseUrl: string, hasPrevious: boolean): string {
   return hasPrevious ? `${baseUrl}/#changes` : baseUrl;
 }
 

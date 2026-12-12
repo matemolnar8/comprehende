@@ -75,12 +75,22 @@ describe("buildDigest", () => {
       ]),
       file("src/only.test.ts", [hunk("src/only.test.ts", 1, 1, [add("test()")])]),
       file("src/only.spec.ts", [hunk("src/only.spec.ts", 1, 1, [add("test()")])]),
+      file("src/Button.module.css", [hunk("src/Button.module.css", 1, 1, [add(".btn {}")])]),
+      file("src/Button.stories.tsx", [hunk("src/Button.stories.tsx", 1, 1, [add("export {}")])]),
+      file("src/Button.test.tsx", [hunk("src/Button.test.tsx", 1, 1, [add("test()")])]),
+      file("src/types.d.ts", [hunk("src/types.d.ts", 1, 1, [add("export type T = 1;")])]),
+      file("src/types.test.ts", [hunk("src/types.test.ts", 1, 1, [add("test()")])]),
+      file("docs/guide.md", [hunk("docs/guide.md", 1, 1, [add("# Guide")])]),
+      file("docs/guide.test.ts", [hunk("docs/guide.test.ts", 1, 1, [add("test()")])]),
     ]);
     const byPath = new Map(digest.files.map((item) => [item.path, item]));
     assert.equal(byPath.get("tests/test_testing.py")?.pairsWith, undefined);
     assert.equal(byPath.get("src/flask/test_helpers.py")?.pairsWith, "src/flask/helpers");
     assert.equal(byPath.get("src/only.test.ts")?.pairsWith, undefined);
     assert.equal(byPath.get("src/only.spec.ts")?.pairsWith, undefined);
+    assert.equal(byPath.get("src/Button.test.tsx")?.pairsWith, undefined);
+    assert.equal(byPath.get("src/types.test.ts")?.pairsWith, "src/types");
+    assert.equal(byPath.get("docs/guide.test.ts")?.pairsWith, undefined);
 
     const text = formatDigest(digest, "base...head");
     assert.equal(text.includes("pairs with tests/testing"), false);

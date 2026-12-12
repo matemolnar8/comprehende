@@ -257,7 +257,7 @@ function resolveRealPath(target: string): string {
   let cursor = abs;
   while (true) {
     try {
-      const real = realpathSync(cursor);
+      const real = realpathSync.native(cursor);
       return tail.length === 0 ? real : join(real, ...tail.reverse());
     } catch {
       const parent = dirname(cursor);

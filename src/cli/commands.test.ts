@@ -585,8 +585,12 @@ describe("cmdReview git work", { concurrent: false }, () => {
           }
           settled = true;
           clearTimeout(timer);
+          if (child.exitCode !== null || child.signalCode !== null) {
+            fn();
+            return;
+          }
+          child.once("close", () => fn());
           child.kill("SIGTERM");
-          fn();
         };
         const timer = setTimeout(() => {
           finish(() =>

@@ -180,15 +180,15 @@ function pairTarget(path: string, kind: DigestKind): string | undefined {
   return `${dir}${stem}`;
 }
 
-/** Pair a test file only when a non-test file with the same directory and stem is in the diff. */
+/** Pair a test file only when a non-test code file with the same directory and stem is in the diff. */
 function markPairs(digests: DigestFile[]): void {
   const nonTestStems = new Set<string>();
   for (const digest of digests) {
-    if (digest.kind === "test") {
+    if (digest.kind === "test" || digest.kind === "docs" || digest.kind === "generated") {
       continue;
     }
-    for (const prefix of stemPrefixes(digest.path)) {
-      nonTestStems.add(prefix);
+    for (const stem of fileStems(digest.path)) {
+      nonTestStems.add(stem);
     }
   }
   for (const digest of digests) {
@@ -199,15 +199,20 @@ function markPairs(digests: DigestFile[]): void {
   }
 }
 
-function stemPrefixes(path: string): string[] {
+function fileStems(path: string): string[] {
   const slash = path.lastIndexOf("/");
   const dir = slash === -1 ? "" : path.slice(0, slash + 1);
   const base = slash === -1 ? path : path.slice(slash + 1);
-  const prefixes = [path];
-  for (let i = base.indexOf(".", 1); i !== -1; i = base.indexOf(".", i + 1)) {
-    prefixes.push(`${dir}${base.slice(0, i)}`);
+  const stems = [path];
+  const dts = base.replace(/\.d\.[cm]?ts$/i, "");
+  if (dts !== base && dts !== "") {
+    stems.push(`${dir}${dts}`);
   }
-  return prefixes;
+  const dot = base.lastIndexOf(".");
+  if (dot > 0) {
+    stems.push(`${dir}${base.slice(0, dot)}`);
+  }
+  return stems;
 }
 
 /**

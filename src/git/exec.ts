@@ -50,7 +50,7 @@ export async function git(
   try {
     const { stdout } = await execFileAsync("git", ["-c", "core.quotepath=false", ...args], {
       cwd,
-      env: { ...gitEnv(), ...opts?.env },
+      env: { ...gitEnv(), ...opts?.env, GIT_TERMINAL_PROMPT: "0" },
       encoding: "utf8",
       maxBuffer: MAX_BUFFER,
     });

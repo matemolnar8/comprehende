@@ -230,8 +230,13 @@ export async function cmdPregroup(
   const files = await readDiff(cwd, baseSha, headSha);
   if (files.length === 0) {
     const range = source.range ?? `${baseRef}...${headRef}`;
-    const status = await git(cwd, ["status", "--porcelain"], { allowFail: true });
-    const uncommitted = status.split(/\r?\n/).filter((line) => line.trim() !== "").length;
+    let uncommitted = 0;
+    try {
+      const status = await git(cwd, ["status", "--porcelain"]);
+      uncommitted = status.split(/\r?\n/).filter((line) => line.trim() !== "").length;
+    } catch {
+      // Fall back to the plain empty-diff message when status cannot be read.
+    }
     if (uncommitted > 0) {
       throw new Error(
         `no committed diff in ${range} (${uncommitted} uncommitted ${uncommitted === 1 ? "file" : "files"} in the work tree). Comprehende reviews commits only; commit the change or pass --base and --head.`,

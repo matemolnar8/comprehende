@@ -119,9 +119,6 @@ export function formatCaseLine(result: CaseResult): string {
     if (checks.partsApartTotal > 0) {
       bits.push(`partsApart ${checks.partsApartOk}/${checks.partsApartTotal}`);
     }
-    if (failed(checks, "dependsOn")) {
-      bits.push("dependsOn FAIL");
-    }
     if (failed(checks, "worktree")) {
       bits.push("worktree dirty");
     }
