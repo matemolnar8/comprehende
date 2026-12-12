@@ -76,6 +76,7 @@ Optional filled sample. The field shape in `SKILL.md` is enough to write a docum
       "why": "[#12](source:s1) requires the route to set cookies through one path.",
       "summary": "The login route in `login.ts` sets its cookie through `setSessionCookie` from `session.ts`.",
       "part": "Session cookie",
+      "sources": ["s1"],
       "attention": {
         "kind": "product",
         "note": "With `rememberMe = false` the cookie has no `Max-Age`, so the session ends when the browser closes. Decide whether that is the intended behavior."

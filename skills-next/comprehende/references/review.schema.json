@@ -278,7 +278,7 @@
             "description": "Short name of the independent story this group belongs to. Same name = same story. Different names could have been separate PRs."
           },
           "sources": {
-            "description": "Ids of document sources this group uses without citing them inline; inline citations attach on their own.",
+            "description": "Ids of document sources this group names, even when the prose does not cite them inline.",
             "type": "array",
             "items": {
               "type": "string",
