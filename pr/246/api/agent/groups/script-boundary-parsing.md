@@ -5,12 +5,12 @@ Answer questions about this review concern.
 When no question follows this paste, explain this review concern.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify 453d1572d9d1d4369ff0c7db059e443e71451fd1` and `git rev-parse --verify 5257d65cb26a71a018925dd97377b58f7ad0945d` in this repository.
+   Run `git rev-parse --verify a7b80ed677805cf1f4023d3912ffc69abafadda1` and `git rev-parse --verify c9676662baec904879fec754e58dc5e088949c64` in this repository.
    Done when both objects exist.
 
 2. Load the hunks.
    A hunk ref is a pointer into the live git diff at the pinned SHAs.
-   For each hunk ref, run `git diff --find-renames 453d1572d9d1d4369ff0c7db059e443e71451fd1 5257d65cb26a71a018925dd97377b58f7ad0945d -- <path>` and keep the hunk whose header matches the @@ range.
+   For each hunk ref, run `git diff --find-renames a7b80ed677805cf1f4023d3912ffc69abafadda1 c9676662baec904879fec754e58dc5e088949c64 -- <path>` and keep the hunk whose header matches the @@ range.
    Done when every hunk ref has a matching live hunk.
 
 3. Answer from live git.
@@ -21,17 +21,17 @@ When no question follows this paste, explain this review concern.
 ## Pin
 
 Repository: comprehende
-Origin: https://github.com/matemolnar8/comprehende.git
+Origin: git@github.com:matemolnar8/comprehende.git
 
-base (merge-base)  453d1572d9d1d4369ff0c7db059e443e71451fd1
+base (merge-base)  a7b80ed677805cf1f4023d3912ffc69abafadda1
 
-head               5257d65cb26a71a018925dd97377b58f7ad0945d
+head               c9676662baec904879fec754e58dc5e088949c64
 
 Named refs at pin: origin/main ... HEAD
 
 Read the diff:
 
-git diff --find-renames 453d1572d9d1d4369ff0c7db059e443e71451fd1 5257d65cb26a71a018925dd97377b58f7ad0945d
+git diff --find-renames a7b80ed677805cf1f4023d3912ffc69abafadda1 c9676662baec904879fec754e58dc5e088949c64
 
 Review concern 03 of 08: Parse script JSON boundaries and smoke exports (`script-boundary-parsing`)
 

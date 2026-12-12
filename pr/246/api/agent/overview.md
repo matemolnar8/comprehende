@@ -5,7 +5,7 @@ Answer questions about this git change.
 When no question follows this paste, explain this change.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify 453d1572d9d1d4369ff0c7db059e443e71451fd1` and `git rev-parse --verify 5257d65cb26a71a018925dd97377b58f7ad0945d` in this repository.
+   Run `git rev-parse --verify a7b80ed677805cf1f4023d3912ffc69abafadda1` and `git rev-parse --verify c9676662baec904879fec754e58dc5e088949c64` in this repository.
    Done when both objects exist.
 
 2. Choose the relevant review concerns.
@@ -20,19 +20,23 @@ When no question follows this paste, explain this change.
 ## Pin
 
 Repository: comprehende
-Origin: https://github.com/matemolnar8/comprehende.git
+Origin: git@github.com:matemolnar8/comprehende.git
 
-base (merge-base)  453d1572d9d1d4369ff0c7db059e443e71451fd1
+base (merge-base)  a7b80ed677805cf1f4023d3912ffc69abafadda1
 
-head               5257d65cb26a71a018925dd97377b58f7ad0945d
+head               c9676662baec904879fec754e58dc5e088949c64
 
 Named refs at pin: origin/main ... HEAD
 
 Read the diff:
 
-git diff --find-renames 453d1572d9d1d4369ff0c7db059e443e71451fd1 5257d65cb26a71a018925dd97377b58f7ad0945d
+git diff --find-renames a7b80ed677805cf1f4023d3912ffc69abafadda1 c9676662baec904879fec754e58dc5e088949c64
 
 Commits:
+- c9676662 chore: address round 2 review nits
+- d7a0a9af fix: address round 1 review findings
+- 30fa6880 Merge remote-tracking branch 'origin/main' into chore/agentic-dx-hardening
+- c9376745 fix(ci): avoid shellcheck SC2016 in npm version check
 - 5257d65c chore(dx): harden hooks, schema invariants, property tests, and UI fuzzing
 - 71ddb21e fix(api): add missing liveByPath to live.test.ts fixture
 
@@ -48,7 +52,7 @@ Pushes repo rules into hooks, types, and validators, adds fast-check property su
 
 ### 01 Source union, cycle check, and partial guard (`source-union-and-cycles`)
 
-Turns `Source` into a Zod discriminated union, rejects `dependsOn` cycles, drops legacy `tickets`, and adds a compile-time exhaustiveness table to `extractPartialReview`.
+Turns `Source` into a Zod discriminated union, rejects `dependsOn` cycles iteratively, drops legacy `tickets`, and adds a compile-time field reminder to `extractPartialReview`.
 
 Attention (contract):
 `reviewDocumentSchema` drops the legacy top-level `tickets` field (deprecated since 0.7.0) and now rejects cyclic `dependsOn` graphs. Any old `review.json` still using `tickets` fails parsing with an unknown-field error instead of migrating into `sources`.
@@ -87,7 +91,7 @@ Makes pre-commit catch stale `review.schema.json` on `src/schema/` edits, locks 
 
 ### 06 Prune migrated prose and stale cleanup (`prose-and-cleanup`)
 
-Removes duplicated eval and Cursor Cloud text from `AGENTS.md`, drops migrated rules from `BUGBOT.md`, removes obsolete `localStorage` cleanup, and fixes a missing `liveByPath` field in `live.test.ts`.
+Removes duplicated eval and Cursor Cloud text from `AGENTS.md`, trims migrated mechanical rules from `BUGBOT.md`, and removes obsolete `localStorage` cleanup.
 
 [groups/prose-and-cleanup.md](groups/prose-and-cleanup.md)
 
