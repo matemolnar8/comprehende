@@ -460,6 +460,8 @@ describe("cmdReview git work", { concurrent: false }, () => {
     assert.match(digest, /^# {3}schema\/generated\.schema\.json · generated$/m);
     assert.equal(digest.includes('"extra":"auto"'), false);
     assert.equal(digest.includes('"extra":"hand"'), true);
+    await assert.rejects(() => cmdValidate(root, dataPath), /draft:/);
+    await writeFile(dataPath, reviewFileBody(fillDraft(document)));
     await cmdValidate(root, dataPath);
   });
 

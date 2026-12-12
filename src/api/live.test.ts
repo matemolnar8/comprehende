@@ -51,6 +51,7 @@ describe("reviewPayload", () => {
         assignedHunks: 0,
         unassigned: [],
         stale: [],
+        liveByPath: new Map(),
         groups: document.groups.map((group) => ({ group, hunks: [], dirHunks: [], stale: [] })),
       },
       staleCommentPins: [],

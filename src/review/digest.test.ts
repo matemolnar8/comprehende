@@ -160,7 +160,7 @@ describe("buildDigest", () => {
         status: "renamed",
         relocation: { kind: "rename", similarity: 70 },
       }),
-      file("src/edited.test.ts", [hunk("src/edited.test.ts", 1, 1, [add("it()")])], {
+      file("src/edited-rename.test.ts", [hunk("src/edited-rename.test.ts", 1, 1, [add("it()")])], {
         oldPath: "src/old.test.ts",
         status: "renamed",
         relocation: { kind: "rename", similarity: 80 },
@@ -186,7 +186,7 @@ describe("buildDigest", () => {
     const byPath = new Map(digest.files.map((item) => [item.path, item]));
     const pureCopy = byPath.get("src/copy.ts");
     const editedRename = byPath.get("src/edited-rename.ts");
-    const editedTest = byPath.get("src/edited.test.ts");
+    const editedTest = byPath.get("src/edited-rename.test.ts");
     const editedDocs = byPath.get("docs/edited.md");
     const editedCopy = byPath.get("src/edited-copy.ts");
     const editedGen = byPath.get("schema/out.schema.json");
@@ -201,7 +201,7 @@ describe("buildDigest", () => {
     assert.equal(isMechanicalFile(editedRename), false);
 
     assert.equal(editedTest.kind, "test");
-    assert.equal(editedTest.pairsWith, "src/edited");
+    assert.equal(editedTest.pairsWith, "src/edited-rename");
     assert.equal(isMechanicalFile(editedTest), false);
 
     assert.equal(editedDocs.kind, "docs");
