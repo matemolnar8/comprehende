@@ -30,7 +30,6 @@ import type { ReviewDocument } from "../schema/types.ts";
 
 export type RunOptions = {
   cwd?: string;
-  home?: string;
 };
 
 export async function run(argv: string[], options?: RunOptions): Promise<number> {
@@ -130,7 +129,7 @@ export async function run(argv: string[], options?: RunOptions): Promise<number>
         return 0;
       }
       case "theme": {
-        const home = options?.home ?? homedir();
+        const home = homedir();
         const { root } = await readRepoIdentity(request.cwd);
         const loaded = await loadThemes(root, home);
         if (loaded.length === 0) {
@@ -142,21 +141,15 @@ export async function run(argv: string[], options?: RunOptions): Promise<number>
         let failed = false;
         for (const entry of loaded) {
           const report = checkThemeContrast(entry.theme);
-          if (report.failures.length > 0) {
+          if (report.failures.length > 0 || report.unchecked.length > 0) {
             failed = true;
-            const lines = report.failures.map((failure) => `  ${formatContrastFailure(failure)}`);
-            for (const pair of report.unchecked) {
-              lines.push(`  ${formatUncheckedContrastPair(pair)}`);
-            }
+            const lines = [
+              ...report.failures.map((failure) => `  ${formatContrastFailure(failure)}`),
+              ...report.unchecked.map((pair) => `  ${formatUncheckedContrastPair(pair)}`),
+            ];
             console.error(`contrast failed  ${entry.source}  ${entry.path}\n${lines.join("\n")}`);
           } else {
             console.log(`ok  ${entry.source}  ${entry.path}`);
-            if (report.unchecked.length > 0) {
-              const lines = report.unchecked.map(
-                (pair) => `  ${formatUncheckedContrastPair(pair)}`,
-              );
-              console.error(`unchecked  ${entry.source}  ${entry.path}\n${lines.join("\n")}`);
-            }
           }
         }
         return failed ? 1 : 0;

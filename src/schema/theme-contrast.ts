@@ -17,9 +17,12 @@ export type ThemeMode = (typeof THEME_MODES)[number];
 /** Every text-on-surface pair rendered by the UI. */
 export const CONTRAST_PAIRS = [
   { foreground: "foreground", background: "background" },
+  { foreground: "foreground", background: "card" },
   { foreground: "card-foreground", background: "card" },
   { foreground: "popover-foreground", background: "popover" },
+  { foreground: "muted-foreground", background: "popover" },
   { foreground: "secondary-foreground", background: "secondary" },
+  { foreground: "foreground", background: "accent" },
   { foreground: "accent-foreground", background: "accent" },
   { foreground: "primary-foreground", background: "primary" },
   { foreground: "muted-foreground", background: "background" },
@@ -40,6 +43,10 @@ export const CONTRAST_PAIRS = [
 }[];
 
 export type ContrastToken = (typeof CONTRAST_PAIRS)[number]["foreground" | "background"];
+
+const CONTRAST_TOKENS: readonly ContrastToken[] = [
+  ...new Set(CONTRAST_PAIRS.flatMap((pair) => [pair.foreground, pair.background])),
+];
 
 /**
  * Built-in default token colours from `src/ui/styles.css` (`:root` and `.dark`).
@@ -117,7 +124,7 @@ type ParsedArg =
   | { readonly kind: "angle"; readonly degrees: number };
 
 const HEX_RE = /^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
-const FN_RE = /^([a-z]+)\((.*)\)$/i;
+const FN_RE = /^([a-z]+)\(([\s\S]*)\)$/i;
 const ARG_RE = /^([-+]?(?:\d+\.?\d*|\.\d+))(%|deg|rad|grad|turn)?$/i;
 
 // CIE D50 white point and combined Bradford D50->D65 -> linear sRGB matrix (CSS Color 4).
@@ -275,7 +282,10 @@ export function relativeLuminance(color: Pick<SrgbColor, "r" | "g" | "b">): numb
   );
 }
 
-/** WCAG 2.1 contrast ratio `(L1 + 0.05) / (L2 + 0.05)`, compositing semi-transparent foregrounds over `background`. */
+/**
+ * WCAG 2.1 contrast ratio `(L1 + 0.05) / (L2 + 0.05)` against an opaque `background`,
+ * compositing semi-transparent foregrounds over `background`.
+ */
 export function contrastRatio(foreground: SrgbColor, background: SrgbColor): number {
   const effectiveFg = foreground.a < 1 ? compositeOver(foreground, background) : foreground;
   const l1 = relativeLuminance(effectiveFg);
@@ -291,10 +301,11 @@ export function checkThemeContrast(theme: Theme): ThemeContrastReport {
   for (const mode of THEME_MODES) {
     const palette = resolveModePalette(mode, theme[mode]);
     const parsed = new Map<ContrastToken, SrgbColor | undefined>();
-    for (const token of Object.keys(DEFAULT_THEME_COLORS[mode]) as ContrastToken[]) {
+    for (const token of CONTRAST_TOKENS) {
       parsed.set(token, parseCssColor(palette[token]));
     }
 
+    // Assumed browser canvas backdrop when a theme sets a semi-transparent `background`.
     const pageBackdrop: SrgbColor =
       mode === "light" ? { r: 1, g: 1, b: 1, a: 1 } : { r: 0, g: 0, b: 0, a: 1 };
     const bgParsed = parsed.get("background");
@@ -311,15 +322,20 @@ export function checkThemeContrast(theme: Theme): ThemeContrastReport {
       if (bgColor === undefined) {
         unparsed.push(pair.background);
       }
-      if (
-        bgColor !== undefined &&
-        bgColor.a < 1 &&
-        pair.background !== "background" &&
-        resolvedPageBg === undefined
-      ) {
+      const surface =
+        bgColor === undefined
+          ? undefined
+          : bgColor.a >= 1
+            ? bgColor
+            : pair.background === "background"
+              ? compositeOver(bgColor, pageBackdrop)
+              : resolvedPageBg === undefined
+                ? undefined
+                : compositeOver(bgColor, resolvedPageBg);
+      if (bgColor !== undefined && surface === undefined) {
         unparsed.push("background");
       }
-      if (unparsed.length > 0 || fgColor === undefined || bgColor === undefined) {
+      if (unparsed.length > 0 || fgColor === undefined || surface === undefined) {
         unchecked.push({
           mode,
           foreground: pair.foreground,
@@ -331,12 +347,6 @@ export function checkThemeContrast(theme: Theme): ThemeContrastReport {
         continue;
       }
 
-      const surface =
-        bgColor.a >= 1
-          ? bgColor
-          : pair.background === "background"
-            ? compositeOver(bgColor, pageBackdrop)
-            : compositeOver(bgColor, resolvedPageBg!);
       const ratio = contrastRatio(fgColor, surface);
       if (ratio < MIN_CONTRAST_RATIO) {
         failures.push({
@@ -380,7 +390,7 @@ function resolveModePalette(
   if (overrides === undefined) {
     return merged;
   }
-  for (const token of Object.keys(merged) as ContrastToken[]) {
+  for (const token of CONTRAST_TOKENS) {
     const value = overrides[token];
     if (value !== undefined) {
       merged[token] = value;

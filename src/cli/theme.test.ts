@@ -42,16 +42,30 @@ async function runTheme(
   console.error = (message?: unknown) => {
     errLines.push(String(message));
   };
+  const prevHome = process.env.HOME;
+  const prevUserProfile = process.env.USERPROFILE;
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
   try {
-    const code = await run(["theme"], { cwd: repo, home });
+    const code = await run(["theme"], { cwd: repo });
     return { code, stdout: outLines.join("\n"), stderr: errLines.join("\n") };
   } finally {
+    if (prevHome === undefined) {
+      delete process.env.HOME;
+    } else {
+      process.env.HOME = prevHome;
+    }
+    if (prevUserProfile === undefined) {
+      delete process.env.USERPROFILE;
+    } else {
+      process.env.USERPROFILE = prevUserProfile;
+    }
     console.log = log;
     console.error = err;
   }
 }
 
-describe("comprehende theme CLI contrast checking", () => {
+describe("comprehende theme CLI contrast checking", { concurrent: false }, () => {
   it("fails with exact ratios and exits 1 when a theme has low contrast", async () => {
     const { repo, home } = await makeTempRepo();
     const themePath = join(repo, ".comprehende/theme.json");
@@ -115,7 +129,7 @@ describe("comprehende theme CLI contrast checking", () => {
     assert.equal(result.stderr, "");
   });
 
-  it("reports rare unparseable syntax variants as unchecked without crashing", async () => {
+  it("fails with exit 1 and no ok line when a colour syntax cannot be parsed", async () => {
     const { repo, home } = await makeTempRepo();
     const themePath = join(repo, ".comprehende/theme.json");
     await writeFile(
@@ -126,9 +140,9 @@ describe("comprehende theme CLI contrast checking", () => {
     );
 
     const result = await runTheme(repo, home);
-    assert.equal(result.code, 0);
-    assert.equal(result.stdout, `ok  project  ${themePath}`);
-    assert.match(result.stderr, /unchecked/);
-    assert.match(result.stderr, /could not parse primary/);
+    assert.equal(result.code, 1);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, /contrast failed\s+project/);
+    assert.match(result.stderr, /unchecked \(could not parse primary\)/);
   });
 });

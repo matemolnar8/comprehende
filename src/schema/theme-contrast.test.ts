@@ -186,7 +186,7 @@ describe("styles.css built-in theme defaults", () => {
       }
     }
 
-    assert.equal(CONTRAST_PAIRS.length, 18);
+    assert.equal(CONTRAST_PAIRS.length, 21);
     const report = checkThemeContrast({});
     assert.deepEqual(report.unchecked, []);
     assert.deepEqual(report.failures, []);
@@ -262,5 +262,25 @@ describe("checkThemeContrast", () => {
       minimum: MIN_CONTRAST_RATIO,
     });
     assert.equal(text, "light: primary (#767677) on background (#ffffff) = 4.49:1 (need >= 4.5:1)");
+  });
+
+  it("checks foreground on accent/card, muted-foreground on popover, and multiline colour functions", () => {
+    const report = checkThemeContrast({
+      light: {
+        accent: "#3d4fd8",
+        "accent-foreground": "#ffffff",
+        card: "#171b22",
+        "card-foreground": "#ffffff",
+        popover: "#12151c",
+        "popover-foreground": "#e6eaf0",
+      },
+    });
+    const keys = new Set(report.failures.map((f) => `${f.mode}:${f.foreground}@${f.background}`));
+    assert.ok(keys.has("light:foreground@accent"));
+    assert.ok(keys.has("light:foreground@card"));
+    assert.ok(keys.has("light:muted-foreground@popover"));
+
+    const multiline = parseCssColor("rgb(\n255 0 0\n)");
+    assert.deepEqual(multiline, { r: 1, g: 0, b: 0, a: 1 });
   });
 });
