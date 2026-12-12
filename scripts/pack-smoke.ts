@@ -139,7 +139,9 @@ async function run(): Promise<void> {
     await waitForExit(child);
   }
 
-  const outDir = join(work, "site");
+  const exportParent = await mkdtemp(join(tmpdir(), "comprehende-export-"));
+  roots.push(exportParent);
+  const outDir = join(exportParent, "site");
   const exportOut = execFileSync(bin, ["export", "--data", dataPath, "--out", outDir], {
     cwd: repo.root,
     encoding: "utf8",
