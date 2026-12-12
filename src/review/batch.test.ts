@@ -72,6 +72,57 @@ describe("readingPlan", () => {
     assert.match(text, /# Last batch$/);
   });
 
+  it("skips pure copies as copy +0/-0 and keeps edited renames and copies in read batches", () => {
+    const pureCopy =
+      "diff --git a/src/base.ts b/src/base.copy.ts\nsimilarity index 100%\ncopy from src/base.ts\ncopy to src/base.copy.ts";
+    const editedRename = [
+      "diff --git a/src/old.ts b/src/renamed.ts",
+      "similarity index 75%",
+      "rename from src/old.ts",
+      "rename to src/renamed.ts",
+      "--- a/src/old.ts",
+      "+++ b/src/renamed.ts",
+      "@@ -1,2 +1,2 @@",
+      "-export const a = 1;",
+      "+export const a = 2;",
+      " export const b = 3;",
+    ].join("\n");
+    const editedCopy = [
+      "diff --git a/src/base.ts b/src/fork.ts",
+      "similarity index 80%",
+      "copy from src/base.ts",
+      "copy to src/fork.ts",
+      "--- a/src/base.ts",
+      "+++ b/src/fork.ts",
+      "@@ -1,2 +1,2 @@",
+      "-export const x = 1;",
+      "+export const x = 2;",
+      " export const y = 3;",
+    ].join("\n");
+    const parsed = parseUnifiedDiff(
+      diff(pureCopy, editedRename, editedCopy, edited("schema/a.json", 1)),
+    );
+    const schema = parsed.find((file) => file.path === "schema/a.json");
+    assert.ok(schema);
+    schema.generated = true;
+
+    const plan = readingPlan(parsed);
+    assert.deepEqual(
+      plan.read.map((item) => item.file.path),
+      ["src/renamed.ts", "src/fork.ts"],
+    );
+    assert.deepEqual(
+      plan.skipped.map((item) => ({ path: item.path, kind: item.reason.kind })),
+      [
+        { path: "src/base.copy.ts", kind: "copy" },
+        { path: "schema/a.json", kind: "generated" },
+      ],
+    );
+    const batch = formatBatch(plan, 1);
+    assert.match(batch, /^# {3}src\/base\.copy\.ts · copy \+0\/-0$/m);
+    assert.match(batch, /^# {3}schema\/a\.json · generated$/m);
+  });
+
   it("keeps a file whole when it fits, splits a bigger one at hunks, and splits an oversized hunk at lines", () => {
     const budget = 2_000;
     const plan = readingPlan(

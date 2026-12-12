@@ -62,6 +62,7 @@ describe("cmdReview git work", { concurrent: false }, () => {
           unified: 1,
           numstat: 0,
           grep: 0,
+          checkAttr: 0,
           mergeBase: 0,
           other: 0,
         });
@@ -101,6 +102,7 @@ describe("cmdReview git work", { concurrent: false }, () => {
           unified: 1,
           numstat: 0,
           grep: 0,
+          checkAttr: 0,
           mergeBase: 0,
           other: 0,
         });
@@ -128,6 +130,7 @@ describe("cmdReview git work", { concurrent: false }, () => {
         unified: 1,
         numstat: 1,
         grep: 0,
+        checkAttr: 0,
         mergeBase: 0,
         other: 0,
       });
@@ -177,7 +180,9 @@ describe("cmdReview git work", { concurrent: false }, () => {
     assert.match(text, /# Digest .* — \d+ files, \d+ hunks/);
     assert.match(text, /src\/app\.test\.ts.*test.*pairs with src\/app\.\*/);
     assert.match(text, /README\.md.*docs/);
-    assert.match(text, /src\/helpers\.ts.*rename/);
+    assert.match(text, /src\/helpers\.ts · renamed \+1\/-1 · logic · was src\/util\.ts/);
+    assert.match(text, /lib\/keep\.ts · renamed \+0\/-0 · rename · was src\/keep\.ts/);
+    assert.match(text, /src\/beta\.copy\.ts · renamed \+0\/-0 · copy · was src\/beta\.ts/);
     assert.equal(text.includes(SECRET_ADD), false);
     const [, read, size] = text.split("\n");
     assert.match(
@@ -399,14 +404,65 @@ describe("cmdReview git work", { concurrent: false }, () => {
     const repo = await createExampleRepo(join(root, "repo"));
     const dataPath = join(root, "review.json");
     const { document } = await cmdPregroup(repo.root, dataPath, repo.base, repo.head);
-    assert.ok(document.groups.some((group) => group.id === "change"));
-    assert.ok(document.groups.some((group) => group.id === "mechanical"));
+    const changeGroup = document.groups.find((group) => group.id === "change");
+    const mechanicalGroup = document.groups.find((group) => group.id === "mechanical");
+    assert.ok(changeGroup);
+    assert.ok(mechanicalGroup);
+    const changeRefs = changeGroup.hunkRefs.map(formatStoredHunkRef);
+    const mechanicalRefs = mechanicalGroup.hunkRefs.map(formatStoredHunkRef);
+    assert.ok(changeRefs.includes("src/helpers.ts"), "edited rename routes to change");
+    assert.ok(!mechanicalRefs.includes("src/helpers.ts"), "edited rename stays out of mechanical");
+    assert.ok(mechanicalRefs.includes("lib/keep.ts"), "pure rename routes to mechanical");
+    assert.ok(mechanicalRefs.includes("src/beta.copy.ts"), "pure copy routes to mechanical");
     const { coverage } = await coverReview(repo.root, document);
     assert.equal(coverage.unassigned.length, 0);
     assert.equal(coverage.stale.length, 0);
     await assert.rejects(() => cmdValidate(repo.root, dataPath), /draft:/);
     await writeFile(dataPath, reviewFileBody(fillDraft(document)));
     await cmdValidate(repo.root, dataPath);
+  });
+
+  it("routes linguist-generated schemas to mechanical and skips them in pregroup --digest", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-pregroup-attr-"));
+    roots.push(root);
+    await initEmptyRepo(root);
+    await mkdir(join(root, "schema"), { recursive: true });
+    await writeFile(
+      join(root, ".gitattributes"),
+      "*.schema.json linguist-generated\nschema/manual.schema.json linguist-generated=false\n",
+      "utf8",
+    );
+    await writeFile(join(root, "schema/generated.schema.json"), '{"v":1}\n', "utf8");
+    await writeFile(join(root, "schema/manual.schema.json"), '{"v":1}\n', "utf8");
+    await git(root, ["add", "."]);
+    await git(root, ["commit", "-m", "base"]);
+    const base = (await git(root, ["rev-parse", "HEAD"])).trim();
+
+    await writeFile(join(root, "schema/generated.schema.json"), '{"v":2,"extra":"auto"}\n', "utf8");
+    await writeFile(join(root, "schema/manual.schema.json"), '{"v":2,"extra":"hand"}\n', "utf8");
+    await git(root, ["add", "."]);
+    await git(root, ["commit", "-m", "head"]);
+    const head = (await git(root, ["rev-parse", "HEAD"])).trim();
+
+    const dataPath = join(root, "review.json");
+    const { document, digest } = await cmdPregroup(root, dataPath, base, head, { digest: true });
+    const changeRefs = document.groups
+      .find((group) => group.id === "change")
+      ?.hunkRefs.map(formatStoredHunkRef);
+    const mechanicalRefs = document.groups
+      .find((group) => group.id === "mechanical")
+      ?.hunkRefs.map(formatStoredHunkRef);
+    assert.deepEqual(changeRefs, ["schema/manual.schema.json"]);
+    assert.deepEqual(mechanicalRefs, ["schema/generated.schema.json"]);
+    assert.ok(digest !== undefined);
+    assert.match(digest, /- schema\/generated\.schema\.json · modified \+1\/-1 · generated/);
+    assert.match(digest, /- schema\/manual\.schema\.json · modified \+1\/-1 · logic/);
+    assert.match(digest, /^# {3}schema\/generated\.schema\.json · generated$/m);
+    assert.equal(digest.includes('"extra":"auto"'), false);
+    assert.equal(digest.includes('"extra":"hand"'), true);
+    await assert.rejects(() => cmdValidate(root, dataPath), /draft:/);
+    await writeFile(dataPath, reviewFileBody(fillDraft(document)));
+    await cmdValidate(root, dataPath);
   });
 
   itWithGitLog("pregroups a draft from one diff", async () => {
@@ -423,6 +479,7 @@ describe("cmdReview git work", { concurrent: false }, () => {
         unified: 1,
         numstat: 0,
         grep: 1,
+        checkAttr: 1,
         mergeBase: 0,
         other: 0,
       });
@@ -460,6 +517,7 @@ describe("cmdReview git work", { concurrent: false }, () => {
         unified: 1,
         numstat: 0,
         grep: 1,
+        checkAttr: 1,
         mergeBase: 0,
         other: 0,
       });
@@ -794,6 +852,7 @@ function tally(calls: string[][]): {
   unified: number;
   numstat: number;
   grep: number;
+  checkAttr: number;
   mergeBase: number;
   other: number;
 } {
@@ -804,6 +863,7 @@ function tally(calls: string[][]): {
     unified: 0,
     numstat: 0,
     grep: 0,
+    checkAttr: 0,
     mergeBase: 0,
     other: 0,
   };
@@ -823,6 +883,8 @@ function tally(calls: string[][]): {
       counts.unified += 1;
     } else if (command === "grep") {
       counts.grep += 1;
+    } else if (command === "check-attr") {
+      counts.checkAttr += 1;
     } else {
       counts.other += 1;
     }

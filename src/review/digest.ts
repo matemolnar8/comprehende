@@ -120,7 +120,7 @@ function digestFile(file: DiffFile, renamedToPath: ReadonlyMap<string, string>):
   const digest: DigestFile = {
     path: file.path,
     status: file.status,
-    kind: classifyKind(file, hunks),
+    kind: classifyKind(file, hunks, added, removed),
     added,
     removed,
     hunks,
@@ -179,12 +179,24 @@ function collectMovedPeers(
   return { movedFrom: sortPeers(from), movedTo: sortPeers(to) };
 }
 
-function classifyKind(file: DiffFile, hunks: DigestHunk[]): DigestKind {
-  if (file.relocation?.kind === "rename" || file.status === "renamed") {
-    return "rename";
-  }
-  if (file.relocation?.kind === "copy") {
-    return "copy";
+function classifyKind(
+  file: DiffFile,
+  hunks: DigestHunk[],
+  added: number,
+  removed: number,
+): DigestKind {
+  // Check similarity too so hunkless (binary/image) relocations with edits are not treated as pure.
+  const pureRelocation =
+    added === 0 &&
+    removed === 0 &&
+    (file.relocation?.similarity === undefined || file.relocation.similarity === 100);
+  if (pureRelocation) {
+    if (file.relocation?.kind === "copy") {
+      return "copy";
+    }
+    if (file.relocation?.kind === "rename" || file.status === "renamed") {
+      return "rename";
+    }
   }
   if (file.generated === true) {
     return "generated";
@@ -382,7 +394,7 @@ export function isMechanicalFile(file: DigestFile): boolean {
 }
 
 function isPureRename(file: DigestFile): boolean {
-  return file.kind === "rename" && file.added === 0 && file.removed === 0;
+  return file.kind === "rename";
 }
 
 /** Every directory above a path, `a/` then `a/b/`. The root is not one. */
