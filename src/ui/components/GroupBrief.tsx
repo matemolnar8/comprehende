@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { type ReviewMeta } from "../api.ts";
 import { padIndex } from "../../schema/types.ts";
-import { groupSourceIds } from "../../schema/source.ts";
 import { askAgentPrompt } from "../lib/agent-prompt.ts";
 import { hyphenRuns } from "../lib/hyphen-runs.ts";
 import { groupOrderIndex, groupParts, isMixedReview, type Part } from "../lib/parts.ts";
@@ -72,8 +71,6 @@ export function GroupBrief(props: {
   const mixed = isMixedReview(parts);
   const index = groupOrderIndex(parts, group.id);
   const nav = storyNav(groups, group.id);
-  const listed = document.groups.find((item) => item.id === group.id);
-  const sourceIds = listed !== undefined ? groupSourceIds(listed) : group.sources;
   const partTitle = mixed ? group.part : undefined;
   return (
     <Brief
@@ -104,7 +101,7 @@ export function GroupBrief(props: {
         ) : null}
         <QuestionList groupId={group.id} questions={group.questions} />
         <SourceList
-          ids={sourceIds}
+          ids={group.sources}
           sources={document.sources ?? []}
           trailing={
             nav.dependsOn.length > 0 || nav.dependents.length > 0 ? (
