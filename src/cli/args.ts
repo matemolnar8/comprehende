@@ -99,7 +99,8 @@ Commands:
   refresh   [--base <ref>] [--head <ref>] --data <review.json>
             Carry a review over to the commits its refs resolve to now. Refs
             follow their hunks, gone refs are dropped, new hunks land in a draft
-            update group. Prints what changed, then rewrite the prose it names.
+            update group. Prints what changed and inlines new and changed hunks
+            when they fit in one tool result.
 
   validate  --data <review.json>
             Check schema, ref resolution, hunk coverage, and source citations

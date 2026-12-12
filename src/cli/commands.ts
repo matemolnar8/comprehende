@@ -310,17 +310,23 @@ export async function cmdPregroup(
   };
 }
 
+export type RefreshOptions = {
+  budget?: number;
+};
+
 /**
  * Carry an existing review over to the range's current commits. Refs follow their hunks,
  * refs whose hunk left the diff are dropped, and new hunks land in a draft update group.
  * The old document is kept beside it under its head SHA, and `previous` names that file.
- * Returns the report; `changed` is false when both commits are the ones the document names.
+ * Returns the report (inlining `new` and `changed` patches when they fit within `options.budget`);
+ * `changed` is false when both commits are the ones the document names.
  */
 export async function cmdRefresh(
   cwd: string,
   dataPath: string,
   base: string | undefined,
   head: string | undefined,
+  options?: RefreshOptions,
 ): Promise<{ document: ReviewDocument; report: string; changed: boolean }> {
   const document = await loadDocument(dataPath);
   const previous = document.source;
@@ -359,7 +365,7 @@ export async function cmdRefresh(
   await writeDocument(dataPath, refreshed);
   return {
     document: refreshed,
-    report: formatRefresh(result, nextFiles, { commits, stalePins }),
+    report: formatRefresh(result, nextFiles, { commits, stalePins }, options?.budget),
     changed: true,
   };
 }

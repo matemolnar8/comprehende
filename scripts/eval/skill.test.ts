@@ -64,6 +64,21 @@ describe("next skill workflow", () => {
       "utf8",
     );
     assert.doesNotMatch(example, /review\.schema\.json/);
+    const refresh = await readFile(
+      join(skillPaths(findPackageRoot()).nextSkill, "references/refresh.md"),
+      "utf8",
+    );
+    assert.match(refresh, /read: inline/);
+    assert.match(refresh, /# End of delta/);
+    assert.doesNotMatch(refresh, /resolved state/);
+    const refreshShells = [...refresh.matchAll(/```sh\n([\s\S]*?)```/g)].map(
+      (match) => match[1] ?? "",
+    );
+    assert.equal(refreshShells.length, 1, "hosted-export copy and refresh run in one step-1 call");
+    assert.match(refreshShells[0] ?? "", /api\/review\.json/);
+    assert.match(refreshShells[0] ?? "", /<cli> refresh --data "\$REVIEW_DIR\/review\.json"/);
+    assert.doesNotMatch(powershell, /^## Refresh: copy/m);
+    assert.match(powershell, /## Refresh step 1[\s\S]*api\/review\.json[\s\S]*<cli> refresh/);
   });
 });
 

@@ -18,8 +18,10 @@ import type {
   ReviewSource,
 } from "../schema/types.ts";
 import { carryAnchors, type CarriedHunk } from "./anchors.ts";
+import { BATCH_CHARS, plural } from "./batch.ts";
 import { joinCoverage } from "./coverage.ts";
 import { buildDigest, type DigestFile } from "./digest.ts";
+import { numberedPatch } from "./show.ts";
 
 export type HunkMatch = { previous: LiveHunk; next: LiveHunk };
 
@@ -363,11 +365,16 @@ export type RefreshContext = {
   stalePins: string[];
 };
 
-/** One line per file that changed since the previous review. Same shape as the digest. */
+/**
+ * One line per file that changed since the previous review, plus per-group changes. When `new`
+ * and `changed` hunks fit within `budget`, emits `read: inline` and appends their numbered
+ * patches up to `# End of delta`; otherwise emits a `read: show ...` line naming every target.
+ */
 export function formatRefresh(
   result: RefreshResult,
   next: readonly DiffFile[],
   context: RefreshContext,
+  budget = BATCH_CHARS,
 ): string {
   const { previous, document, delta } = result;
   const source = document.source;
@@ -377,7 +384,6 @@ export function formatRefresh(
     previous.baseSha === source.baseSha
       ? "base unchanged"
       : `base ${pair(previous.baseSha, source.baseSha)}`;
-  const lines = [`# Refresh ${range} — ${head} · ${base}`];
 
   const previousPaths = new Set([
     ...delta.same.map((match) => match.previous.path),
@@ -401,9 +407,11 @@ export function formatRefresh(
   const fresh = changed.filter((file) => !previousPaths.has(file.path));
   const edited = changed.length - fresh.length;
   const same = digests.length - changed.length;
-  lines.push(
+  const header = [
+    `# Refresh ${range} — ${head} · ${base}`,
     `# ${count(edited, "file")} changed · ${fresh.length} new · ${gone.length} gone · ${same} same`,
-  );
+  ];
+  const lines: string[] = [];
 
   if (context.commits.length > 0) {
     lines.push(`Commits since ${shortSha(previous.headSha ?? "")}:`);
@@ -534,7 +542,110 @@ export function formatRefresh(
   if (legacy !== undefined) {
     lines.push(legacy);
   }
+  const deltaEntries = collectDelta(next, delta);
+  if (deltaEntries.length === 0) {
+    return [...header, ...lines].join("\n");
+  }
+  const stats = countDelta(deltaEntries);
+  const inlineRead = `read: inline · ${plural(stats.hunks, "hunk")} in ${plural(stats.files, "file")} · ${plural(stats.changedLines, "changed line")}`;
+  const inlineReport = [...header, inlineRead, ...lines].join("\n");
+  const combined = `${inlineReport}\n\n${formatDeltaBlock(deltaEntries, stats)}`;
+  if (combined.length <= budget) {
+    return combined;
+  }
+  return [...header, formatDeltaReadTargets(deltaEntries, source), ...lines].join("\n");
+}
+
+type DeltaEntry = {
+  file: DiffFile;
+  hunks: LiveHunk[];
+  wholeFile: boolean;
+};
+
+type DeltaStats = {
+  hunks: number;
+  files: number;
+  changedLines: number;
+};
+
+const SIMPLE_REF = /^[A-Za-z0-9._/@^~-]+$/;
+
+function collectDelta(next: readonly DiffFile[], delta: HunkDelta): DeltaEntry[] {
+  const keys = new Set([
+    ...delta.added.map(hunkKey),
+    ...delta.changed.map((match) => hunkKey(match.next)),
+  ]);
+  if (keys.size === 0) {
+    return [];
+  }
+  const entries: DeltaEntry[] = [];
+  for (const file of next) {
+    if (isLockfilePath(file.path) || file.binary || file.image) {
+      continue;
+    }
+    const hunks = file.hunks.filter((hunk) => keys.has(hunkKey(hunk)));
+    if (hunks.length === 0) {
+      continue;
+    }
+    entries.push({ file, hunks, wholeFile: hunks.length === file.hunks.length });
+  }
+  return entries;
+}
+
+function countDelta(entries: readonly DeltaEntry[]): DeltaStats {
+  let hunks = 0;
+  let changedLines = 0;
+  for (const entry of entries) {
+    hunks += entry.hunks.length;
+    for (const hunk of entry.hunks) {
+      for (const line of hunk.lines) {
+        if (line.kind !== "ctx") {
+          changedLines += 1;
+        }
+      }
+    }
+  }
+  return { hunks, files: entries.length, changedLines };
+}
+
+function formatDeltaBlock(entries: readonly DeltaEntry[], stats: DeltaStats): string {
+  const lines = [
+    `# Delta · ${plural(stats.hunks, "hunk")} in ${plural(stats.files, "file")} · ${plural(stats.changedLines, "changed line")}`,
+  ];
+  for (const entry of entries) {
+    lines.push(numberedPatch(entry.file, entry.hunks));
+  }
+  lines.push("# End of delta");
   return lines.join("\n");
+}
+
+function formatDeltaReadTargets(entries: readonly DeltaEntry[], source: ReviewSource): string {
+  const base = source.baseSha ?? source.baseRef;
+  const head = source.headSha ?? source.headRef;
+  const flags: string[] = [];
+  for (const entry of entries) {
+    if (entry.wholeFile && entry.file.oldPath === undefined) {
+      flags.push(`--file ${quoteDouble(entry.file.path)}`);
+      continue;
+    }
+    for (const hunk of entry.hunks) {
+      const ref = locatedRef(
+        hunk.oldPath === undefined && entry.file.oldPath !== undefined
+          ? { ...hunk, oldPath: entry.file.oldPath }
+          : hunk,
+      );
+      flags.push(`--hunk ${quoteDouble(formatStoredHunkRef(ref))}`);
+    }
+  }
+  return `read: show --base ${quoteRef(base)} --head ${quoteRef(head)} ${flags.join(" ")}`;
+}
+
+function quoteRef(value: string): string {
+  return SIMPLE_REF.test(value) ? value : quoteDouble(value);
+}
+
+function quoteDouble(value: string): string {
+  return `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
 }
 
 /** Names the groups that still hold the old group lookFor. */

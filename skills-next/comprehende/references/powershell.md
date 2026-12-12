@@ -44,20 +44,17 @@ $document = @'
 <cli> validate --data "$REVIEW_DIR/review.json"
 ```
 
-## Refresh: copy the previous document
-
-```powershell
-$REVIEW_DIR = Join-Path ([IO.Path]::GetTempPath()) "comprehende-$([guid]::NewGuid())"
-New-Item -ItemType Directory $REVIEW_DIR | Out-Null
-$REVIEW_DIR
-node -e "fetch(process.argv[1]).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((j) => require('fs').writeFileSync(process.argv[2], JSON.stringify(j.document, null, 2)))" "<site-url>/api/review.json" "$REVIEW_DIR/review.json"
-```
-
 ## Refresh step 1
+
+For a local `review.json`, replace the `node -e` line with `Copy-Item "<path>" "$REVIEW_DIR/review.json"` (or drop the copy lines when this session already wrote `"$REVIEW_DIR/review.json"`).
 
 ```powershell
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-git fetch --quiet <remote>
+$REVIEW_DIR = Join-Path ([IO.Path]::GetTempPath()) "comprehende-$([guid]::NewGuid())"
+New-Item -ItemType Directory $REVIEW_DIR | Out-Null
+$REVIEW_DIR
+node -e "const u = new URL(process.argv[1]); u.hash = ''; u.search = ''; let p = u.pathname; while (p.endsWith('/')) p = p.slice(0, -1); for (const s of ['/index.html', '/api/review.json']) if (p.endsWith(s)) p = p.slice(0, -s.length); u.pathname = p + '/api/review.json'; fetch(u).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((j) => require('fs').writeFileSync(process.argv[2], JSON.stringify(j.document, null, 2)))" "<site-url>" "$REVIEW_DIR/review.json"
+if ($LASTEXITCODE -eq 0) { git fetch --quiet <remote> }
 if ($LASTEXITCODE -eq 0) {
   <cli> refresh --data "$REVIEW_DIR/review.json"
   Get-Content -Raw -Encoding UTF8 "$REVIEW_DIR/review.json"
