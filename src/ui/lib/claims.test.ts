@@ -202,6 +202,64 @@ describe("openTargetForSource", () => {
     );
   });
 
+  it("falls back to the group that cites the source inline without group.sources", () => {
+    const citedOnly: ReviewDocument = {
+      ...document,
+      groups: document.groups.map((group) =>
+        group.id === "login" ? { ...group, sources: undefined } : group,
+      ),
+    };
+    assert.deepEqual(
+      openTargetForSource(ticket, reviewClaims(citedOnly, citedOnly.groups), citedOnly),
+      {
+        selection: { kind: "group", id: "login" },
+      },
+    );
+  });
+
+  it("opens a group for both explicit uncited group.sources and inline citations", () => {
+    const extra: Source = { id: "s2", kind: "pr", label: "PR #30" };
+    const both: ReviewDocument = {
+      ...document,
+      sources: [...(document.sources ?? []), extra],
+      groups: document.groups.map((group) =>
+        group.id === "login" ? { ...group, sources: ["s2"] } : group,
+      ),
+    };
+    const bothClaims = reviewClaims(both, both.groups);
+    assert.deepEqual(openTargetForSource(ticket, bothClaims, both), {
+      selection: { kind: "group", id: "login" },
+    });
+    assert.deepEqual(openTargetForSource(extra, bothClaims, both), {
+      selection: { kind: "group", id: "login" },
+    });
+  });
+
+  it("opens a pin on the group that cites it inline without group.sources when two groups share the path", () => {
+    const shared: ReviewDocument = {
+      ...document,
+      groups: [
+        {
+          id: "other",
+          title: "Other",
+          why: "w",
+          summary: "s",
+          suggestedOrder: 0,
+          hunkRefs: [{ path: "src/auth/session.ts", oldStart: 1, newStart: 1 }],
+        },
+        ...document.groups.map((group) =>
+          group.id === "cookie"
+            ? { ...group, sources: undefined, why: "[alice](source:c1) asked whether it throws." }
+            : group,
+        ),
+      ],
+    };
+    assert.deepEqual(openTargetForSource(pin, [], shared), {
+      selection: { kind: "group", id: "cookie" },
+      commentId: "c1",
+    });
+  });
+
   it("falls back to overview when nothing owns the source", () => {
     const extra: Source = { id: "s8", kind: "transcript", label: "Cursor session" };
     assert.deepEqual(openTargetForSource(extra, claims, document), {

@@ -3,12 +3,14 @@ import { describe, it } from "vite-plus/test";
 import {
   citationIds,
   documentCitationRefs,
+  groupIdForPinnedSource,
+  groupSourceIds,
   isLinePinned,
   parseSourceHref,
   sourceCitationErrors,
   textLineCount,
 } from "./source.ts";
-import type { ReviewDocument } from "./types.ts";
+import type { ReviewDocument, Source } from "./types.ts";
 
 const group = {
   id: "g1",
@@ -128,6 +130,79 @@ describe("isLinePinned", () => {
       }),
       false,
     );
+  });
+});
+
+describe("groupSourceIds", () => {
+  it("collects inline citations when group.sources is omitted", () => {
+    assert.deepEqual(
+      groupSourceIds({
+        ...group,
+        why: "[#24](source:s1) asks for a retry.",
+        summary: "Adds retry logic.",
+      }),
+      ["s1"],
+    );
+  });
+
+  it("merges explicit uncited group.sources with inline citations without duplicates", () => {
+    assert.deepEqual(
+      groupSourceIds({
+        ...group,
+        sources: ["s2"],
+        why: "[#24](source:s1) asks for a retry, matching [the earlier note](source:s2).",
+        summary: "Adds retry logic for [#24](source:s1).",
+      }),
+      ["s2", "s1"],
+    );
+  });
+});
+
+describe("groupIdForPinnedSource", () => {
+  const pin: Source = {
+    id: "s1",
+    kind: "pr-comment",
+    label: "alice on PR #24",
+    author: "alice",
+    body: "Please cap retries.",
+    path: "src/retry.ts",
+    side: "new",
+    line: 8,
+  };
+
+  it("prefers a group that cites the pinned comment inline even without group.sources", () => {
+    const document = doc({
+      sources: [pin],
+      groups: [
+        {
+          ...group,
+          id: "shared-other",
+          hunkRefs: [{ path: "src/retry.ts" }],
+        },
+        {
+          ...group,
+          id: "retry",
+          why: "[alice](source:s1) asked to cap retries.",
+          hunkRefs: [{ path: "src/retry.ts" }],
+        },
+      ],
+    });
+    assert.equal(groupIdForPinnedSource(document, pin), "retry");
+  });
+
+  it("falls back to a group that cites the pinned comment inline when no hunk ref covers its path", () => {
+    const document = doc({
+      sources: [pin],
+      groups: [
+        {
+          ...group,
+          id: "retry",
+          summary: "Caps retries as [alice](source:s1) asked.",
+          hunkRefs: [{ path: "src/other.ts" }],
+        },
+      ],
+    });
+    assert.equal(groupIdForPinnedSource(document, pin), "retry");
   });
 });
 

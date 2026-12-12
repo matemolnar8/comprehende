@@ -89,7 +89,7 @@ export function openTargetForSource(
   if (groupClaim !== undefined) {
     return claimTarget(groupClaim);
   }
-  const named = document.groups.find((group) => (group.sources ?? []).includes(source.id));
+  const named = document.groups.find((group) => groupSourceIds(group).includes(source.id));
   if (named !== undefined) {
     return { selection: { kind: "group", id: named.id } };
   }

@@ -152,7 +152,7 @@ Document `why` is the problem or goal a source states, in one or two sentences i
 
 Group `why` holds a reason a source states for this group that the document `why` and the group `summary` do not give. Most groups omit it: a one-group review, a group that serves the document `why`, a mechanical group, and a foundation group, whose `dependsOn` already shows what it enables. A part no source asks for says so: "No source asks for this dependency change."
 
-Each source you use is a `sources` item with a short `id` (`s1`), a `kind`, a `label`, and `url`, `title`, `gist`, and `part` when you have them. Put its id on the `sources` array of each group that uses it. Cite in prose with `[text](source:s1)`, where the link text is words the sentence already needs (`[#24](source:s1) asks for a retry`), one citation per sentence, and only for a sentence that source says.
+Each source you use is a document `sources` item with a short `id` (`s1`), a `kind`, a `label`, and `url`, `title`, `gist`, and `part` when you have them. Cite in prose with `[text](source:s1)`, where the link text is words the sentence already needs (`[#24](source:s1) asks for a retry`), one citation per sentence, and only for a sentence that source says. Inline `[text](source:s1)` citations in a group's prose attach that source to the group automatically; put a source's id on the group's `sources` array only when the group uses that source without citing it in prose.
 
 - `ticket`: label `#24`.
 - `pr`: the named request, label `PR #32`, gist from its description.
