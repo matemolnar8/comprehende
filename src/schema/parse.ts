@@ -6,6 +6,7 @@ import {
   noteSchema,
   reviewDocumentSchema,
   sourceSchema,
+  type GroupSchemaKey,
   type ReviewDocument,
   type ReviewGroup,
   type Source,
@@ -47,6 +48,30 @@ export type ValidateParseResult =
     };
 
 const UNKNOWN_FIELD_NOTE = "review documents may not store patch text or file contents";
+const COMMENT_ONLY_KEYS = new Set(["author", "body", "path", "side", "line"]);
+
+/**
+ * Compile-time exhaustiveness table for `extractPartialReview`: adding a field to `groupSchema`
+ * in `review.ts` fails typecheck here until it is explicitly classified as live-extracted or
+ * schema-only.
+ */
+const _PARTIAL_GROUP_FIELDS = {
+  id: "extracted",
+  title: "extracted",
+  why: "extracted",
+  summary: "extracted",
+  suggestedOrder: "extracted",
+  hunkRefs: "extracted",
+  focus: "extracted",
+  notes: "extracted",
+  fileNotes: "extracted",
+  attention: "schema-only",
+  questions: "schema-only",
+  dependsOn: "schema-only",
+  part: "schema-only",
+  sources: "schema-only",
+} as const satisfies Record<GroupSchemaKey, "extracted" | "schema-only">;
+void _PARTIAL_GROUP_FIELDS;
 
 const looseSourceSchema = z.object({
   baseRef: z.string().refine((value) => value.trim() !== ""),
@@ -64,7 +89,7 @@ export function parseReviewDocument(input: unknown): ParseResult {
   if (result.success) {
     return { ok: true, document: result.data };
   }
-  return { ok: false, errors: formatZodIssues(result.error) };
+  return { ok: false, errors: formatZodIssues(result.error, input) };
 }
 
 export function parseReviewJson(text: string): ParseResult {
@@ -181,18 +206,45 @@ function extractPartialReview(input: unknown): PartialReviewForValidate | undefi
   return { document, draft };
 }
 
-function formatZodIssues(error: z.ZodError): string[] {
-  return collectIssues(error.issues, []);
+function formatZodIssues(error: z.ZodError, root: Record<string, unknown>): string[] {
+  return collectIssues(error.issues, [], root);
 }
 
-function collectIssues(issues: readonly z.core.$ZodIssue[], prefix: PropertyKey[]): string[] {
+function sourceKindAt(root: Record<string, unknown>, path: PropertyKey[]): string | undefined {
+  if (path.length !== 2 || path[0] !== "sources" || typeof path[1] !== "number") {
+    return undefined;
+  }
+  const list = root.sources;
+  if (!Array.isArray(list)) {
+    return undefined;
+  }
+  const item: unknown = list[path[1]];
+  return isRecord(item) && typeof item.kind === "string" ? item.kind : undefined;
+}
+
+function collectIssues(
+  issues: readonly z.core.$ZodIssue[],
+  prefix: PropertyKey[],
+  root: Record<string, unknown>,
+): string[] {
   const errors: string[] = [];
   for (const issue of issues) {
     const path = [...prefix, ...issue.path];
     if (issue.code === "unrecognized_keys") {
       const where = formatPath(path) || "document";
+      const sourceKind = sourceKindAt(root, path);
       for (const key of issue.keys) {
-        errors.push(`${where} has unknown field "${key}" (${UNKNOWN_FIELD_NOTE})`);
+        if (sourceKind === "transcript" && key === "url") {
+          errors.push(`${where}.url must be omitted for transcripts`);
+        } else if (
+          sourceKind !== undefined &&
+          sourceKind !== "pr-comment" &&
+          COMMENT_ONLY_KEYS.has(key)
+        ) {
+          errors.push(`${where}.${key} is only valid on pr-comment sources`);
+        } else {
+          errors.push(`${where} has unknown field "${key}" (${UNKNOWN_FIELD_NOTE})`);
+        }
       }
       continue;
     }

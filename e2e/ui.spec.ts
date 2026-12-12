@@ -4,7 +4,7 @@
  * Pass `-g <regex>` to pick tests.
  */
 
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import {
   MIXED_GROUP_APP,
   MIXED_GROUP_APP_TEST,
@@ -14,7 +14,7 @@ import {
 } from "../src/test/covering-document.ts";
 import { EXAMPLE_IMAGES, IMAGE_BASE_RGB, IMAGE_HEAD_RGB } from "../src/test/example-repo.ts";
 import { decodePng } from "../src/test/png.ts";
-import { PHONE, THEME_BACKGROUND, frames, group, open } from "./helpers.ts";
+import { PHONE, THEME_BACKGROUND, frames, group, open, test } from "./helpers.ts";
 
 test("letter shortcuts work with Caps Lock on", async ({ page }) => {
   await open(page, group(MIXED_GROUP_APP));
@@ -166,6 +166,23 @@ test("line numbers stay aligned where they gain a digit", async ({ page }) => {
     cells.every((cell) => cell.fits),
     JSON.stringify(cells),
   ).toBe(true);
+});
+
+test.describe("900px viewport layout", () => {
+  test.use({ viewport: { width: 900, height: 900 } });
+
+  test("overview, code group, and markdown group have no horizontal overflow at 900px", async ({
+    page,
+  }) => {
+    for (const hash of ["#overview", group(MIXED_GROUP_APP), group(MIXED_GROUP_GUIDE)]) {
+      await open(page, hash);
+      await frames(page, 2);
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      );
+      expect(overflow, `${hash} horizontal overflow at 900px`).toBeLessThanOrEqual(1);
+    }
+  });
 });
 
 test.describe(() => {

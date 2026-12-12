@@ -1,5 +1,6 @@
 import { padIndex, sizeLabel } from "../schema/types.ts";
 import type { Attention } from "../schema/types.ts";
+import { sourceUrl } from "../schema/source.ts";
 import { agentMdGroupHref } from "./paths.ts";
 import type { ApiResource } from "./paths.ts";
 import type { ApiReview } from "./types.ts";
@@ -100,7 +101,8 @@ function sourcesBlock(review: ApiReview): string | null {
   }
   const lines = sources.map((source) => {
     const gist = source.gist !== undefined ? ` ${source.gist}` : "";
-    const url = source.url !== undefined ? `\n  ${source.url}` : "";
+    const rawUrl = sourceUrl(source);
+    const url = rawUrl !== undefined ? `\n  ${rawUrl}` : "";
     return `- ${source.kind} ${source.label}${gist}${url}`;
   });
   return ["Sources:", ...lines].join("\n");

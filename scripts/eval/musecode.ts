@@ -65,23 +65,6 @@ const ZERO_USAGE: MuseUsage = {
   completions: 0,
 };
 
-type MuseEvent = {
-  id?: string;
-  causation_id?: string;
-  stream?: {
-    kind?: string;
-    id?: string;
-  };
-  payload_type?: string;
-  payload?: {
-    kind?: string;
-    terminal?: string;
-    text?: string;
-    reason?: string | null;
-    event?: Record<string, unknown>;
-  };
-};
-
 const MUSE_DETAIL_KEYS = ["command", "path", "globPattern", "pattern"] as const;
 
 export function parseMuseExecJsonl(stdout: string): MuseExecResult {
@@ -96,24 +79,24 @@ export function parseMuseExecJsonl(stdout: string): MuseExecResult {
     if (trimmed === "") {
       continue;
     }
-    let event: MuseEvent;
+    let rawEvent: unknown;
     try {
-      event = JSON.parse(trimmed) as MuseEvent;
+      rawEvent = JSON.parse(trimmed);
     } catch {
       continue;
     }
-    if (
-      sessionId === undefined &&
-      event.stream?.kind === "session" &&
-      typeof event.stream.id === "string"
-    ) {
-      sessionId = event.stream.id;
+    if (!isRecord(rawEvent)) {
+      continue;
     }
-    const payload = event.payload;
+    const stream = isRecord(rawEvent.stream) ? rawEvent.stream : undefined;
+    if (sessionId === undefined && stream?.kind === "session" && typeof stream.id === "string") {
+      sessionId = stream.id;
+    }
+    const payload = isRecord(rawEvent.payload) ? rawEvent.payload : undefined;
     if (payload?.kind === "run_terminal") {
-      terminal = payload.terminal ?? "";
-      text = payload.text ?? "";
-      reason = payload.reason ?? undefined;
+      terminal = typeof payload.terminal === "string" ? payload.terminal : "";
+      text = typeof payload.text === "string" ? payload.text : "";
+      reason = typeof payload.reason === "string" ? payload.reason : undefined;
       continue;
     }
     const inner = payload?.event;
@@ -139,32 +122,19 @@ export function parseMuseExecJsonl(stdout: string): MuseExecResult {
  * carries verbatim. Echo-provider legs report zeros, which sum to zero.
  */
 export function parseExportUsage(document: unknown): MuseUsage {
-  if (typeof document !== "object" || document === null || !("events" in document)) {
-    return { ...ZERO_USAGE };
-  }
-  const events = (document as { events?: unknown }).events;
-  if (!Array.isArray(events)) {
+  if (!isRecord(document) || !Array.isArray(document.events)) {
     return { ...ZERO_USAGE };
   }
   const total = { ...ZERO_USAGE };
-  for (const record of events) {
-    if (typeof record !== "object" || record === null) {
+  for (const record of document.events) {
+    if (!isRecord(record) || !isRecord(record.envelope) || !isRecord(record.envelope.payload)) {
       continue;
     }
-    const event = (record as { envelope?: { payload?: { event?: unknown } } }).envelope?.payload
-      ?.event;
-    if (typeof event !== "object" || event === null) {
+    const event = record.envelope.payload.event;
+    if (!isRecord(event) || event.kind !== "model_completed" || !isRecord(event.usage)) {
       continue;
     }
-    const typed = event as { kind?: unknown; usage?: unknown };
-    if (
-      typed.kind !== "model_completed" ||
-      typeof typed.usage !== "object" ||
-      typed.usage === null
-    ) {
-      continue;
-    }
-    const usage = typed.usage as Record<string, unknown>;
+    const usage = event.usage;
     total.inputTokens += toCount(usage.input_tokens);
     total.outputTokens += toCount(usage.output_tokens);
     total.cachedTokens += toCount(usage.cached_tokens);

@@ -322,80 +322,165 @@
   "description": "Interpretation only: title, groups, summaries, and hunk pointers.",
   "$defs": {
     "source": {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 1
-        },
-        "kind": {
-          "type": "string",
-          "enum": [
-            "ticket",
-            "pr",
-            "pr-comment",
-            "commit",
-            "transcript"
-          ]
-        },
-        "label": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Short name shown in the UI. Examples: #24, alice on PR #32, Cursor session · Aug 12."
-        },
-        "url": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Omit for transcripts."
-        },
-        "title": {
-          "type": "string",
-          "minLength": 1
-        },
-        "gist": {
-          "type": "string",
-          "minLength": 1,
-          "description": "A short phrase, written by the skill, saying why this source matters. Omit when title says it."
-        },
-        "part": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Short name of the independent story this source belongs to. Same name as the groups in that story."
-        },
-        "author": {
-          "type": "string",
-          "minLength": 1,
-          "description": "pr-comment only."
-        },
-        "body": {
-          "type": "string",
-          "description": "pr-comment only. The comment, faithful."
-        },
-        "path": {
-          "type": "string",
-          "minLength": 1,
-          "description": "pr-comment only. Git path. With side and line, pins the comment to live git."
-        },
-        "side": {
-          "type": "string",
-          "enum": [
-            "old",
-            "new"
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Short name shown in the UI. Examples: #24, alice on PR #32, Cursor session · Aug 12."
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "gist": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A short phrase, written by the skill, saying why this source matters. Omit when title says it."
+            },
+            "part": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Short name of the independent story this source belongs to. Same name as the groups in that story."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "ticket",
+                "pr",
+                "commit"
+              ]
+            },
+            "url": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Omit for transcripts."
+            }
+          },
+          "required": [
+            "id",
+            "label",
+            "kind"
           ],
-          "description": "pr-comment only. Uses the old and new sides of the diff, not the names a forge gives them."
+          "additionalProperties": false
         },
-        "line": {
-          "type": "integer",
-          "minimum": 1,
-          "description": "pr-comment only. 1-based line on that side."
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Short name shown in the UI. Examples: #24, alice on PR #32, Cursor session · Aug 12."
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "gist": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A short phrase, written by the skill, saying why this source matters. Omit when title says it."
+            },
+            "part": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Short name of the independent story this source belongs to. Same name as the groups in that story."
+            },
+            "kind": {
+              "type": "string",
+              "const": "transcript"
+            }
+          },
+          "required": [
+            "id",
+            "label",
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Short name shown in the UI. Examples: #24, alice on PR #32, Cursor session · Aug 12."
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "gist": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A short phrase, written by the skill, saying why this source matters. Omit when title says it."
+            },
+            "part": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Short name of the independent story this source belongs to. Same name as the groups in that story."
+            },
+            "kind": {
+              "type": "string",
+              "const": "pr-comment"
+            },
+            "url": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Omit for transcripts."
+            },
+            "author": {
+              "type": "string",
+              "minLength": 1,
+              "description": "pr-comment only."
+            },
+            "body": {
+              "type": "string",
+              "description": "pr-comment only. The comment, faithful."
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "description": "pr-comment only. Git path. With side and line, pins the comment to live git."
+            },
+            "side": {
+              "type": "string",
+              "enum": [
+                "old",
+                "new"
+              ],
+              "description": "pr-comment only. Uses the old and new sides of the diff, not the names a forge gives them."
+            },
+            "line": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "pr-comment only. 1-based line on that side."
+            }
+          },
+          "required": [
+            "id",
+            "label",
+            "kind",
+            "author",
+            "body"
+          ],
+          "additionalProperties": false
         }
-      },
-      "required": [
-        "id",
-        "kind",
-        "label"
-      ],
-      "additionalProperties": false
+      ]
     }
   }
 }

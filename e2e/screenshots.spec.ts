@@ -3,14 +3,14 @@
  * Update baselines on Linux with `pnpm test:ui --update-snapshots`.
  */
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import {
   MIXED_GROUP_APP,
   MIXED_GROUP_GUIDE,
   MIXED_GROUP_IMAGES,
 } from "../src/test/covering-document.ts";
 import { THEME_STORAGE_KEY, type ResolvedTheme } from "../src/ui/lib/theme.ts";
-import { PHONE, frames, group, open } from "./helpers.ts";
+import { PHONE, frames, group, open, test } from "./helpers.ts";
 
 test.skip(process.platform !== "linux", "golden screenshots are Linux Chromium baselines");
 

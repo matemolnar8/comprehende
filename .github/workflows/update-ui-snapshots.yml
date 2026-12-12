@@ -1,0 +1,59 @@
+name: Update UI snapshots
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch name to update Linux Playwright golden snapshots on
+        required: true
+        type: string
+      commit:
+        description: Commit and push updated e2e/__screenshots__/*.png to the branch
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: update-ui-snapshots-${{ inputs.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  snapshots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: voidzero-dev/setup-vp@v1.21.2
+        with:
+          node-version-file: .node-version
+          cache: true
+          run-install: |
+            args:
+              - --frozen-lockfile
+      - run: vp exec playwright install --with-deps chromium
+      - run: vp run test:ui --update-snapshots
+      - name: Upload updated snapshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-snapshots
+          path: e2e/__screenshots__
+          retention-days: 7
+      - name: Commit updated snapshots
+        if: ${{ inputs.commit }}
+        env:
+          TARGET_REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- e2e/__screenshots__; then
+            echo "No snapshot changes."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add e2e/__screenshots__
+          git commit -m "test(ui): update Linux Chromium golden snapshots"
+          git push origin "HEAD:${TARGET_REF}"

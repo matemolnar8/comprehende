@@ -84,8 +84,13 @@ export function emptyRubricOutput(): RubricOutput {
   return { must: [], good: [], mustNot: [], bullets: [] };
 }
 
-export function rubricCounts(output: RubricOutput): RubricCounts {
-  const yes = (items: ItemVerdict[]): { yes: number; total: number } => ({
+export function rubricCounts(output: {
+  must: readonly { yes: boolean }[];
+  good: readonly { yes: boolean }[];
+  mustNot: readonly { yes: boolean }[];
+  bullets: readonly { holds: boolean }[];
+}): RubricCounts {
+  const yes = (items: readonly { yes: boolean }[]): { yes: number; total: number } => ({
     yes: items.filter((item) => item.yes).length,
     total: items.length,
   });

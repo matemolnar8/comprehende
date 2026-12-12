@@ -31,3 +31,7 @@ if [ -f "$bashrc" ] && ! grep -qF "$marker" "$bashrc"; then
 fi
 
 pnpm install --frozen-lockfile
+
+if ! command -v vp >/dev/null 2>&1; then
+  curl -fsSL https://vite.plus | bash
+fi

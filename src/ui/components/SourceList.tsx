@@ -1,4 +1,5 @@
 import { useId, useState, type ReactNode } from "react";
+import { sourceUrl } from "../../schema/source.ts";
 import type { Source } from "../../schema/types.ts";
 import { cn } from "@/lib/utils.ts";
 import { partColor, type Part } from "../lib/parts.ts";
@@ -76,14 +77,15 @@ function SourceRow(props: {
   selectionForSource: ((source: Source) => Selection) | undefined;
 }) {
   const { source, strand, onOpenSource, selectionForSource } = props;
+  const url = sourceUrl(source);
   const detail = source.gist ?? source.title;
   const jump =
     onOpenSource !== undefined &&
     selectionForSource !== undefined &&
-    (source.url === undefined || detail !== undefined);
+    (url === undefined || detail !== undefined);
   const meta = <SourceMeta source={source} strand={strand} showName={detail !== undefined} />;
 
-  if (jump && source.url === undefined) {
+  if (jump && url === undefined) {
     return (
       <li className="py-2">
         <HashLink
@@ -112,13 +114,8 @@ function SourceRow(props: {
         </HashLink>
       ) : detail !== undefined ? (
         <span className={gistText}>{detail}</span>
-      ) : source.url !== undefined ? (
-        <a
-          className={cn(gistText, hashLinkText)}
-          href={source.url}
-          target="_blank"
-          rel="noreferrer"
-        >
+      ) : url !== undefined ? (
+        <a className={cn(gistText, hashLinkText)} href={url} target="_blank" rel="noreferrer">
           {source.label}
         </a>
       ) : (
@@ -131,6 +128,7 @@ function SourceRow(props: {
 
 function SourceMeta(props: { source: Source; strand: Part | undefined; showName: boolean }) {
   const { source, strand, showName } = props;
+  const url = sourceUrl(source);
   const KindIcon = SOURCE_KIND_ICON[source.kind];
   return (
     <span className="mt-1 flex min-w-0 items-center gap-1.5 text-xs leading-[1.45] text-muted-foreground">
@@ -148,10 +146,10 @@ function SourceMeta(props: { source: Source; strand: Part | undefined; showName:
           <span aria-hidden className="shrink-0">
             ·
           </span>
-          {source.url !== undefined ? (
+          {url !== undefined ? (
             <a
               className={cn("min-w-0 truncate", hashLinkText)}
-              href={source.url}
+              href={url}
               target="_blank"
               rel="noreferrer"
             >

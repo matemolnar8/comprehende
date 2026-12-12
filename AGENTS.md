@@ -113,11 +113,7 @@ Releases happen manually. Do not change `package.json` version unless the user a
 - Never make a PR unless the developer explicitly asks you to.
 - When opening a pull request, run `pnpm build`, then follow `skills-next/comprehende/SKILL.md` (not a globally installed comprehende skill, which may lag behind it), running `node <repo>/dist/cli/main.js` where it says `npx comprehende@<version>`. Its `pregroup` writes the draft; do not paste hunk refs by hand. Export the review, put any screenshots in the export folder, and host that folder once with the pages skill. Put the printed URL in the PR body.
 
-After a change under `skills-next/comprehende/`, `src/schema/`, or `src/review/`, run `pnpm eval -- --tag smoke --no-graders` and paste the summary lines in the PR body. It needs a logged-in `muse` CLI; on `Subscription quota exhausted`, see Muse setup in [docs/eval.md](./docs/eval.md). Exit 1 means validate broke or an expect drifted from current product. Exit 2 means the run measured less than asked: a quota or login failure, or a run that wrote no review; the run prints why. Smoke does not run graders.
-
-A merge to `main` that touches those paths (or `scripts/eval/`, `eval/cases/`) runs the full graded suite (`.github/workflows/eval.yml`). A failed job is the regression ping. If neither Muse secret is set, the workflow skips; launch a cloud agent after the merge and run `pnpm eval`. Manual full suite is for skill redesign.
-
-Eval commands, run times, parallel and repeated runs, debriefing a failed case, and CI artifacts: [docs/eval.md](./docs/eval.md). Read it before you run `pnpm eval`.
+After a change under `skills-next/comprehende/`, `src/schema/`, or `src/review/`, run `pnpm eval -- --tag smoke --no-graders` and paste the summary lines in the PR body. A merge to `main` touching those paths (or `scripts/eval/`, `eval/cases/`) runs the full graded suite (`.github/workflows/eval.yml`). Eval commands, exit codes, Muse setup, run times, and debriefing: [docs/eval.md](./docs/eval.md). Read it before you run `pnpm eval`.
 
 Judgement rules for review: [.cursor/BUGBOT.md](./.cursor/BUGBOT.md).
 
@@ -129,8 +125,6 @@ I don't want this project to get overly complicated. In practice this means I wa
 
 Watch out for small, quick neat wins and the attention to detail that makes people say wow, that's cool.
 
-## Cursor Cloud specific instructions
+## Fixture
 
-To open the mixed fixture UI (colored Overview stories, attention, and lookFor) without writing `review.json`: run `pnpm fixture`, then the printed serve command from that cwd. The process prints the URL (`http://127.0.0.1:<port>`).
-
-UI smoke for that fixture (`#overview` and one `#group/...`, then exit): `pnpm fixture:smoke`.
+`pnpm fixture` writes a mixed fixture repo and `review.json` (see [CONTRIBUTING.md](./CONTRIBUTING.md)); `pnpm fixture:smoke` runs its API smoke check.

@@ -295,7 +295,10 @@ async function commitSourceFailures(
   document: ReviewDocument,
   repo: GithubRepo | undefined,
 ): Promise<CheckFailure[]> {
-  const commits = (document.sources ?? []).filter((source) => source.kind === "commit");
+  const commits = (document.sources ?? []).filter(
+    (source): source is Extract<Source, { kind: "ticket" | "pr" | "commit" }> =>
+      source.kind === "commit",
+  );
   if (commits.length === 0) {
     return [];
   }

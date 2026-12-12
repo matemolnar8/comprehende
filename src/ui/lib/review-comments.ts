@@ -2,7 +2,7 @@ import type { SelectedLineRange } from "@pierre/diffs";
 import * as z from "zod";
 import { joinBlocks, pinBlock } from "../../api/agent-md.ts";
 import type { ApiReview } from "../../api/types.ts";
-import { SOURCE_HREF_PREFIX } from "../../schema/source.ts";
+import { SOURCE_HREF_PREFIX, sourceUrl } from "../../schema/source.ts";
 import type { Source } from "../../schema/types.ts";
 
 const LineTarget = z.object({
@@ -134,7 +134,8 @@ const CITATION = new RegExp(
 /** A `[text](source:id)` link works only in this UI. The agent gets the source URL, or the text alone. */
 function agentCitations(text: string, sources: readonly Source[]): string {
   return text.replaceAll(CITATION, (_match, label: string, id: string) => {
-    const url = sources.find((source) => source.id === id)?.url;
+    const found = sources.find((source) => source.id === id);
+    const url = found === undefined ? undefined : sourceUrl(found);
     return url === undefined ? label : `[${label}](${url})`;
   });
 }

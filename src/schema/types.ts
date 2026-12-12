@@ -1,11 +1,14 @@
-import type { HunkRef, ReviewSource, Source } from "./review.ts";
+import type { HunkRef, PrCommentSource, ReviewSource } from "./review.ts";
 
 export type {
   Attention,
   AttentionKind,
   FocusRange,
+  GroupSchemaKey,
   LineNote,
+  LinkedSource,
   HunkRef,
+  PrCommentSource,
   Questions,
   ReviewDocument,
   ReviewGroup,
@@ -14,6 +17,7 @@ export type {
   ReviewSource,
   Source,
   StoredReviewDocument,
+  TranscriptSource,
 } from "./review.ts";
 
 export const REVIEW_SIZES = ["trivial", "small", "medium", "large", "very-large"] as const;
@@ -69,8 +73,7 @@ export function isSourceSide(value: unknown): value is SourceSide {
   return value === "old" || value === "new";
 }
 
-export type LinePinnedSource = Source & {
-  kind: "pr-comment";
+export type LinePinnedSource = PrCommentSource & {
   path: string;
   side: SourceSide;
   line: number;

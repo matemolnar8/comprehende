@@ -3,6 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import * as z from "zod";
 import { apiHref } from "../src/api/paths.ts";
 import { startServer } from "../src/server/http.ts";
 import {
@@ -17,13 +18,54 @@ import { buildExampleFixture } from "./build-fixture.ts";
 
 export const FIXTURE_SMOKE_PORT = 4579;
 
-type ReviewPayload = {
-  document: {
-    parts?: { name: string; summary: string }[];
-    lookFor?: string[];
-    groups: { id: string; dependsOn?: string[]; attention?: { kind: string }; part?: string }[];
-  };
-};
+const reviewPayloadSchema = z.object({
+  document: z.object({
+    parts: z.array(z.object({ name: z.string(), summary: z.string() })).optional(),
+    lookFor: z.array(z.string()).optional(),
+    groups: z.array(
+      z.object({
+        id: z.string(),
+        dependsOn: z.array(z.string()).optional(),
+        attention: z.object({ kind: z.string() }).optional(),
+        part: z.string().optional(),
+      }),
+    ),
+  }),
+});
+
+const relocationsPayloadSchema = z.object({
+  files: z.array(
+    z.object({
+      path: z.string(),
+      oldPath: z.string().optional(),
+      relocation: z.object({ kind: z.string(), similarity: z.number().optional() }).optional(),
+      patch: z.string(),
+    }),
+  ),
+});
+
+const movePayloadSchema = z.object({
+  files: z.array(
+    z.object({
+      path: z.string(),
+      hunks: z.array(
+        z.object({
+          lines: z.array(
+            z.object({
+              text: z.string(),
+              moved: z.object({ path: z.string() }).optional(),
+            }),
+          ),
+        }),
+      ),
+    }),
+  ),
+});
+
+const filePayloadSchema = z.object({
+  path: z.string(),
+  content: z.string(),
+});
 
 export async function runFixtureSmoke(
   packageRoot = join(import.meta.dirname, ".."),
@@ -54,7 +96,7 @@ export async function runFixtureSmoke(
     const reviewHref = new URL(apiHref({ kind: "review" }), `${running.url}/`);
     const reviewRes = await fetch(reviewHref);
     assertStatus(reviewRes, reviewHref.href, 200);
-    const review = (await reviewRes.json()) as ReviewPayload;
+    const review = reviewPayloadSchema.parse(await reviewRes.json());
     const names = (review.document.parts ?? []).map((part) => part.name);
     for (const name of [MIXED_PART_APP, MIXED_PART_LIB, MIXED_PART_DOCS]) {
       if (!names.includes(name)) {
@@ -104,14 +146,7 @@ export async function runFixtureSmoke(
     );
     const relocationsRes = await fetch(relocationsHref);
     assertStatus(relocationsRes, relocationsHref.href, 200);
-    const relocations = (await relocationsRes.json()) as {
-      files: {
-        path: string;
-        oldPath?: string;
-        relocation?: { kind: string; similarity?: number };
-        patch: string;
-      }[];
-    };
+    const relocations = relocationsPayloadSchema.parse(await relocationsRes.json());
     const keep = relocations.files.find((file) => file.path === "lib/keep.ts");
     const copy = relocations.files.find((file) => file.path === "src/beta.copy.ts");
     if (
@@ -134,9 +169,7 @@ export async function runFixtureSmoke(
     );
     const moveRes = await fetch(moveHref);
     assertStatus(moveRes, moveHref.href, 200);
-    const move = (await moveRes.json()) as {
-      files: { path: string; hunks: { lines: { text: string; moved?: { path: string } }[] }[] }[];
-    };
+    const move = movePayloadSchema.parse(await moveRes.json());
     const beta = move.files.find((file) => file.path === "src/beta.ts");
     const movedLine = beta?.hunks
       .flatMap((hunk) => hunk.lines)
@@ -150,7 +183,7 @@ export async function runFixtureSmoke(
     );
     const betaFileRes = await fetch(betaFileHref);
     assertStatus(betaFileRes, betaFileHref.href, 200);
-    const betaFile = (await betaFileRes.json()) as { path: string; content: string };
+    const betaFile = filePayloadSchema.parse(await betaFileRes.json());
     if (betaFile.path !== "src/beta.ts" || !betaFile.content.includes("movedBlock")) {
       throw new Error("src/beta.ts new blob was resolved as a copy");
     }
