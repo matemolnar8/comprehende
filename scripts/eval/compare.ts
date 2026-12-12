@@ -113,7 +113,16 @@ const METRICS: Metric[] = [
   { name: "show-target", value: (t) => t.producer?.commands?.showTarget, format: plain },
   { name: "grep", value: (t) => t.producer?.commands?.grep, format: plain },
   { name: "validate", value: (t) => t.producer?.commands?.validate, format: plain },
-  { name: "val-fail", value: (t) => t.producer?.validateErrors?.length, format: plain },
+  {
+    name: "val-fail",
+    value: (t) =>
+      t.producer?.validateErrors !== undefined
+        ? t.producer.validateErrors.length
+        : t.producer?.commands !== undefined
+          ? 0
+          : undefined,
+    format: plain,
+  },
   {
     name: "tokens",
     value: (t) => t.tokens,

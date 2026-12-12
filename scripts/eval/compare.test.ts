@@ -140,11 +140,11 @@ describe("compareLines", () => {
     });
     const a = summary({}, [
       withTelemetry("x", 1, 7, 2, 1, 2, 2, ["Unassigned hunk"]),
-      withTelemetry("x", 2, 5, 2, 0, 1, 1, []),
+      withTelemetry("x", 2, 5, 2, 0, 1, 1),
     ]);
     const b = summary({}, [
-      withTelemetry("x", 1, 4, 1, 0, 1, 1, []),
-      withTelemetry("x", 2, 4, 0, 0, 0, 1, []),
+      withTelemetry("x", 1, 4, 1, 0, 1, 1),
+      withTelemetry("x", 2, 4, 0, 0, 0, 1),
     ]);
     const lines = compareLines(a, b);
     assert.deepEqual(row(lines, "x", "steps"), ["5/6/7", "4/4/4"]);
@@ -154,6 +154,7 @@ describe("compareLines", () => {
     assert.deepEqual(row(lines, "x", "grep"), ["1/1.5/2", "0/0.5/1"]);
     assert.deepEqual(row(lines, "x", "validate"), ["1/1.5/2", "1/1/1"]);
     assert.deepEqual(row(lines, "x", "val-fail"), ["0/0.5/1", "0/0/0"]);
+    assert.deepEqual(row(lines, "total", "val-fail"), ["0/0.5/1", "0/0/0"]);
     assert.deepEqual(row(lines, "total", "validate"), ["1/1.5/2", "1/1/1"]);
   });
 });

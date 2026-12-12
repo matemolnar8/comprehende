@@ -270,7 +270,7 @@ function toCount(value: unknown): number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
 
-/** Unclipped tool detail (command, path, pattern) for command classification and cli-hunt. */
+/** Unclipped tool detail (command, path, pattern) before clipping for `toolCalls` and cli-hunt. */
 function rawDetailOf(input: unknown): string | undefined {
   return isRecord(input) ? rawToolDetail(input, MUSE_DETAIL_KEYS) : undefined;
 }
