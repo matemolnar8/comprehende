@@ -138,21 +138,18 @@ export async function run(argv: string[], options?: RunOptions): Promise<number>
           );
           return 0;
         }
-        let failed = false;
         for (const entry of loaded) {
+          console.log(`ok  ${entry.source}  ${entry.path}`);
           const report = checkThemeContrast(entry.theme);
           if (report.failures.length > 0 || report.unchecked.length > 0) {
-            failed = true;
             const lines = [
               ...report.failures.map((failure) => `  ${formatContrastFailure(failure)}`),
               ...report.unchecked.map((pair) => `  ${formatUncheckedContrastPair(pair)}`),
             ];
-            console.error(`contrast failed  ${entry.source}  ${entry.path}\n${lines.join("\n")}`);
-          } else {
-            console.log(`ok  ${entry.source}  ${entry.path}`);
+            console.error(`contrast warning  ${entry.source}  ${entry.path}\n${lines.join("\n")}`);
           }
         }
-        return failed ? 1 : 0;
+        return 0;
       }
       case "pregroup": {
         const dataPath = resolveDataPath(request.data, request.cwd);

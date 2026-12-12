@@ -111,10 +111,10 @@ Commands:
             Write a static site (same UI + frozen git payloads). Highlighters only
             for languages in the review. No server after that.
 
-  theme     Check the UI themes (schema and WCAG 4.5:1 contrast) and print the
-            files they come from: .comprehende/theme.json in the repository and
-            in the home folder. serve and export apply the repository one first;
-            the Display menu switches between them.
+  theme     Check UI theme schema, warn about pairs below WCAG 4.5:1 contrast,
+            and print the files they come from: .comprehende/theme.json in the
+            repository and in the home folder. serve and export apply the
+            repository one first; the Display menu switches between them.
 
 Options:
   --base <ref>     Base ref (default: origin/HEAD, else main, master, or trunk)

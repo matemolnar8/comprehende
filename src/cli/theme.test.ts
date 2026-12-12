@@ -66,7 +66,7 @@ async function runTheme(
 }
 
 describe("comprehende theme CLI contrast checking", { concurrent: false }, () => {
-  it("fails with exact ratios and exits 1 when a theme has low contrast", async () => {
+  it("warns with exact ratios and still exits 0 when a theme has low contrast", async () => {
     const { repo, home } = await makeTempRepo();
     const themePath = join(repo, ".comprehende/theme.json");
     await writeFile(
@@ -81,8 +81,9 @@ describe("comprehende theme CLI contrast checking", { concurrent: false }, () =>
     assert.equal(loaded.length, 1);
 
     const result = await runTheme(repo, home);
-    assert.equal(result.code, 1);
-    assert.match(result.stderr, /contrast failed\s+project/);
+    assert.equal(result.code, 0);
+    assert.equal(result.stdout, `ok  project  ${themePath}`);
+    assert.match(result.stderr, /contrast warning\s+project/);
     assert.ok(
       result.stderr.includes(
         "light: primary (#fbbf24) on background (#ffffff) = 1.67:1 (need >= 4.5:1)",
@@ -91,17 +92,19 @@ describe("comprehende theme CLI contrast checking", { concurrent: false }, () =>
     );
   });
 
-  it("catches partial theme clashes against built-in defaults", async () => {
+  it("warns on partial theme clashes against built-in defaults", async () => {
     const { repo, home } = await makeTempRepo();
+    const themePath = join(repo, ".comprehende/theme.json");
     await writeFile(
-      join(repo, ".comprehende/theme.json"),
+      themePath,
       JSON.stringify({
         dark: { primary: "#1a1e27" },
       }),
     );
 
     const result = await runTheme(repo, home);
-    assert.equal(result.code, 1);
+    assert.equal(result.code, 0);
+    assert.equal(result.stdout, `ok  project  ${themePath}`);
     assert.ok(
       result.stderr.includes("dark: primary (#1a1e27) on background (#12151c)"),
       result.stderr,
@@ -129,7 +132,7 @@ describe("comprehende theme CLI contrast checking", { concurrent: false }, () =>
     assert.equal(result.stderr, "");
   });
 
-  it("fails with exit 1 and no ok line when a colour syntax cannot be parsed", async () => {
+  it("warns without crashing when a colour syntax cannot be parsed", async () => {
     const { repo, home } = await makeTempRepo();
     const themePath = join(repo, ".comprehende/theme.json");
     await writeFile(
@@ -140,9 +143,9 @@ describe("comprehende theme CLI contrast checking", { concurrent: false }, () =>
     );
 
     const result = await runTheme(repo, home);
-    assert.equal(result.code, 1);
-    assert.equal(result.stdout, "");
-    assert.match(result.stderr, /contrast failed\s+project/);
+    assert.equal(result.code, 0);
+    assert.equal(result.stdout, `ok  project  ${themePath}`);
+    assert.match(result.stderr, /contrast warning\s+project/);
     assert.match(result.stderr, /unchecked \(could not parse primary\)/);
   });
 });
