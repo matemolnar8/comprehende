@@ -20,6 +20,7 @@ import type {
 import { carryAnchors, type CarriedHunk } from "./anchors.ts";
 import { joinCoverage } from "./coverage.ts";
 import { buildDigest, type DigestFile } from "./digest.ts";
+import { DRAFT_GROUP_STUB, draftUpdateWhy } from "./draft.ts";
 
 export type HunkMatch = { previous: LiveHunk; next: LiveHunk };
 
@@ -324,8 +325,8 @@ function updateGroup(
   return {
     id,
     title: "Update",
-    why: `Draft: hunks new since ${since === undefined ? "the last review" : shortSha(since)}. Move each into its group, or give it a group.`,
-    summary: "Fill this group.",
+    why: draftUpdateWhy(since === undefined ? "the last review" : shortSha(since)),
+    summary: DRAFT_GROUP_STUB,
     suggestedOrder: Math.max(-1, ...document.groups.map((group) => group.suggestedOrder)) + 1,
     hunkRefs: refs,
   };
