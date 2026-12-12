@@ -5,7 +5,7 @@ Answer questions about this git change.
 When no question follows this paste, explain this change.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify c3ec8612d0896862f04f0543ec82a3217a70d58b` and `git rev-parse --verify 142460c3d9fa6c3767d702a38218f37fa5e850c0` in this repository.
+   Run `git rev-parse --verify c3ec8612d0896862f04f0543ec82a3217a70d58b` and `git rev-parse --verify 25026e9aeafa9292d45d9748162f0ecab2384524` in this repository.
    Done when both objects exist.
 
 2. Choose the relevant review concerns.
@@ -24,25 +24,26 @@ Origin: git@github.com:matemolnar8/comprehende.git
 
 base (merge-base)  c3ec8612d0896862f04f0543ec82a3217a70d58b
 
-head               142460c3d9fa6c3767d702a38218f37fa5e850c0
+head               25026e9aeafa9292d45d9748162f0ecab2384524
 
 Named refs at pin: c3ec8612 ... HEAD
 
 Read the diff:
 
-git diff --find-renames c3ec8612d0896862f04f0543ec82a3217a70d58b 142460c3d9fa6c3767d702a38218f37fa5e850c0
+git diff --find-renames c3ec8612d0896862f04f0543ec82a3217a70d58b 25026e9aeafa9292d45d9748162f0ecab2384524
 
 Commits:
+- 25026e9a Warn on low contrast in comprehende theme instead of hard-failing
 - 142460c3 Address PR-7 review findings: fail on unchecked pairs, add UI pairs, update README and theme.md
 - 8a0d783e feat(theme): check WCAG 2.1 contrast in comprehende theme
 
 The title:
 
-Enforce WCAG 2.1 AA contrast in comprehende theme
+Warn about low WCAG 2.1 AA contrast in comprehende theme
 
 The what (large):
 
-Adds deterministic zero-dependency CSS Color 4 parsing and WCAG 2.1 contrast checking across 21 UI pairs to `comprehende theme`, merges partial themes with built-in defaults, and updates docs and the theme skill reference.
+Adds deterministic zero-dependency CSS Color 4 parsing and WCAG 2.1 contrast warnings across 21 UI pairs to `comprehende theme`, merges partial themes with built-in defaults, and updates docs and the theme skill reference.
 
 ## Review concerns
 
@@ -52,8 +53,8 @@ Adds `src/schema/theme-contrast.ts` to parse hex, `rgb`, `hsl`, `hwb`, `lab`, `l
 
 [groups/theme-contrast-engine.md](groups/theme-contrast-engine.md)
 
-### 02 Fail comprehende theme on low contrast or unparseable colours and update docs (`theme-cli-and-docs`)
+### 02 Warn on low contrast in comprehende theme and update docs (`theme-cli-and-docs`)
 
-Updates `comprehende theme` in `src/cli/main.ts` to print failing and unchecked pairs with exact ratios and exit 1 (leaving `serve` and `export` non-blocking), fixes the low-contrast `#d97706` example in `references/theme.md`, and updates CLI help and `README.md`.
+Updates `comprehende theme` in `src/cli/main.ts` to keep exiting 0 with `ok` on schema-valid themes while writing `contrast warning` lines with exact ratios to stderr, updates `references/theme.md` step 3 and the low-contrast `#d97706` example, and aligns CLI help and `README.md`.
 
 [groups/theme-cli-and-docs.md](groups/theme-cli-and-docs.md)

@@ -5,12 +5,12 @@ Answer questions about this review concern.
 When no question follows this paste, explain this review concern.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify c3ec8612d0896862f04f0543ec82a3217a70d58b` and `git rev-parse --verify 142460c3d9fa6c3767d702a38218f37fa5e850c0` in this repository.
+   Run `git rev-parse --verify c3ec8612d0896862f04f0543ec82a3217a70d58b` and `git rev-parse --verify 25026e9aeafa9292d45d9748162f0ecab2384524` in this repository.
    Done when both objects exist.
 
 2. Load the hunks.
    A hunk ref is a pointer into the live git diff at the pinned SHAs.
-   For each hunk ref, run `git diff --find-renames c3ec8612d0896862f04f0543ec82a3217a70d58b 142460c3d9fa6c3767d702a38218f37fa5e850c0 -- <path>` and keep the hunk whose header matches the @@ range.
+   For each hunk ref, run `git diff --find-renames c3ec8612d0896862f04f0543ec82a3217a70d58b 25026e9aeafa9292d45d9748162f0ecab2384524 -- <path>` and keep the hunk whose header matches the @@ range.
    Done when every hunk ref has a matching live hunk.
 
 3. Answer from live git.
@@ -25,23 +25,23 @@ Origin: git@github.com:matemolnar8/comprehende.git
 
 base (merge-base)  c3ec8612d0896862f04f0543ec82a3217a70d58b
 
-head               142460c3d9fa6c3767d702a38218f37fa5e850c0
+head               25026e9aeafa9292d45d9748162f0ecab2384524
 
 Named refs at pin: c3ec8612 ... HEAD
 
 Read the diff:
 
-git diff --find-renames c3ec8612d0896862f04f0543ec82a3217a70d58b 142460c3d9fa6c3767d702a38218f37fa5e850c0
+git diff --find-renames c3ec8612d0896862f04f0543ec82a3217a70d58b 25026e9aeafa9292d45d9748162f0ecab2384524
 
-Review concern 02 of 02: Fail comprehende theme on low contrast or unparseable colours and update docs (`theme-cli-and-docs`)
+Review concern 02 of 02: Warn on low contrast in comprehende theme and update docs (`theme-cli-and-docs`)
 
 The why:
 
-Agents stopped once `comprehende theme` printed `ok`, so contrast failures and invalid colour syntax must fail the command.
+Low-contrast brand colours should surface exact ratios as warnings so the user and model can choose whether to adjust or keep them, rather than hard-blocking theme checks.
 
 The what:
 
-Updates `comprehende theme` in `src/cli/main.ts` to print failing and unchecked pairs with exact ratios and exit 1 (leaving `serve` and `export` non-blocking), fixes the low-contrast `#d97706` example in `references/theme.md`, and updates CLI help and `README.md`.
+Updates `comprehende theme` in `src/cli/main.ts` to keep exiting 0 with `ok` on schema-valid themes while writing `contrast warning` lines with exact ratios to stderr, updates `references/theme.md` step 3 and the low-contrast `#d97706` example, and aligns CLI help and `README.md`.
 
 Hunk refs for this concern:
 - src/cli/main.ts
