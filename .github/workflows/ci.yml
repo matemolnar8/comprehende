@@ -74,12 +74,11 @@ jobs:
           set -euo pipefail
           echo "npm $(npm --version) at $(command -v npm)"
           node -e '
-            const raw = process.argv[1].trim();
+            const raw = (process.argv[1] || "").trim();
             const m = /^(\d+)\.(\d+)\.(\d+)/.exec(raw);
-            if (!m) process.exit(1);
-            const [major, minor, patch] = m.slice(1).map(Number);
+            const [major, minor, patch] = m ? m.slice(1).map(Number) : [0, 0, 0];
             if (major !== 11 || minor < 5 || (minor === 5 && patch < 1)) {
-              console.error(`need npm >= 11.5.1 and < 12 for GitHub OIDC, got ${raw}`);
+              console.error("need npm >= 11.5.1 and < 12 for GitHub OIDC, got " + raw);
               process.exit(1);
             }
           ' "$(npm --version)"
