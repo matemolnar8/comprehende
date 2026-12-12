@@ -296,8 +296,7 @@ async function commitSourceFailures(
   repo: GithubRepo | undefined,
 ): Promise<CheckFailure[]> {
   const commits = (document.sources ?? []).filter(
-    (source): source is Extract<Source, { url?: string }> & { kind: "commit" } =>
-      source.kind === "commit",
+    (source): source is Source & { kind: "commit" } => source.kind === "commit",
   );
   if (commits.length === 0) {
     return [];

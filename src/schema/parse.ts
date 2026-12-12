@@ -5,13 +5,13 @@ import {
   focusSchema,
   noteSchema,
   reviewDocumentSchema,
-  SOURCE_KINDS,
   sourceSchema,
   type GroupSchemaKey,
   type ReviewDocument,
   type ReviewGroup,
   type Source,
 } from "./review.ts";
+import { SOURCE_KINDS } from "./types.ts";
 
 export type ParseFailure = {
   ok: false;

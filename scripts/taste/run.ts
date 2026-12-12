@@ -56,7 +56,16 @@ async function loadRun(arg: string): Promise<Run> {
     return { dir, label: arg.slice(0, split) };
   }
   const summaryPath = join(dir, "summary.json");
-  const parsed = summarySchema.safeParse(JSON.parse(await readFile(summaryPath, "utf8")));
+  let raw: unknown;
+  try {
+    raw = JSON.parse(await readFile(summaryPath, "utf8"));
+  } catch (error) {
+    throw new Error(
+      `invalid ${summaryPath}: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
+  const parsed = summarySchema.safeParse(raw);
   if (!parsed.success) {
     throw new Error(
       `invalid ${summaryPath}: ${parsed.error.issues.map((issue) => issue.message).join("; ")}`,

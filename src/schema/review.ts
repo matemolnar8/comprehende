@@ -102,8 +102,6 @@ const transcriptSourceSchema = z.strictObject(
   { error: objectError },
 );
 
-export const SOURCE_KINDS = ["ticket", "pr", "pr-comment", "commit", "transcript"] as const;
-
 const prCommentSourceSchema = z
   .strictObject(
     {
