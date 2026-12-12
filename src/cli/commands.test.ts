@@ -596,7 +596,10 @@ describe("cmdReview git work", { concurrent: false }, () => {
         assert.ok(error instanceof Error);
         assert.match(error.message, /size must be one of/);
         assert.match(error.message, /coverage: \d+ hunk\(s\) are not referenced/);
-        assert.match(error.message, /src\/app\.ts@99\+99 · live: src\/app\.ts@1\+1, src\/app\.ts@/);
+        assert.match(
+          error.message,
+          /src\/app\.ts@99\+99 · live: src\/app\.ts@97\+97, src\/app\.ts@1\+1/,
+        );
         assert.match(error.message, /title still has draft placeholder "Untitled"/);
         assert.match(error.message, /group "app" summary is empty/);
         return true;

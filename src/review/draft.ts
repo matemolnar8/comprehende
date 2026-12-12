@@ -1,3 +1,5 @@
+import type { PartialDraftTarget } from "../schema/parse.ts";
+
 export const DRAFT_TITLE = "Untitled" as const;
 export const DRAFT_SUMMARY = "Fill this review." as const;
 export const DRAFT_GROUP_STUB = "Fill this group." as const;
@@ -14,18 +16,21 @@ export function draftUpdateWhy(since: string): string {
   return `${DRAFT_WHY_PREFIX} hunks new since ${since}. Move each into its group, or give it a group.`;
 }
 
-export type DraftCheckTarget = {
-  title?: string;
-  summary?: string;
-  groups: readonly {
-    id: string;
-    summary?: string;
-    why?: string;
-  }[];
-};
+const DRAFT_MIRROR_WHY_RE = /^Draft: the same change as in .+\. Read one, skip the rest\.$/;
+const DRAFT_UPDATE_WHY_RE =
+  /^Draft: hunks new since .+\. Move each into its group, or give it a group\.$/;
+
+function isDraftWhyStub(why: string): boolean {
+  return (
+    why === DRAFT_PREGROUP_WHY.change ||
+    why === DRAFT_PREGROUP_WHY.mechanical ||
+    DRAFT_MIRROR_WHY_RE.test(why) ||
+    DRAFT_UPDATE_WHY_RE.test(why)
+  );
+}
 
 /** Rejects leftover draft stub prose and empty group summaries in `validate`. */
-export function draftStubErrors(document: DraftCheckTarget): string[] {
+export function draftStubErrors(document: PartialDraftTarget): string[] {
   const lines: string[] = [];
   if (document.title !== undefined && document.title.trim() === DRAFT_TITLE) {
     lines.push(`  title still has draft placeholder "${DRAFT_TITLE}"`);
@@ -48,7 +53,7 @@ export function draftStubErrors(document: DraftCheckTarget): string[] {
       const why = group.why.trim();
       if (why === DRAFT_GROUP_STUB) {
         lines.push(`  group "${group.id}" why still has draft placeholder "${DRAFT_GROUP_STUB}"`);
-      } else if (why.startsWith(DRAFT_WHY_PREFIX)) {
+      } else if (isDraftWhyStub(why)) {
         lines.push(`  group "${group.id}" why still has "${DRAFT_WHY_PREFIX}" draft stub`);
       }
     }

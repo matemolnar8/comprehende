@@ -101,6 +101,11 @@ function parseJsonText(text: string): { ok: true; value: unknown } | ParseFailur
   }
 }
 
+/**
+ * Extracts fields read by live-git and draft checks (`source`, `sources`, `title`, `summary`,
+ * and each group's `id`, `summary`, `why`, `hunkRefs`, `focus`, `notes`, `fileNotes`, `lookFor`).
+ * Keep in sync with `groupSchema` in `review.ts` when adding new live-checked fields.
+ */
 function extractPartialReview(input: unknown): PartialReviewForValidate | undefined {
   if (!isRecord(input)) {
     return undefined;

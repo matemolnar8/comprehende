@@ -24,12 +24,7 @@ import {
   readingPlan,
 } from "../review/batch.ts";
 import { digestDirOf, formatDigest, isMechanicalFile } from "../review/digest.ts";
-import {
-  DRAFT_GROUP_STUB,
-  DRAFT_PREGROUP_WHY,
-  draftStubErrors,
-  type DraftCheckTarget,
-} from "../review/draft.ts";
+import { DRAFT_GROUP_STUB, DRAFT_PREGROUP_WHY, draftStubErrors } from "../review/draft.ts";
 import {
   formatParseErrors,
   loadDocument,
@@ -44,9 +39,8 @@ import { writeDocument } from "../review/write.ts";
 import { listNewSubjects } from "../git/log.ts";
 import { parseHunkRefString } from "../schema/identity.ts";
 import { isLockfilePath } from "../schema/lockfile.ts";
-import { parseReviewJsonForValidate } from "../schema/parse.ts";
+import { parseReviewJsonForValidate, type PartialDraftTarget } from "../schema/parse.ts";
 import { legacyLookForErrors } from "../schema/review.ts";
-import { sourceCitationErrors } from "../schema/source.ts";
 import {
   shortSha,
   type DiffFile,
@@ -93,12 +87,7 @@ export async function cmdValidate(
     const errors = [formatParseErrors(parsed.errors)];
     if (parsed.partial !== undefined) {
       try {
-        const live = await validateDocumentLive(
-          cwd,
-          parsed.partial.document,
-          parsed.partial.draft,
-          false,
-        );
+        const live = await validateDocumentLive(cwd, parsed.partial.document, parsed.partial.draft);
         errors.push(...live.errors);
       } catch (error) {
         errors.push(error instanceof Error ? error.message : String(error));
@@ -117,8 +106,7 @@ export async function cmdValidate(
 async function validateDocumentLive(
   cwd: string,
   document: ReviewDocument,
-  draft: DraftCheckTarget = document,
-  includeCitations = true,
+  draft: PartialDraftTarget = document,
 ): Promise<{ errors: string[]; assignedHunks: number }> {
   const resolved = await resolveSource(cwd, document.source.baseRef, document.source.headRef);
   const [{ files, coverage }, pins] = await Promise.all([
@@ -130,7 +118,6 @@ async function validateDocumentLive(
     ...dirRefErrors(coverage, files),
     ...anchorErrors(coverage),
     ...fileNoteErrors(coverage),
-    ...(includeCitations ? sourceCitationErrors(document) : []),
     ...commentPinErrors(pins),
     ...legacyLookForErrors(document),
     ...draftStubErrors(draft),

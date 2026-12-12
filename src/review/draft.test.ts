@@ -78,6 +78,21 @@ describe("draftStubErrors", () => {
     assert.match(text, /group "update" why still has "Draft:" draft stub/);
   });
 
+  it("accepts a group why that starts with Draft: when it is not a CLI draft template", () => {
+    const errors = draftStubErrors({
+      title: "Support SSO login",
+      summary: "Adds OIDC login callback.",
+      groups: [
+        {
+          id: "sso",
+          why: "Draft: Support SSO login",
+          summary: "Handles the OIDC callback.",
+        },
+      ],
+    });
+    assert.deepEqual(errors, []);
+  });
+
   it("ignores undefined fields on partial validate targets", () => {
     const errors = draftStubErrors({
       groups: [{ id: "g1" }],

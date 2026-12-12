@@ -275,6 +275,7 @@ describe("coverage join", () => {
         { path: "a.ts", oldStart: 9, newStart: 9 },
         { path: "src/helpers.ts", oldStart: 4, newStart: 4 },
         { path: "src/util.ts", oldStart: 4, newStart: 4 },
+        { path: "src/wrong.ts", oldPath: "src/util.ts", oldStart: 4, newStart: 4 },
         { path: "missing.ts", oldStart: 2, newStart: 2 },
         { dir: "gone/" },
       ]),
@@ -289,8 +290,22 @@ describe("coverage join", () => {
       /^ {2}src\/helpers\.ts@4\+4 · live: src\/util\.ts -> src\/helpers\.ts@4\+4$/m,
     );
     assert.match(stale, /^ {2}src\/util\.ts@4\+4 · live: src\/util\.ts -> src\/helpers\.ts@4\+4$/m);
+    assert.match(
+      stale,
+      /^ {2}src\/util\.ts -> src\/wrong\.ts@4\+4 · live: src\/util\.ts -> src\/helpers\.ts@4\+4$/m,
+    );
     assert.match(stale, /^ {2}missing\.ts@2\+2$/m);
     assert.match(stale, /^ {2}gone\/$/m);
+  });
+
+  it("caps stale live candidates to the 5 nearest hunks by newStart", () => {
+    const live = [10, 20, 30, 40, 50, 60, 70].map((line) => hunk("many.ts", line, line));
+    const coverage = joinCoverage(doc([{ path: "many.ts", oldStart: 48, newStart: 48 }]), live);
+    const stale = coverageErrors(coverage).find((error) => error.startsWith("stale:")) ?? "";
+    assert.match(
+      stale,
+      /^ {2}many\.ts@48\+48 · live: many\.ts@50\+50, many\.ts@40\+40, many\.ts@60\+60, many\.ts@30\+30, many\.ts@70\+70, \+2 more$/m,
+    );
   });
 });
 

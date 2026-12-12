@@ -148,20 +148,61 @@ export function coverageErrors(coverage: ReviewCoverage): string[] {
   return errors;
 }
 
+const MAX_STALE_CANDIDATES = 5;
+
 function formatStaleRefs(coverage: ReviewCoverage): string {
+  const byOldPath = indexByOldPath(coverage.liveByPath);
   return coverage.stale
     .map((ref) => {
       const formatted = formatStoredHunkRef(ref);
-      const candidates = staleCandidates(coverage, ref);
+      const candidates = staleCandidates(coverage, byOldPath, ref);
       if (candidates.length === 0) {
         return `  ${formatted}`;
       }
-      return `  ${formatted} · live: ${candidates.map((hunk) => formatStoredHunkRef(toHunkRef(hunk))).join(", ")}`;
+      const ordered = isLocatedHunkRef(ref)
+        ? candidates
+            .slice()
+            .sort(
+              (a, b) =>
+                Math.abs(a.newStart - ref.newStart) - Math.abs(b.newStart - ref.newStart) ||
+                a.newStart - b.newStart,
+            )
+        : candidates;
+      const shown = ordered
+        .slice(0, MAX_STALE_CANDIDATES)
+        .map((hunk) => formatStoredHunkRef(toHunkRef(hunk)));
+      const extra = ordered.length - shown.length;
+      const suffix = extra > 0 ? `, +${extra} more` : "";
+      return `  ${formatted} · live: ${shown.join(", ")}${suffix}`;
     })
     .join("\n");
 }
 
-function staleCandidates(coverage: ReviewCoverage, ref: ReviewHunkRef): readonly LiveHunk[] {
+function indexByOldPath(
+  liveByPath: ReadonlyMap<string, readonly LiveHunk[]>,
+): Map<string, LiveHunk[]> {
+  const map = new Map<string, LiveHunk[]>();
+  for (const hunks of liveByPath.values()) {
+    for (const hunk of hunks) {
+      if (hunk.oldPath === undefined) {
+        continue;
+      }
+      const list = map.get(hunk.oldPath);
+      if (list === undefined) {
+        map.set(hunk.oldPath, [hunk]);
+      } else {
+        list.push(hunk);
+      }
+    }
+  }
+  return map;
+}
+
+function staleCandidates(
+  coverage: ReviewCoverage,
+  byOldPath: ReadonlyMap<string, readonly LiveHunk[]>,
+  ref: ReviewHunkRef,
+): readonly LiveHunk[] {
   if (isDirHunkRef(ref)) {
     return [];
   }
@@ -169,15 +210,17 @@ function staleCandidates(coverage: ReviewCoverage, ref: ReviewHunkRef): readonly
   if (byPath !== undefined && byPath.length > 0) {
     return byPath;
   }
-  const byOldPath: LiveHunk[] = [];
-  for (const hunks of coverage.liveByPath.values()) {
-    for (const hunk of hunks) {
-      if (hunk.oldPath === ref.path) {
-        byOldPath.push(hunk);
-      }
+  const renamedFromPath = byOldPath.get(ref.path);
+  if (renamedFromPath !== undefined && renamedFromPath.length > 0) {
+    return renamedFromPath;
+  }
+  if (isLocatedHunkRef(ref) && ref.oldPath !== undefined) {
+    const byRefOldPath = coverage.liveByPath.get(ref.oldPath) ?? byOldPath.get(ref.oldPath);
+    if (byRefOldPath !== undefined && byRefOldPath.length > 0) {
+      return byRefOldPath;
     }
   }
-  return byOldPath;
+  return [];
 }
 
 function refMatches(
