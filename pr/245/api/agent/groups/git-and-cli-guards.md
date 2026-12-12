@@ -5,12 +5,12 @@ Answer questions about this review concern.
 When no question follows this paste, explain this review concern.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify c3ec8612d0896862f04f0543ec82a3217a70d58b` and `git rev-parse --verify f337a0f146bb903cdb204242c408302ab870c9b9` in this repository.
+   Run `git rev-parse --verify c3ec8612d0896862f04f0543ec82a3217a70d58b` and `git rev-parse --verify aa58feb557a857ae03cfe3b64088d61f2b3ea621` in this repository.
    Done when both objects exist.
 
 2. Load the hunks.
    A hunk ref is a pointer into the live git diff at the pinned SHAs.
-   For each hunk ref, run `git diff --find-renames c3ec8612d0896862f04f0543ec82a3217a70d58b f337a0f146bb903cdb204242c408302ab870c9b9 -- <path>` and keep the hunk whose header matches the @@ range.
+   For each hunk ref, run `git diff --find-renames c3ec8612d0896862f04f0543ec82a3217a70d58b aa58feb557a857ae03cfe3b64088d61f2b3ea621 -- <path>` and keep the hunk whose header matches the @@ range.
    Done when every hunk ref has a matching live hunk.
 
 3. Answer from live git.
@@ -25,13 +25,13 @@ Origin: git@github.com:matemolnar8/comprehende.git
 
 base (merge-base)  c3ec8612d0896862f04f0543ec82a3217a70d58b
 
-head               f337a0f146bb903cdb204242c408302ab870c9b9
+head               aa58feb557a857ae03cfe3b64088d61f2b3ea621
 
 Named refs at pin: c3ec8612 ... HEAD
 
 Read the diff:
 
-git diff --find-renames c3ec8612d0896862f04f0543ec82a3217a70d58b f337a0f146bb903cdb204242c408302ab870c9b9
+git diff --find-renames c3ec8612d0896862f04f0543ec82a3217a70d58b aa58feb557a857ae03cfe3b64088d61f2b3ea621
 
 Review concern 01 of 02: Harden git prompts, default base fallback, empty-diff, export guard, and serve URL (`git-and-cli-guards`)
 
@@ -53,3 +53,4 @@ Hunk refs for this concern:
 - src/cli/main.ts
 - src/api/snapshot.ts
 - src/api/export.test.ts
+- scripts/pack-smoke.ts

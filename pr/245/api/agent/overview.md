@@ -5,7 +5,7 @@ Answer questions about this git change.
 When no question follows this paste, explain this change.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify c3ec8612d0896862f04f0543ec82a3217a70d58b` and `git rev-parse --verify f337a0f146bb903cdb204242c408302ab870c9b9` in this repository.
+   Run `git rev-parse --verify c3ec8612d0896862f04f0543ec82a3217a70d58b` and `git rev-parse --verify aa58feb557a857ae03cfe3b64088d61f2b3ea621` in this repository.
    Done when both objects exist.
 
 2. Choose the relevant review concerns.
@@ -24,15 +24,16 @@ Origin: git@github.com:matemolnar8/comprehende.git
 
 base (merge-base)  c3ec8612d0896862f04f0543ec82a3217a70d58b
 
-head               f337a0f146bb903cdb204242c408302ab870c9b9
+head               aa58feb557a857ae03cfe3b64088d61f2b3ea621
 
 Named refs at pin: c3ec8612 ... HEAD
 
 Read the diff:
 
-git diff --find-renames c3ec8612d0896862f04f0543ec82a3217a70d58b f337a0f146bb903cdb204242c408302ab870c9b9
+git diff --find-renames c3ec8612d0896862f04f0543ec82a3217a70d58b aa58feb557a857ae03cfe3b64088d61f2b3ea621
 
 Commits:
+- aa58feb5 Export pack-smoke site outside temporary git work tree
 - f337a0f1 Address PR-8 review findings: tighten pair stems, drop dead dependsOn branch, use realpathSync.native
 - 239ad962 chore: CLI and eval housekeeping fixes
 
