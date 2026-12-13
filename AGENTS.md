@@ -60,6 +60,8 @@ The skill reviews any git repository. Write its rules so they fit any diff. Keep
 
 Component look lives on the component. Tailwind first. If a bit of CSS is required, colocate it with that component using a CSS module. A component must not import a global stylesheet. Do not add descendant selectors in `styles.css` to style markup a component already owns. `styles.css` holds globals such as variables and themes. Exception: `src/ui/lib/gap-style.ts` may use descendant selectors to style Pierre markup.
 
+Before adding a UI primitive, check `src/ui/catalogue/entries.ts` (dev preview: `pnpm ui:catalogue`) for an existing shared building block and its usage rules.
+
 If the UI already shows the state, do not add a sentence that narrates it.
 
 No vendor lock-in. The tool, the skills, and the scripts in this repo work with any coding agent and any model provider. Build on git, files, and plain HTML, and name a harness feature as one way among others, not the only way. T3 Code is the one harness you may assume.

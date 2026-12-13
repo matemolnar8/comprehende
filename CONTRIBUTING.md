@@ -46,6 +46,8 @@ Bump `version` in `package.json` when the CLI or UI changes, then run `pnpm sync
 
 When the next skill should ship with `npx skills add`, run `pnpm release:skill`. It copies `skills-next/comprehende/` onto `skills/comprehende/`. Run it in the same change that publishes a new CLI, so `npx skills add` installs instructions that match the package they pin.
 
+Before a minor release or major skill/UI change, run a quick black-box pass outside this checkout following only `README.md` against a sample repo to catch cold-user install, `--help`, or error-message rough edges.
+
 Push to `main`. CI packs and tests the tarball on every change, and publishes the version if npm does not have it yet. Skill-only commits keep the same version, so they do not publish.
 
 The first publish was manual (`pnpm publish --access public`) to claim the name. Later publishes use a GitHub Actions trusted publisher on npmjs.com for workflow `ci.yml`.

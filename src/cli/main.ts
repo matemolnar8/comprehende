@@ -3,7 +3,7 @@
 import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { parseArgv, USAGE } from "./args.ts";
+import { commandUsage, parseArgv, USAGE } from "./args.ts";
 import {
   cmdDigest,
   cmdPregroup,
@@ -35,7 +35,7 @@ export type RunOptions = {
 export async function run(argv: string[], options?: RunOptions): Promise<number> {
   const request = parseArgv(argv, options?.cwd);
   if (request.kind === "help") {
-    console.log(USAGE);
+    console.log(request.command === undefined ? USAGE : commandUsage(request.command));
     return 0;
   }
   if (request.kind === "version") {
