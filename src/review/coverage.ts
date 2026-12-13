@@ -49,8 +49,9 @@ export function documentHasDirRef(document: ReviewDocument): boolean {
 /**
  * Read the live diff for `document` and join hunk coverage.
  * Defaults to `moved: true` (for UI moved-line highlights) and `generated: documentHasDirRef(document)`
- * (only needed when `dirRefErrors` inspects directory refs). Callers that do not render moved lines
- * can pass `{ moved: documentHasDirRef(document) }`.
+ * (needed when `dirRefErrors` inspects directory refs). Callers that compute live diff buckets or
+ * skippable flags pass `{ generated: true }`; callers that do not render moved lines can pass
+ * `{ moved: documentHasDirRef(document) }`.
  */
 export async function coverReview(
   cwd: string,

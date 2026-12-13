@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import { ArrowRightIcon, InfoIcon } from "lucide-react";
 import { type ReviewMeta } from "../api.ts";
-import type { ApiDiffBucket, ApiDiffBucketKind } from "../../api/types.ts";
+import type { ApiDiffBucket } from "../../api/types.ts";
 import { padIndex, sizeLabel } from "../../schema/types.ts";
 import { cn } from "@/lib/utils.ts";
 import { askAgentPrompt } from "../lib/agent-prompt.ts";
@@ -33,20 +33,14 @@ import {
 import { LookForList } from "./LookForList.tsx";
 import { SourceList } from "./SourceList.tsx";
 import { GroupViewedToggle } from "./ViewedToggle.tsx";
+import { bucketShowsFileCount, DIFF_BUCKET_LABELS } from "../../schema/buckets.ts";
 import { buttonVariants } from "@/components/ui/button.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 
-const BUCKET_LABELS: Record<ApiDiffBucketKind, string> = {
-  code: "Code",
-  tests: "Tests",
-  docs: "Docs",
-  mechanical: "Mechanical",
-};
-
 function BucketStat(props: { item: ApiDiffBucket }) {
   const { item } = props;
-  const label = BUCKET_LABELS[item.bucket];
-  if (item.bucket === "mechanical" || (item.added === 0 && item.removed === 0)) {
+  const label = DIFF_BUCKET_LABELS[item.bucket];
+  if (bucketShowsFileCount(item)) {
     return (
       <span>
         {label}{" "}
@@ -387,18 +381,18 @@ function OverviewGroupRow(props: {
   const done = reading !== null && reading.left === 0;
   const fileCount = group.files.length;
   return (
-    <li className="rounded-md px-2 py-2 transition-colors duration-[var(--motion)] ease-[var(--motion-ease)] hover:bg-accent/50">
+    <li className="relative rounded-md px-2 py-2 transition-colors duration-[var(--motion)] ease-[var(--motion-ease)] hover:bg-accent/50">
       <div className="flex min-w-0 items-start gap-3">
         <span className="w-5 shrink-0 text-xs leading-5 font-medium tabular-nums text-muted-foreground">
           {padIndex(orderIndex)}
         </span>
         <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 max-[799px]:gap-y-1">
             <HashLink
               selection={{ kind: "group", id: group.id }}
               onSelect={() => onOpenGroup(group.id)}
               className={cn(
-                "min-w-0 rounded-sm text-sm leading-5 font-medium text-foreground underline-offset-2 hover:underline",
+                "min-w-0 rounded-sm text-sm leading-5 font-medium text-foreground underline-offset-2 after:absolute after:inset-0 hover:underline",
                 done && "text-muted-foreground",
               )}
             >
@@ -417,10 +411,10 @@ function OverviewGroupRow(props: {
                 · {fileCount} {fileCount === 1 ? "file" : "files"}
               </span>
             ) : null}
-            {group.removed > 0 || group.added > 0 ? (
+            {!group.skippable && (group.removed > 0 || group.added > 0) ? (
               <DiffStat removed={group.removed} added={group.added} />
             ) : null}
-            {group.skippable && fileCount > 0 ? (
+            {group.skippable ? (
               <GroupViewedToggle
                 paths={group.files}
                 viewedPaths={viewedPaths}
@@ -443,7 +437,7 @@ function OverviewGroupRow(props: {
           {group.attention !== undefined && attentionOpen ? (
             <div
               id={attentionPanelId}
-              className="mt-2 max-w-[72ch] rounded-md border border-warn/30 bg-warn/[0.06] px-3 py-2"
+              className="relative z-10 mt-2 max-w-[72ch] rounded-md border border-warn/30 bg-warn/[0.06] px-3 py-2"
             >
               <p className="m-0 text-[13px] leading-[1.5] text-foreground">
                 <InlineMd text={group.attention.note} />

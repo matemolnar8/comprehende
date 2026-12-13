@@ -126,7 +126,7 @@ export function CatalogueApp() {
                         Custom theme
                       </SegmentedItem>
                     </Segmented>
-                    <Segmented label="Preview width" size="sm">
+                    <Segmented label="Container width" size="sm">
                       {FRAME_WIDTHS.map((width) => (
                         <SegmentedItem
                           key={width}
@@ -161,13 +161,15 @@ export function CatalogueApp() {
                       </p>
                     </div>
                     <span className="font-mono text-xs text-muted-foreground">
-                      Frame: {frameWidth}px · Theme: {themePreset}
+                      Container: {frameWidth}px · Theme: {themePreset}
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                  <div
+                    className={cn("grid grid-cols-1 gap-5", frameWidth >= 1440 && "lg:grid-cols-2")}
+                  >
                     {CATALOGUE_ENTRIES.map((entry) => (
-                      <EntryCard key={entry.id} entry={entry}>
+                      <EntryCard key={entry.id} entry={entry} narrow={frameWidth < 640}>
                         <EntryPreview id={entry.id} />
                       </EntryCard>
                     ))}
@@ -182,8 +184,8 @@ export function CatalogueApp() {
   );
 }
 
-function EntryCard(props: { entry: CatalogueEntry; children: ReactNode }) {
-  const { entry } = props;
+function EntryCard(props: { entry: CatalogueEntry; narrow: boolean; children: ReactNode }) {
+  const { entry, narrow } = props;
   return (
     <section
       aria-labelledby={`cat-${entry.id}`}
@@ -204,7 +206,12 @@ function EntryCard(props: { entry: CatalogueEntry; children: ReactNode }) {
         <InlineMd text={entry.summary} />
       </p>
       <div className="mb-4 rounded-md border border-border bg-background p-3">{props.children}</div>
-      <div className="mt-auto grid grid-cols-1 gap-3 border-t border-border pt-3 text-xs leading-[1.45] sm:grid-cols-2">
+      <div
+        className={cn(
+          "mt-auto grid grid-cols-1 gap-3 border-t border-border pt-3 text-xs leading-[1.45]",
+          !narrow && "sm:grid-cols-2",
+        )}
+      >
         <div>
           <p className="m-0 mb-1 font-semibold text-add">When to use</p>
           <ul className="m-0 list-disc space-y-1 pl-4 text-muted-foreground">
@@ -344,6 +351,10 @@ function EntryPreview(props: { id: CatalogueEntryId }) {
       );
     case "viewed-toggle":
       return <ViewedPreview />;
+    default: {
+      const exhaustive: never = props.id;
+      throw new Error(`Missing catalogue preview for ${String(exhaustive)}`);
+    }
   }
 }
 

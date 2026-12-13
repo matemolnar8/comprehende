@@ -353,16 +353,44 @@ test.describe(() => {
     await expect(sheet).toBeHidden();
   });
 
-  test("overview attention toggle and group viewed toggle keep 44px phone tap targets", async ({
+  test("overview attention toggle and group viewed toggle keep 44px phone tap targets without overlapping titles", async ({
     page,
   }) => {
     await open(page, "#overview");
+    const appRow = page.locator("li").filter({ hasText: "App export" }).first();
+    const appLink = appRow.getByRole("link", { name: "App export" });
     const attention = page.getByRole("button", { name: "A contract to check" });
+    const mechRow = page.locator("li").filter({ hasText: "File move and copy" }).first();
+    const mechLink = mechRow.getByRole("link", { name: "File move and copy" });
     const viewed = page.getByRole("checkbox", { name: "Mark File move and copy as viewed" });
-    const attentionBox = await attention.boundingBox();
-    const viewedBox = await viewed.boundingBox();
+
+    const [appLinkBox, attentionBox, mechLinkBox, viewedBox] = await Promise.all([
+      appLink.boundingBox(),
+      attention.boundingBox(),
+      mechLink.boundingBox(),
+      viewed.boundingBox(),
+    ]);
     expect(attentionBox?.height ?? 0).toBeGreaterThanOrEqual(44);
     expect(viewedBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+    expect(appLinkBox).not.toBeNull();
+    expect(attentionBox).not.toBeNull();
+    expect(mechLinkBox).not.toBeNull();
+    expect(viewedBox).not.toBeNull();
+    const overlaps = (
+      a: { x: number; y: number; width: number; height: number },
+      b: { x: number; y: number; width: number; height: number },
+    ) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+    expect(overlaps(appLinkBox!, attentionBox!)).toBe(false);
+    expect(overlaps(mechLinkBox!, viewedBox!)).toBe(false);
+
+    // Clicking the Overview row summary text still opens the group via the stretched link.
+    const summaryBox = await appRow.getByText("changes name from alpha to beta").boundingBox();
+    expect(summaryBox).not.toBeNull();
+    await page.mouse.click(
+      summaryBox!.x + summaryBox!.width / 2,
+      summaryBox!.y + summaryBox!.height / 2,
+    );
+    await expect(page).toHaveURL(new RegExp(`${group(MIXED_GROUP_APP)}$`));
   });
 });
 

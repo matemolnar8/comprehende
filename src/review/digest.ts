@@ -1,27 +1,18 @@
+import {
+  bucketShowsFileCount,
+  DIFF_BUCKET_LABELS,
+  DIFF_BUCKET_ORDER,
+  type DiffBucketKind,
+  type DiffBucketStat,
+} from "../schema/buckets.ts";
 import { addedSymbols, lineDelta } from "../schema/hunk-meta.ts";
 import { formatStoredHunkRef } from "../schema/identity.ts";
 import { isLockfilePath } from "../schema/lockfile.ts";
 import type { DiffFile, FileStatus } from "../schema/types.ts";
 
+export { bucketShowsFileCount, DIFF_BUCKET_LABELS, type DiffBucketKind, type DiffBucketStat };
+
 export type DigestKind = "logic" | "test" | "docs" | "generated" | "rename" | "copy" | "move";
-
-export type DiffBucketKind = "code" | "tests" | "docs" | "mechanical";
-
-export type DiffBucketStat = {
-  bucket: DiffBucketKind;
-  files: number;
-  added: number;
-  removed: number;
-};
-
-const DIFF_BUCKET_ORDER: readonly DiffBucketKind[] = ["code", "tests", "docs", "mechanical"];
-
-const DIFF_BUCKET_LABELS: Record<DiffBucketKind, string> = {
-  code: "Code",
-  tests: "Tests",
-  docs: "Docs",
-  mechanical: "Mechanical",
-};
 
 export type DigestHunk = {
   /** Same syntax as hunkRefs: a path, or path@oldStart+newStart. */
@@ -463,7 +454,7 @@ export function formatBucketStats(buckets: readonly DiffBucketStat[]): string | 
   return buckets
     .map((entry) => {
       const label = DIFF_BUCKET_LABELS[entry.bucket];
-      if (entry.bucket === "mechanical" || (entry.added === 0 && entry.removed === 0)) {
+      if (bucketShowsFileCount(entry)) {
         return `${label} ${entry.files} ${entry.files === 1 ? "file" : "files"}`;
       }
       return `${label} +${entry.added}/-${entry.removed}`;

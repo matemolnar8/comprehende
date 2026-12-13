@@ -1,7 +1,7 @@
 import { BATCH_CHARS } from "../review/batch.ts";
 
 /** The flags each command reads. The parser rejects the rest, and each command's request type exposes only these. */
-const COMMAND_FLAGS = {
+export const COMMAND_FLAGS = {
   review: ["base", "head", "data"],
   validate: ["data"],
   serve: ["data", "port", "open"],
@@ -78,8 +78,9 @@ Commands:
             invent a review. Fill title, groups, and summaries, then validate.
 
   digest    [--base <ref>] [--head <ref>]
-            Print how many batches to read, a size guess, one line per changed
-            file (kind, hunks, symbols), and one line per directory of renames.
+            Print how many batches to read, a size guess, bucket totals
+            (Code/Tests/Docs/Mechanical), one line per changed file (kind,
+            hunks, symbols), and one line per directory of renames.
             No patch text. Group from this; fetch patch with show.
 
   show      [--base <ref>] [--head <ref>] --batch <n> | (--hunk <ref> | --file <path>)...
@@ -169,7 +170,9 @@ Examples:
 
 Print numbered patches for a reading batch or for one or more hunks or files,
 in the order given. Repeat or combine --hunk and --file in one call.
---batch prints batch n (~${BATCH_CHARS.toLocaleString("en-US")} chars each) and skips mechanical files.
+--batch prints batch n (~${BATCH_CHARS.toLocaleString("en-US")} chars each). It skips renames and copies with no
+edits, moves, generated files, lockfiles, binaries, and repeats of the same
+change. Batch 1 lists the skipped files.
 Quote rename hunk refs that contain spaces or arrows: "old -> new@1+1".
 
 Options:
@@ -204,7 +207,9 @@ Examples:
 
 Carry an existing review over to the commits its refs resolve to now. Unchanged
 hunks follow their refs, gone refs drop, and new hunks land in a draft update
-group. Saves the previous review beside <review.json> for the What changed view.
+group. Prints what changed, inlines new and changed hunks when they fit in one
+tool result, and saves the previous review beside <review.json> for the What
+changed view.
 
 Options:
   --base <ref>   Override base ref recorded in the review document
@@ -258,6 +263,8 @@ Examples:
 
 Validate UI theme schema, warn on colour pairs below WCAG 4.5:1 contrast, and
 print the loaded theme files (.comprehende/theme.json in repo root and home).
+serve and export apply the repository one first; the Display menu switches
+between them.
 
 Options:
   (no options)

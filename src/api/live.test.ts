@@ -297,4 +297,112 @@ describe("reviewPayload", () => {
     assert.equal(payload.groups[0]?.skippable, true);
     assert.equal(payload.groups[1]?.skippable, true);
   });
+
+  it("ignores mechanical or mirror group ids when live git contains logic files, and treats generated files as skippable", () => {
+    const logicHunk: LiveHunk = {
+      path: "src/core.ts",
+      oldStart: 1,
+      oldLines: 1,
+      newStart: 1,
+      newLines: 1,
+      header: "@@ -1 +1 @@",
+      patch: "",
+      lines: [
+        { kind: "del", oldNumber: 1, newNumber: null, text: "return 1;" },
+        { kind: "add", oldNumber: null, newNumber: 1, text: "return 2;" },
+      ],
+    };
+    const generatedHunk: LiveHunk = {
+      path: "src/schema/review.schema.json",
+      oldStart: 1,
+      oldLines: 1,
+      newStart: 1,
+      newLines: 1,
+      header: "@@ -1 +1 @@",
+      patch: "",
+      lines: [
+        { kind: "del", oldNumber: 1, newNumber: null, text: "{}" },
+        { kind: "add", oldNumber: null, newNumber: 1, text: '{"v":1}' },
+      ],
+    };
+    const files: DiffFile[] = [
+      {
+        path: "src/core.ts",
+        status: "modified",
+        binary: false,
+        image: false,
+        headerPatch: "",
+        patch: "",
+        hunks: [logicHunk],
+      },
+      {
+        path: "src/schema/review.schema.json",
+        status: "modified",
+        binary: false,
+        image: false,
+        generated: true,
+        headerPatch: "",
+        patch: "",
+        hunks: [generatedHunk],
+      },
+    ];
+    const document: ReviewDocument = {
+      version: 1,
+      source: { baseRef: "main", headRef: "HEAD" },
+      size: "small",
+      title: "Live git wins for skippable",
+      summary: "Logic stays unskippable even under a mechanical id.",
+      groups: [
+        {
+          id: "mechanical",
+          title: "Misnamed logic group",
+          summary: "Contains real code.",
+          suggestedOrder: 0,
+          hunkRefs: [{ path: "src/core.ts" }],
+        },
+        {
+          id: "schema-output",
+          title: "Generated schema",
+          summary: "Generated output.",
+          suggestedOrder: 1,
+          hunkRefs: [{ path: "src/schema/review.schema.json" }],
+        },
+      ],
+    };
+    const ctx: ReviewContext = {
+      cwd: "/tmp/repo",
+      document,
+      repo: { name: "repo", root: "/tmp/repo", origin: null },
+      resolved: {
+        baseRef: "main",
+        headRef: "HEAD",
+        range: "main...HEAD",
+        baseSha: "1".repeat(40),
+        headSha: "2".repeat(40),
+      },
+      files,
+      coverage: {
+        totalHunks: 2,
+        assignedHunks: 2,
+        unassigned: [],
+        stale: [],
+        liveByPath: new Map(),
+        groups: [
+          { group: document.groups[0]!, hunks: [logicHunk], dirHunks: [], stale: [] },
+          { group: document.groups[1]!, hunks: [generatedHunk], dirHunks: [], stale: [] },
+        ],
+      },
+      staleCommentPins: [],
+      mergeBaseSha: "1".repeat(40),
+      commits: [],
+      themes: [],
+    };
+    const payload = reviewPayload(ctx);
+    assert.equal(payload.groups[0]?.skippable, false);
+    assert.equal(payload.groups[1]?.skippable, true);
+    assert.deepEqual(payload.buckets, [
+      { bucket: "code", files: 1, added: 1, removed: 1 },
+      { bucket: "mechanical", files: 1, added: 1, removed: 1 },
+    ]);
+  });
 });

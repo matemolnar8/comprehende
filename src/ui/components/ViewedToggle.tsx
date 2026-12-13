@@ -77,8 +77,8 @@ export function GroupViewedToggle(props: {
           aria-label={ariaLabel}
           onClick={() => onChange(paths, !allViewed)}
           className={cn(
-            "group/gv inline-flex shrink-0 items-center border-0 bg-transparent p-0 text-xs font-medium outline-none select-none focus-visible:ring-2 focus-visible:ring-ring/50 max-[799px]:min-h-11",
-            compact ? "h-5 max-[799px]:-my-3" : "-ml-2 h-8 max-[799px]:-my-1.5",
+            "group/gv relative z-10 inline-flex shrink-0 items-center border-0 bg-transparent p-0 text-xs font-medium outline-none select-none focus-visible:ring-2 focus-visible:ring-ring/50 max-[799px]:min-h-11",
+            compact ? "h-5" : "-ml-2 h-8 max-[799px]:-my-1.5",
             allViewed ? "text-foreground" : "text-muted-foreground hover:text-foreground",
           )}
         >

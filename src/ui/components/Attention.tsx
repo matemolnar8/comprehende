@@ -82,7 +82,7 @@ export function AttentionAlert(props: {
   );
 }
 
-/** The attention glyph and its kind as a word: on Overview rows and in the sidebar. */
+/** The attention glyph and its kind as a word in the sidebar. */
 export function AttentionMark(props: { kind: AttentionKind; side?: "top" | "right" }) {
   const title = ATTENTION_TITLES[props.kind];
   const Icon = ATTENTION_ICONS[props.kind];
@@ -121,7 +121,7 @@ export function AttentionToggle(props: {
           aria-controls={props.open ? props.controls : undefined}
           aria-label={title}
           onClick={props.onToggle}
-          className="group/att inline-flex h-5 shrink-0 items-center border-0 bg-transparent p-0 text-xs font-medium text-warn outline-none focus-visible:ring-2 focus-visible:ring-ring/50 max-[799px]:-my-3 max-[799px]:min-h-11"
+          className="group/att relative z-10 inline-flex h-5 shrink-0 items-center border-0 bg-transparent p-0 text-xs font-medium text-warn outline-none focus-visible:ring-2 focus-visible:ring-ring/50 max-[799px]:min-h-11"
         >
           <span
             className={cn(

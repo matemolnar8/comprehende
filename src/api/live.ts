@@ -124,7 +124,7 @@ export async function openReview(
   const range = pin ?? (await pinRange(cwd, document.source.baseRef, document.source.headRef));
   // Independent git reads run together: one git spawn costs about 100 ms on Windows.
   const [{ files, coverage }, pins, commits, { repo, themes }, previous] = await Promise.all([
-    coverReview(cwd, document, range),
+    coverReview(cwd, document, range, { generated: true }),
     staleCommentPins(cwd, document, range),
     listCommits(cwd, range.baseSha, range.headSha),
     readRepoIdentity(cwd).then(async (repo) => ({ repo, themes: await loadThemes(repo.root) })),
@@ -235,7 +235,7 @@ export function reviewPayload(ctx: ReviewContext): ApiReview {
           staleCount: group.stale.length,
           added,
           removed,
-          skippable: isSkippableGroup(group.group.id, groupFiles, digestByPath),
+          skippable: isSkippableGroup(groupFiles, digestByPath),
           files: groupFiles,
         };
       }),
@@ -675,15 +675,11 @@ function hunksLineDelta(hunks: readonly LiveHunk[]): { added: number; removed: n
 }
 
 function isSkippableGroup(
-  groupId: string,
   paths: readonly string[],
   digestByPath: ReadonlyMap<string, DigestFile>,
 ): boolean {
   if (paths.length === 0) {
     return false;
-  }
-  if (groupId === "mechanical" || /^mirrors?(?:-\d+)?$/.test(groupId)) {
-    return true;
   }
   const files = paths
     .map((path) => digestByPath.get(path))
@@ -692,6 +688,9 @@ function isSkippableGroup(
     return false;
   }
   if (files.every((file) => isLockfilePath(file.path) || isMechanicalFile(file))) {
+    return true;
+  }
+  if (files.every((file) => file.mirrorOf !== undefined)) {
     return true;
   }
   if (files.length >= 2) {

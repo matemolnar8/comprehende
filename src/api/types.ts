@@ -10,6 +10,7 @@ import type {
   SourceSide,
   StoredReviewDocument,
 } from "../schema/types.ts";
+import type { DiffBucketKind, DiffBucketStat } from "../schema/buckets.ts";
 import type { Theme } from "../schema/theme.ts";
 import type { ThemeSource } from "./theme.ts";
 
@@ -18,14 +19,9 @@ export type FileSide = SourceSide;
 
 export type FileKind = "text" | "image" | "lockfile";
 
-export type ApiDiffBucketKind = "code" | "tests" | "docs" | "mechanical";
+export type ApiDiffBucketKind = DiffBucketKind;
 
-export type ApiDiffBucket = {
-  bucket: ApiDiffBucketKind;
-  files: number;
-  added: number;
-  removed: number;
-};
+export type ApiDiffBucket = DiffBucketStat;
 
 /** Hunk group ids outside the review document. The UI fetches them with the same hunks endpoint. */
 export const REVIEW_BUCKETS = {

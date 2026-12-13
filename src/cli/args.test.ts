@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
 import { readPackageVersion } from "../package-root.ts";
-import { commandUsage, parseArgv, DEFAULT_PORT, type CommandName } from "./args.ts";
+import { COMMAND_FLAGS, commandUsage, parseArgv, DEFAULT_PORT, type CommandName } from "./args.ts";
 import { run } from "./main.ts";
 
 describe("parseArgv", () => {
@@ -294,5 +294,13 @@ describe("run", () => {
     // Rename hunk ref quoting example must be documented on show and validate.
     assert.match(output.get("show") ?? "", /-> .*@1\+1/);
     assert.match(output.get("validate") ?? "", /old -> new@1\+1/);
+
+    // Every --flag documented in a command's Options block matches COMMAND_FLAGS[command].
+    for (const command of commands) {
+      const optionsBlock =
+        (output.get(command) ?? "").split("Options:\n")[1]?.split("\n\nExamples:")[0] ?? "";
+      const listed = [...optionsBlock.matchAll(/^\s+--([a-z]+)/gm)].map((match) => match[1]);
+      assert.deepEqual(listed, [...COMMAND_FLAGS[command]]);
+    }
   });
 });
