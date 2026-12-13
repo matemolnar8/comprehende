@@ -1,6 +1,7 @@
 import { useRef, type ReactNode } from "react";
 import { ArrowRightIcon, InfoIcon } from "lucide-react";
 import { type ReviewMeta } from "../api.ts";
+import type { ApiDiffBucket, ApiDiffBucketKind } from "../../api/types.ts";
 import { padIndex, sizeLabel } from "../../schema/types.ts";
 import { cn } from "@/lib/utils.ts";
 import { askAgentPrompt } from "../lib/agent-prompt.ts";
@@ -12,6 +13,7 @@ import { shortSha } from "../api.ts";
 import { Brief, ProseField } from "./GroupBrief.tsx";
 import { AskAgent } from "./AskAgent.tsx";
 import { AttentionMark } from "./Attention.tsx";
+import { DiffStat } from "./DiffStat.tsx";
 import { HashLink, hashLinkText } from "./HashLink.tsx";
 import { InlineMd } from "./InlineMd.tsx";
 import { Kbd } from "./Kbd.tsx";
@@ -32,6 +34,34 @@ import { LookForList } from "./LookForList.tsx";
 import { SourceList } from "./SourceList.tsx";
 import { buttonVariants } from "@/components/ui/button.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
+
+const BUCKET_LABELS: Record<ApiDiffBucketKind, string> = {
+  code: "Code",
+  tests: "Tests",
+  docs: "Docs",
+  mechanical: "Mechanical",
+};
+
+function BucketStat(props: { item: ApiDiffBucket }) {
+  const { item } = props;
+  const label = BUCKET_LABELS[item.bucket];
+  if (item.bucket === "mechanical" || (item.added === 0 && item.removed === 0)) {
+    return (
+      <span>
+        {label}{" "}
+        <span className="tabular-nums">
+          {item.files} {item.files === 1 ? "file" : "files"}
+        </span>
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1">
+      <span>{label}</span>
+      <DiffStat removed={item.removed} added={item.added} />
+    </span>
+  );
+}
 
 function SkippedFiles(props: { paths: string }) {
   return (
@@ -101,7 +131,7 @@ export function Overview(props: {
         <>
           <Tooltip>
             <TooltipTrigger asChild>
-              <span className="cursor-default">
+              <span className="cursor-default whitespace-nowrap">
                 {groupCount} {groupCount === 1 ? "group" : "groups"} · {fileCount}{" "}
                 {fileCount === 1 ? "file" : "files"}
               </span>
@@ -109,6 +139,15 @@ export function Overview(props: {
             <TooltipContent>{reviewSizeLabel(meta.document.size)}</TooltipContent>
           </Tooltip>
           {skipped !== null ? <SkippedFiles paths={skipped} /> : null}
+          {meta.buckets.map((item) => (
+            <span
+              key={item.bucket}
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap"
+            >
+              <span aria-hidden>·</span>
+              <BucketStat item={item} />
+            </span>
+          ))}
           {meta.changes !== undefined ? (
             <>
               <span aria-hidden>·</span>
@@ -308,7 +347,7 @@ function PartSection(props: {
                     {padIndex(groupOrderIndex(parts, id))}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="flex min-w-0 items-start gap-1.5">
+                    <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
                       <strong
                         className={cn(
                           "min-w-0 text-sm leading-5 font-medium text-foreground",
@@ -324,6 +363,9 @@ function PartSection(props: {
                         <span className="shrink-0 text-xs leading-5 text-muted-foreground tabular-nums">
                           · {fileCount} {fileCount === 1 ? "file" : "files"}
                         </span>
+                      ) : null}
+                      {group.removed > 0 || group.added > 0 ? (
+                        <DiffStat removed={group.removed} added={group.added} />
                       ) : null}
                     </span>
                     {needs.length > 0 ? (

@@ -18,6 +18,15 @@ export type FileSide = SourceSide;
 
 export type FileKind = "text" | "image" | "lockfile";
 
+export type ApiDiffBucketKind = "code" | "tests" | "docs" | "mechanical";
+
+export type ApiDiffBucket = {
+  bucket: ApiDiffBucketKind;
+  files: number;
+  added: number;
+  removed: number;
+};
+
 /** Hunk group ids outside the review document. The UI fetches them with the same hunks endpoint. */
 export const REVIEW_BUCKETS = {
   unassigned: "unassigned",
@@ -106,8 +115,11 @@ export type ApiReview = {
     suggestedOrder: number;
     hunkCount: number;
     staleCount: number;
+    added: number;
+    removed: number;
     files: string[];
   }[];
+  buckets: ApiDiffBucket[];
   unassigned: { hunkCount: number; files: string[] };
   lockfiles: { fileCount: number; files: string[] };
   stale: ReviewHunkRef[];

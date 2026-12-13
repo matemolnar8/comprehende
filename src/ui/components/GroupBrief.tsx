@@ -33,8 +33,8 @@ export function Brief(props: {
     <div className={props.className}>
       {props.kicker !== undefined ? (
         props.kickerExtra !== undefined ? (
-          <div className="mb-2 flex items-center justify-between gap-3">
-            <Kicker>{props.kicker}</Kicker>
+          <div className="mb-2 flex items-start justify-between gap-3">
+            <Kicker className="min-h-8 content-center">{props.kicker}</Kicker>
             {props.kickerExtra}
           </div>
         ) : (

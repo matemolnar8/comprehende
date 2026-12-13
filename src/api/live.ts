@@ -7,9 +7,11 @@ import { GitError } from "../git/exec.ts";
 import { listCommits } from "../git/log.ts";
 import { gitCommonDir, pinRange, readRepoIdentity, type PinnedRange } from "../git/repo.ts";
 import { coverReview, coverageErrors, type ReviewCoverage } from "../review/coverage.ts";
+import { buildDigest, summarizeBuckets } from "../review/digest.ts";
 import { commentPinErrors, staleCommentPins, type StaleCommentPin } from "../review/pins.ts";
 import { matchHunks } from "../review/refresh.ts";
 import { storedDocument } from "../review/write.ts";
+import { lineDelta } from "../schema/hunk-meta.ts";
 import { isImagePath } from "../schema/image.ts";
 import { isLockfilePath } from "../schema/lockfile.ts";
 import { legacyLookForErrors } from "../schema/review.ts";
@@ -191,6 +193,7 @@ async function codeChanges(
 export function reviewPayload(ctx: ReviewContext): ApiReview {
   const { document, repo, resolved, files, coverage, staleCommentPins, commits, themes } = ctx;
   const lockfiles = lockfileFiles(files);
+  const digest = buildDigest(files);
   return {
     document: storedDocument(document),
     repo,
@@ -208,21 +211,27 @@ export function reviewPayload(ctx: ReviewContext): ApiReview {
         (a, b) =>
           a.group.suggestedOrder - b.group.suggestedOrder || a.group.id.localeCompare(b.group.id),
       )
-      .map((group) => ({
-        id: group.group.id,
-        title: group.group.title,
-        why: group.group.why,
-        summary: group.group.summary,
-        ...(group.group.attention === undefined ? {} : { attention: group.group.attention }),
-        questions: group.group.questions ?? [],
-        dependsOn: group.group.dependsOn ?? [],
-        part: group.group.part,
-        sources: groupSourceIds(group.group),
-        suggestedOrder: group.group.suggestedOrder,
-        hunkCount: group.hunks.length,
-        staleCount: group.stale.length,
-        files: uniquePaths(group.hunks),
-      })),
+      .map((group) => {
+        const { added, removed } = hunksLineDelta(group.hunks);
+        return {
+          id: group.group.id,
+          title: group.group.title,
+          why: group.group.why,
+          summary: group.group.summary,
+          ...(group.group.attention === undefined ? {} : { attention: group.group.attention }),
+          questions: group.group.questions ?? [],
+          dependsOn: group.group.dependsOn ?? [],
+          part: group.group.part,
+          sources: groupSourceIds(group.group),
+          suggestedOrder: group.group.suggestedOrder,
+          hunkCount: group.hunks.length,
+          staleCount: group.stale.length,
+          added,
+          removed,
+          files: uniquePaths(group.hunks),
+        };
+      }),
+    buckets: summarizeBuckets(digest.files),
     unassigned: {
       hunkCount: coverage.unassigned.length,
       files: uniquePaths(coverage.unassigned),
@@ -644,6 +653,17 @@ async function readCachedBlob(
 
 function uniquePaths(hunks: LiveHunk[]): string[] {
   return [...new Set(hunks.map((hunk) => hunk.path))];
+}
+
+function hunksLineDelta(hunks: readonly LiveHunk[]): { added: number; removed: number } {
+  let added = 0;
+  let removed = 0;
+  for (const hunk of hunks) {
+    const delta = lineDelta(hunk.lines);
+    added += delta.added;
+    removed += delta.removed;
+  }
+  return { added, removed };
 }
 
 export function snapshotJson(body: unknown): string {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
-import type { ReviewDocument } from "../schema/types.ts";
+import type { DiffFile, LiveHunk, ReviewDocument } from "../schema/types.ts";
 import { reviewPayload, type ReviewContext } from "./live.ts";
 
 describe("reviewPayload", () => {
@@ -62,5 +62,124 @@ describe("reviewPayload", () => {
     const payload = reviewPayload(ctx);
     assert.deepEqual(payload.groups[0]?.sources, ["s1"]);
     assert.deepEqual(payload.groups[1]?.sources, ["s2", "s1"]);
+  });
+
+  it("attaches bucket-split diff totals and per-group line counts from live git", () => {
+    const codeHunk: LiveHunk = {
+      path: "src/retry.ts",
+      oldStart: 1,
+      oldLines: 2,
+      newStart: 1,
+      newLines: 3,
+      header: "@@ -1,2 +1,3 @@",
+      patch: "",
+      lines: [
+        { kind: "del", oldNumber: 1, newNumber: null, text: "const max = 5;" },
+        { kind: "add", oldNumber: null, newNumber: 1, text: "const max = 3;" },
+        { kind: "add", oldNumber: null, newNumber: 2, text: "export { max };" },
+      ],
+    };
+    const testHunk: LiveHunk = {
+      path: "src/retry.test.ts",
+      oldStart: 0,
+      oldLines: 0,
+      newStart: 1,
+      newLines: 1,
+      header: "@@ -0,0 +1,1 @@",
+      patch: "",
+      lines: [{ kind: "add", oldNumber: null, newNumber: 1, text: "test('caps at 3');" }],
+    };
+    const files: DiffFile[] = [
+      {
+        path: "src/retry.ts",
+        status: "modified",
+        binary: false,
+        image: false,
+        headerPatch: "",
+        patch: "",
+        hunks: [codeHunk],
+      },
+      {
+        path: "src/retry.test.ts",
+        status: "added",
+        binary: false,
+        image: false,
+        headerPatch: "",
+        patch: "",
+        hunks: [testHunk],
+      },
+      {
+        path: "src/moved.ts",
+        oldPath: "src/old.ts",
+        relocation: { kind: "rename", similarity: 100 },
+        status: "renamed",
+        binary: false,
+        image: false,
+        headerPatch: "",
+        patch: "",
+        hunks: [],
+      },
+    ];
+    const document: ReviewDocument = {
+      version: 1,
+      source: { baseRef: "main", headRef: "HEAD" },
+      size: "small",
+      title: "Retry cap",
+      summary: "Caps retries.",
+      groups: [
+        {
+          id: "retry",
+          title: "Retry",
+          summary: "Caps retries.",
+          suggestedOrder: 0,
+          hunkRefs: [{ path: "src/retry.ts" }, { path: "src/retry.test.ts" }],
+        },
+        {
+          id: "renames",
+          title: "Renames",
+          summary: "Moves old file.",
+          suggestedOrder: 1,
+          hunkRefs: [{ path: "src/moved.ts" }],
+        },
+      ],
+    };
+    const ctx: ReviewContext = {
+      cwd: "/tmp/repo",
+      document,
+      repo: { name: "repo", root: "/tmp/repo", origin: null },
+      resolved: {
+        baseRef: "main",
+        headRef: "HEAD",
+        range: "main...HEAD",
+        baseSha: "1".repeat(40),
+        headSha: "2".repeat(40),
+      },
+      files,
+      coverage: {
+        totalHunks: 2,
+        assignedHunks: 2,
+        unassigned: [],
+        stale: [],
+        liveByPath: new Map(),
+        groups: [
+          { group: document.groups[0]!, hunks: [codeHunk, testHunk], dirHunks: [], stale: [] },
+          { group: document.groups[1]!, hunks: [], dirHunks: [], stale: [] },
+        ],
+      },
+      staleCommentPins: [],
+      mergeBaseSha: "1".repeat(40),
+      commits: [],
+      themes: [],
+    };
+    const payload = reviewPayload(ctx);
+    assert.deepEqual(payload.buckets, [
+      { bucket: "code", files: 1, added: 2, removed: 1 },
+      { bucket: "tests", files: 1, added: 1, removed: 0 },
+      { bucket: "mechanical", files: 1, added: 0, removed: 0 },
+    ]);
+    assert.equal(payload.groups[0]?.added, 3);
+    assert.equal(payload.groups[0]?.removed, 1);
+    assert.equal(payload.groups[1]?.added, 0);
+    assert.equal(payload.groups[1]?.removed, 0);
   });
 });
