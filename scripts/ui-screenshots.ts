@@ -174,12 +174,31 @@ async function shoot(opts: {
     scene.theme,
   ] as const);
   const page = await context.newPage();
+  const runtimeErrors: string[] = [];
+  page.on("pageerror", (error) => {
+    runtimeErrors.push(`pageerror: ${error.message}`);
+  });
+  page.on("console", (msg) => {
+    if (msg.type() === "error") {
+      runtimeErrors.push(`console.error: ${msg.text()}`);
+    }
+  });
+  page.on("response", (res) => {
+    const status = res.status();
+    const url = res.url();
+    if (status >= 500 || (status >= 400 && url.includes("/api/"))) {
+      runtimeErrors.push(`HTTP ${status} ${url}`);
+    }
+  });
   try {
     await page.goto(`${opts.baseUrl}/${scene.hash}`);
     await settle(page);
     if (scene.act !== undefined) {
       await scene.act(page);
       await settle(page);
+    }
+    if (runtimeErrors.length > 0) {
+      throw new Error(`Scene ${scene.name} hit runtime errors:\n${runtimeErrors.join("\n")}`);
     }
     await page.screenshot({ path: opts.file });
   } finally {

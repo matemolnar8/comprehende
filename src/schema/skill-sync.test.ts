@@ -27,6 +27,29 @@ describe("skill schema sync", () => {
     );
   });
 
+  it("fails when canonical review.schema.json drifts from expectedSchema", () => {
+    const nextMd = "run npx comprehende@0.4.0 index";
+    const nextFiles = fileMap({
+      "SKILL.md": nextMd,
+      "references/review.schema.json": "schema-v1",
+    });
+    assert.deepEqual(
+      skillSyncErrors({
+        version: "0.4.0",
+        canonicalSchema: "schema-v1",
+        expectedSchema: "schema-v2",
+        nextSchema: "schema-v1",
+        nextSkillMd: nextMd,
+        nextFiles,
+        installedFiles: fileMap(nextFiles),
+        publishedSkillMd: nextMd,
+      }),
+      [
+        "src/schema/review.schema.json drifted from src/schema/review.ts. Run: pnpm generate:schema && pnpm sync:skill",
+      ],
+    );
+  });
+
   it("fails when the next schema drifts from the CLI contract", () => {
     const nextMd = "run npx comprehende@0.4.0 index";
     const nextFiles = fileMap({

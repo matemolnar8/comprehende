@@ -13,6 +13,7 @@ import { loadDocument } from "../../src/review/load.ts";
 import { skillPaths } from "../../src/schema/skill-paths.ts";
 import { EVAL_USAGE, parseEvalArgv } from "./args.ts";
 import { listEvalCases, selectEvalCases, type EvalCase, type Rubric } from "./case.ts";
+import { summarySchema } from "./compare.ts";
 import { loadFrozenSourceValues, runDeterministicChecks } from "./checks.ts";
 import { evalCacheDir } from "./checkout.ts";
 import { loadDotEnv } from "./env.ts";
@@ -402,44 +403,47 @@ async function evalOneCase(opts: {
       } catch (error) {
         result.validateError ??= error instanceof Error ? error.message : String(error);
       }
-      if (
-        document !== undefined &&
-        opts.graders &&
-        result.infraStop === undefined &&
-        !isStopping()
-      ) {
-        try {
-          const ctx = await openReview(repoCwd, document);
-          const packetPath = join(caseOut, "packet.md");
-          const packet = await writeGradingPacket(ctx, frozen, packetPath);
-          const bullets = claimBullets(document);
-          const rubricSize =
-            opts.rubric.must.length + opts.rubric.good.length + opts.rubric.mustNot.length;
-          if (rubricSize + bullets.length > 0) {
-            const rubric = await runRubricGrader({
-              repoCwd,
-              model: opts.graderModel,
-              apiKey: opts.apiKey,
-              rubric: opts.rubric,
-              bullets,
-              packet,
-            });
-            result.rubric = rubric;
-            if (rubric.run.status !== "finished") {
-              result.infraStop ??= classifyInfraError("muse", rubric.run.error ?? "");
+      if (document !== undefined && result.infraStop === undefined && !isStopping()) {
+        if (opts.graders) {
+          try {
+            const ctx = await openReview(repoCwd, document);
+            const packetPath = join(caseOut, "packet.md");
+            const packet = await writeGradingPacket(ctx, frozen, packetPath);
+            const bullets = claimBullets(document);
+            const rubricSize =
+              opts.rubric.must.length + opts.rubric.good.length + opts.rubric.mustNot.length;
+            if (rubricSize + bullets.length > 0) {
+              const rubric = await runRubricGrader({
+                repoCwd,
+                model: opts.graderModel,
+                apiKey: opts.apiKey,
+                rubric: opts.rubric,
+                bullets,
+                packet,
+              });
+              result.rubric = rubric;
+              if (rubric.run.status !== "finished") {
+                result.infraStop ??= classifyInfraError("muse", rubric.run.error ?? "");
+              }
+              await writeFile(join(caseOut, "rubric.json"), `${JSON.stringify(rubric, null, 2)}\n`);
             }
-            await writeFile(join(caseOut, "rubric.json"), `${JSON.stringify(rubric, null, 2)}\n`);
+          } catch (error) {
+            result.artifactError = error instanceof Error ? error.message : String(error);
           }
-          const site = join(caseOut, "site");
-          await exportStaticSite({
-            cwd: repoCwd,
-            dataPath: reviewPath,
-            outDir: site,
-            uiRoot: opts.uiRoot,
-          });
-          result.site = site;
-        } catch (error) {
-          result.artifactError = error instanceof Error ? error.message : String(error);
+        }
+        if (opts.uiRoot !== undefined && result.artifactError === undefined) {
+          try {
+            const site = join(caseOut, "site");
+            await exportStaticSite({
+              cwd: repoCwd,
+              dataPath: reviewPath,
+              outDir: site,
+              uiRoot: opts.uiRoot,
+            });
+            result.site = site;
+          } catch (error) {
+            result.artifactError = error instanceof Error ? error.message : String(error);
+          }
         }
       }
     }
@@ -459,12 +463,22 @@ async function evalOneCase(opts: {
   return result;
 }
 
-async function readSummary(runDir: string): Promise<RunSummary> {
-  return JSON.parse(await readFile(join(resolve(runDir), "summary.json"), "utf8")) as RunSummary;
+async function readSummary(runDir: string) {
+  return summarySchema.parse(
+    JSON.parse(await readFile(join(resolve(runDir), "summary.json"), "utf8")),
+  );
 }
 
 async function printBaseline(baselineDir: string, summary: RunSummary): Promise<void> {
-  const previous = await readSummary(baselineDir);
+  let previous;
+  try {
+    previous = await readSummary(baselineDir);
+  } catch (error) {
+    console.error(
+      `baseline summary in ${baselineDir} is unreadable: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return;
+  }
   const byKey = new Map(previous.cases.map((item) => [caseKey(item), item]));
   console.log("baseline deltas");
   for (const item of summary.cases) {

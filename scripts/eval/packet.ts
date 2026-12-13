@@ -127,7 +127,7 @@ function sourceBlock(document: ReviewDocument): string {
   return sources
     .map((source) => {
       const bits = [`- ${source.id} ${source.kind} ${source.label}`];
-      if (source.url !== undefined) {
+      if (source.kind !== "transcript" && source.url !== undefined) {
         bits.push(`  url: ${source.url}`);
       }
       if (source.gist !== undefined) {

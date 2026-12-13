@@ -326,7 +326,7 @@ describe("parseReviewDocument", () => {
     assert.equal(result.ok, true);
   });
 
-  it("accepts a part name on a legacy ticket and stores it as a source", () => {
+  it("rejects the dropped legacy tickets field", () => {
     const result = parseReviewDocument({
       version: 1,
       source: { baseRef: "main", headRef: "HEAD" },
@@ -345,12 +345,9 @@ describe("parseReviewDocument", () => {
         },
       ],
     });
-    assert.equal(result.ok, true);
-    if (result.ok) {
-      assert.equal(result.document.sources?.[0]?.kind, "ticket");
-      assert.equal(result.document.sources?.[0]?.id, "#12");
-      assert.equal(result.document.sources?.[0]?.label, "#12");
-      assert.equal(result.document.sources?.[0]?.part, "Hunk identity");
+    assert.equal(result.ok, false);
+    if (!result.ok) {
+      assert.match(result.errors.join("\n"), /unknown field "tickets"/);
     }
   });
 
@@ -397,11 +394,15 @@ describe("parseReviewDocument", () => {
     if (result.ok) {
       assert.equal(result.document.sources?.length, 2);
       assert.equal(result.document.groups[0]?.sources?.[0], "s1");
-      assert.equal(result.document.sources?.[1]?.body, "Please cap retries.");
+      const comment = result.document.sources?.[1];
+      assert.equal(comment?.kind, "pr-comment");
+      if (comment?.kind === "pr-comment") {
+        assert.equal(comment.body, "Please cap retries.");
+      }
     }
   });
 
-  it("rejects unknown group source ids and mixed tickets plus sources", () => {
+  it("rejects unknown group source ids and unknown citations", () => {
     const missing = parseReviewDocument({
       version: 1,
       source: { baseRef: "main", headRef: "HEAD" },
@@ -446,30 +447,6 @@ describe("parseReviewDocument", () => {
     assert.equal(citation.ok, false);
     if (!citation.ok) {
       assert.match(citation.errors.join("\n"), /unknown id "missing"/);
-    }
-
-    const mixed = parseReviewDocument({
-      version: 1,
-      source: { baseRef: "main", headRef: "HEAD" },
-      size: "small",
-      title: "Review command",
-      summary: "Adds a review command.",
-      tickets: [{ id: "#12" }],
-      sources: [{ id: "s1", kind: "ticket", label: "#12" }],
-      groups: [
-        {
-          id: "g1",
-          title: "CLI",
-          why: "The command is how an agent starts a review.",
-          summary: "Adds a command.",
-          suggestedOrder: 0,
-          hunkRefs: [],
-        },
-      ],
-    });
-    assert.equal(mixed.ok, false);
-    if (!mixed.ok) {
-      assert.match(mixed.errors.join("\n"), /both sources and tickets/);
     }
   });
 
@@ -623,6 +600,31 @@ describe("parseReviewDocument", () => {
     assert.equal(samePart.ok, true);
   });
 
+  it("rejects dependsOn cycles", () => {
+    const group = {
+      title: "A",
+      summary: "Adds a command.",
+      suggestedOrder: 0,
+      hunkRefs: [],
+    };
+    const cyclic = parseReviewDocument({
+      version: 1,
+      source: { baseRef: "main", headRef: "HEAD" },
+      size: "small",
+      title: "Cycle",
+      summary: "Cyclic groups.",
+      groups: [
+        { ...group, id: "a", dependsOn: ["b"] },
+        { ...group, id: "b", title: "B", dependsOn: ["c"] },
+        { ...group, id: "c", title: "C", dependsOn: ["a"] },
+      ],
+    });
+    assert.equal(cyclic.ok, false);
+    if (!cyclic.ok) {
+      assert.match(cyclic.errors.join("\n"), /dependsOn cycle: a -> b -> c -> a/);
+    }
+  });
+
   it("rejects single-field shape errors", () => {
     const groupBase = {
       id: "g1",
@@ -733,6 +735,52 @@ describe("parseReviewDocument", () => {
       assert.equal(result.errors.length, 1);
       assert.match(result.errors[0] ?? "", /^review document is not valid JSON: /);
       assert.match(result.errors[0] ?? "", /position \d+|line \d+/i);
+    }
+  });
+
+  it("formats clear errors for malformed sources and missing pr-comment fields", () => {
+    const base = {
+      version: 1,
+      source: { baseRef: "main", headRef: "HEAD" },
+      size: "small",
+      title: "Review command",
+      summary: "Adds a review command.",
+      groups: [
+        {
+          id: "g1",
+          title: "CLI",
+          why: "The command is how an agent starts a review.",
+          summary: "Adds a command.",
+          suggestedOrder: 0,
+          hunkRefs: [],
+        },
+      ],
+    };
+    const nonObject = parseReviewDocument({ ...base, sources: ["oops"] });
+    assert.equal(nonObject.ok, false);
+    if (!nonObject.ok) {
+      assert.match(nonObject.errors.join("\n"), /sources\[0\] must be an object/);
+    }
+    const badKind = parseReviewDocument({
+      ...base,
+      sources: [{ id: "s1", kind: "bogus", label: "x" }],
+    });
+    assert.equal(badKind.ok, false);
+    if (!badKind.ok) {
+      assert.match(
+        badKind.errors.join("\n"),
+        /sources\[0\]\.kind must be one of ticket, pr, pr-comment, commit, transcript/,
+      );
+    }
+    const missingComment = parseReviewDocument({
+      ...base,
+      sources: [{ id: "s1", kind: "pr-comment", label: "alice" }],
+    });
+    assert.equal(missingComment.ok, false);
+    if (!missingComment.ok) {
+      const text = missingComment.errors.join("\n");
+      assert.match(text, /sources\[0\]\.author is required on pr-comment sources/);
+      assert.match(text, /sources\[0\]\.body is required on pr-comment sources/);
     }
   });
 

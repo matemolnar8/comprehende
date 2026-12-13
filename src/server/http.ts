@@ -172,6 +172,9 @@ async function handle(
   } catch (error) {
     const status = error instanceof ApiError ? error.status : 500;
     const message = error instanceof Error ? error.message : String(error);
+    if (status >= 500) {
+      console.error(`[serve] ${req.method ?? "GET"} ${req.url ?? "/"} -> ${status}: ${message}`);
+    }
     const extra = error instanceof GitError ? { stderr: error.stderr } : {};
     json(res, status, { error: message, ...extra });
   }
@@ -273,6 +276,11 @@ export async function startStaticSite(root: string, port = 0): Promise<RunningSe
       } catch (error) {
         const status = error instanceof ApiError ? error.status : 500;
         const message = error instanceof Error ? error.message : String(error);
+        if (status >= 500) {
+          console.error(
+            `[static] ${req.method ?? "GET"} ${req.url ?? "/"} -> ${status}: ${message}`,
+          );
+        }
         json(res, status, { error: message });
       }
     })();

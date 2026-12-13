@@ -9,7 +9,7 @@ import type {
   FileKind,
   FileSide,
 } from "../api/types.ts";
-import { parseStoredHunkRef } from "../schema/identity.ts";
+import { parseReviewDocument } from "../schema/parse.ts";
 import type { FileStatus, ReviewDocument } from "../schema/types.ts";
 
 // UI LiveHunk is ApiHunk (adds language, omits patch), not schema LiveHunk (adds patch, omits language).
@@ -45,15 +45,13 @@ async function getJson<T>(resource: ApiResource): Promise<T> {
 
 export async function fetchReview(): Promise<ReviewMeta> {
   const review = await getJson<ApiReview>({ kind: "review" });
+  const parsed = parseReviewDocument(review.document);
+  if (!parsed.ok) {
+    throw new Error(`Invalid review document from API: ${parsed.errors[0] ?? "unknown error"}`);
+  }
   return {
     ...review,
-    document: {
-      ...review.document,
-      groups: review.document.groups.map((group) => ({
-        ...group,
-        hunkRefs: group.hunkRefs.map(parseStoredHunkRef),
-      })),
-    },
+    document: parsed.document,
   };
 }
 

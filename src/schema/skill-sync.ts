@@ -13,6 +13,8 @@ import { gitEnv } from "../git/exec.ts";
 export type SkillSyncInput = {
   version: string;
   canonicalSchema: string;
+  /** Generated schema text from `review.ts`. Checked when present so edits to `src/schema/` cannot commit a stale JSON Schema. */
+  expectedSchema?: string;
   nextSchema: string;
   nextSkillMd: string;
   nextFiles: Map<string, string>;
@@ -22,6 +24,11 @@ export type SkillSyncInput = {
 
 export function skillSyncErrors(input: SkillSyncInput): string[] {
   const errors: string[] = [];
+  if (input.expectedSchema !== undefined && input.canonicalSchema !== input.expectedSchema) {
+    errors.push(
+      "src/schema/review.schema.json drifted from src/schema/review.ts. Run: pnpm generate:schema && pnpm sync:skill",
+    );
+  }
   if (input.nextSchema !== input.canonicalSchema) {
     errors.push(
       "skills-next/comprehende/references/review.schema.json drifted. Run: pnpm sync:skill",

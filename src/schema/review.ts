@@ -8,12 +8,10 @@ import {
   NOTES_MAX,
   QUESTIONS_MAX,
   REVIEW_SIZES,
-  SOURCE_KINDS,
   WINDOWS_RESERVED_GROUP_ID_PATTERN,
 } from "./types.ts";
 
 const SCHEMA_ID = "https://github.com/matemolnar8/comprehende/src/schema/review.schema.json";
-const COMMENT_ONLY_KEYS = ["author", "body", "path", "side", "line"] as const;
 
 function objectError(iss: { code?: string }): string | undefined {
   return iss.code === "invalid_type" ? "must be an object" : undefined;
@@ -73,70 +71,86 @@ const reviewSourceSchema = z.strictObject(
   { error: objectError },
 );
 
-const sourceShape = z.strictObject(
+const baseSourceFields = {
+  id: nonemptyString(),
+  label: nonemptyString(
+    "Short name shown in the UI. Examples: #24, alice on PR #32, Cursor session · Aug 12.",
+  ),
+  title: nonemptyString().optional(),
+  gist: nonemptyString(
+    "A short phrase, written by the skill, saying why this source matters. Omit when title says it.",
+  ).optional(),
+  part: nonemptyString(
+    "Short name of the independent story this source belongs to. Same name as the groups in that story.",
+  ).optional(),
+};
+
+const linkedSourceSchema = z.strictObject(
   {
-    id: nonemptyString(),
-    kind: z.enum(SOURCE_KINDS, { error: () => `must be one of ${SOURCE_KINDS.join(", ")}` }),
-    label: nonemptyString(
-      "Short name shown in the UI. Examples: #24, alice on PR #32, Cursor session · Aug 12.",
-    ),
+    ...baseSourceFields,
+    kind: z.enum(["ticket", "pr", "commit"]),
     url: nonemptyString("Omit for transcripts.").optional(),
-    title: nonemptyString().optional(),
-    gist: nonemptyString(
-      "A short phrase, written by the skill, saying why this source matters. Omit when title says it.",
-    ).optional(),
-    part: nonemptyString(
-      "Short name of the independent story this source belongs to. Same name as the groups in that story.",
-    ).optional(),
-    author: nonemptyString("pr-comment only.").optional(),
-    body: anyString("pr-comment only. The comment, faithful.").optional(),
-    path: nonemptyString(
-      "pr-comment only. Git path. With side and line, pins the comment to live git.",
-    ).optional(),
-    side: z
-      .enum(["old", "new"], { error: "must be old or new" })
-      .meta({
-        description:
-          "pr-comment only. Uses the old and new sides of the diff, not the names a forge gives them.",
-      })
-      .optional(),
-    line: z
-      .int({ error: "must be a positive integer" })
-      .min(1, { error: "must be a positive integer" })
-      .meta({ description: "pr-comment only. 1-based line on that side." })
-      .optional(),
   },
   { error: objectError },
 );
 
-export const sourceSchema = sourceShape.check(sourceRules).meta({ id: "source" });
+const transcriptSourceSchema = z.strictObject(
+  {
+    ...baseSourceFields,
+    kind: z.literal("transcript"),
+  },
+  { error: objectError },
+);
 
-function sourceRules(ctx: z.core.ParsePayload<z.infer<typeof sourceShape>>): void {
-  const source = ctx.value;
-  if (source.kind === "transcript" && source.url !== undefined) {
-    addIssue(ctx, "must be omitted for transcripts", ["url"]);
-  }
-  if (source.kind !== "pr-comment") {
-    for (const key of COMMENT_ONLY_KEYS) {
-      if (source[key] !== undefined) {
-        addIssue(ctx, "is only valid on pr-comment sources", [key]);
-      }
+const prCommentSourceSchema = z
+  .strictObject(
+    {
+      ...baseSourceFields,
+      kind: z.literal("pr-comment"),
+      url: nonemptyString("Omit for transcripts.").optional(),
+      author: z
+        .string({
+          error: (iss) =>
+            iss.input === undefined ? "is required on pr-comment sources" : "must be a string",
+        })
+        .min(1, { error: "must be a non-empty string" })
+        .refine((value) => value.trim() !== "", { error: "must be a non-empty string" })
+        .meta({ description: "pr-comment only." }),
+      body: z
+        .string({
+          error: (iss) =>
+            iss.input === undefined ? "is required on pr-comment sources" : "must be a string",
+        })
+        .meta({ description: "pr-comment only. The comment, faithful." }),
+      path: nonemptyString(
+        "pr-comment only. Git path. With side and line, pins the comment to live git.",
+      ).optional(),
+      side: z
+        .enum(["old", "new"], { error: "must be old or new" })
+        .meta({
+          description:
+            "pr-comment only. Uses the old and new sides of the diff, not the names a forge gives them.",
+        })
+        .optional(),
+      line: z
+        .int({ error: "must be a positive integer" })
+        .min(1, { error: "must be a positive integer" })
+        .meta({ description: "pr-comment only. 1-based line on that side." })
+        .optional(),
+    },
+    { error: objectError },
+  )
+  .check((ctx) => {
+    const { path, side, line } = ctx.value;
+    const pinCount = [path, side, line].filter((item) => item !== undefined).length;
+    if (pinCount > 0 && pinCount !== 3) {
+      addIssue(ctx, "line pin needs path, side, and line together");
     }
-    return;
-  }
-  if (source.author === undefined) {
-    addIssue(ctx, "is required on pr-comment sources", ["author"]);
-  }
-  if (source.body === undefined) {
-    addIssue(ctx, "is required on pr-comment sources", ["body"]);
-  }
-  const pinCount = [source.path, source.side, source.line].filter(
-    (item) => item !== undefined,
-  ).length;
-  if (pinCount > 0 && pinCount !== 3) {
-    addIssue(ctx, "line pin needs path, side, and line together");
-  }
-}
+  });
+
+export const sourceSchema = z
+  .discriminatedUnion("kind", [linkedSourceSchema, transcriptSourceSchema, prCommentSourceSchema])
+  .meta({ id: "source" });
 
 const attentionSchema = z.strictObject(
   {
@@ -275,17 +289,6 @@ const reviewPartSchema = z.strictObject(
   { error: objectError },
 );
 
-// TODO: drop legacy tickets support in 0.7.0; use sources instead.
-const legacyTicketSchema = z.strictObject(
-  {
-    id: nonemptyString(),
-    url: nonemptyString().optional(),
-    title: nonemptyString().optional(),
-    part: nonemptyString().optional(),
-  },
-  { error: objectError },
-);
-
 const reviewDocumentObject = z
   .strictObject(
     {
@@ -334,51 +337,23 @@ const storedDocumentObject = reviewDocumentObject.extend({
   groups: z.array(legacyGroupSchema, { error: "must be an array" }),
 });
 
-const reviewDocumentInput = storedDocumentObject.extend({
-  tickets: z.array(legacyTicketSchema, { error: "must be an array" }).optional(),
-});
-
-export const reviewDocumentSchema = reviewDocumentInput
+export const reviewDocumentSchema = storedDocumentObject
   .check(documentRules)
-  .transform((document) => {
-    const { tickets, ...rest } = document;
-    const next =
-      tickets === undefined || rest.sources !== undefined
-        ? rest
-        : { ...rest, sources: tickets.map(ticketToSource) };
-    return {
-      ...next,
-      groups: next.groups.map(({ lookFor, ...group }) => ({
-        ...group,
-        ...(lookFor === undefined || lookFor.length === 0 ? {} : { legacyLookFor: lookFor }),
-        hunkRefs: group.hunkRefs.map(parseStoredHunkRef),
-      })),
-    };
-  });
+  .transform((document) => ({
+    ...document,
+    groups: document.groups.map(({ lookFor, ...group }) => ({
+      ...group,
+      ...(lookFor === undefined || lookFor.length === 0 ? {} : { legacyLookFor: lookFor }),
+      hunkRefs: group.hunkRefs.map(parseStoredHunkRef),
+    })),
+  }));
 
-function ticketToSource(ticket: z.infer<typeof legacyTicketSchema>): Source {
-  const source: Source = { id: ticket.id, kind: "ticket", label: ticket.id };
-  if (ticket.url !== undefined) {
-    source.url = ticket.url;
-  }
-  if (ticket.title !== undefined) {
-    source.title = ticket.title;
-  }
-  if (ticket.part !== undefined) {
-    source.part = ticket.part;
-  }
-  return source;
-}
-
-function documentRules(ctx: z.core.ParsePayload<z.infer<typeof reviewDocumentInput>>): void {
+function documentRules(ctx: z.core.ParsePayload<z.infer<typeof storedDocumentObject>>): void {
   const document = ctx.value;
-  if (document.sources !== undefined && document.tickets !== undefined) {
-    addIssue(ctx, "document has both sources and tickets; use sources");
-  }
-  const sources = document.sources ?? document.tickets?.map(ticketToSource);
+  const sources = document.sources;
   collectDuplicateIds(
     ctx,
-    (document.sources ?? document.tickets ?? []).map((item) => item.id),
+    (sources ?? []).map((item) => item.id),
     "source",
   );
   collectDuplicateIds(
@@ -413,11 +388,11 @@ function documentRules(ctx: z.core.ParsePayload<z.infer<typeof reviewDocumentInp
       }
     }
   }
-  const { tickets: _tickets, ...rest } = document;
+  collectDependsOnCycles(ctx, document.groups);
   for (const error of sourceCitationErrors({
-    ...rest,
+    ...document,
     sources,
-    groups: rest.groups.map(({ lookFor: _lookFor, ...group }) => ({
+    groups: document.groups.map(({ lookFor: _lookFor, ...group }) => ({
       ...group,
       hunkRefs: group.hunkRefs.map(parseStoredHunkRef),
     })),
@@ -427,9 +402,61 @@ function documentRules(ctx: z.core.ParsePayload<z.infer<typeof reviewDocumentInp
   collectPartNameErrors(ctx, document);
 }
 
+function collectDependsOnCycles(
+  ctx: z.core.ParsePayload<z.infer<typeof storedDocumentObject>>,
+  groups: readonly z.infer<typeof legacyGroupSchema>[],
+): void {
+  const depsById = new Map<string, readonly string[]>();
+  for (const group of groups) {
+    if (!depsById.has(group.id)) {
+      depsById.set(group.id, group.dependsOn ?? []);
+    }
+  }
+  const state = new Map<string, "visiting" | "done">();
+  const reported = new Set<string>();
+  for (const start of depsById.keys()) {
+    if (state.has(start)) {
+      continue;
+    }
+    const frames: { id: string; next: number }[] = [{ id: start, next: 0 }];
+    const path: string[] = [start];
+    state.set(start, "visiting");
+    while (frames.length > 0) {
+      const top = frames[frames.length - 1]!;
+      const deps = depsById.get(top.id) ?? [];
+      if (top.next >= deps.length) {
+        frames.pop();
+        path.pop();
+        state.set(top.id, "done");
+        continue;
+      }
+      const dep = deps[top.next++]!;
+      if (dep === top.id || !depsById.has(dep)) {
+        continue;
+      }
+      const depState = state.get(dep);
+      if (depState === "visiting") {
+        const at = path.indexOf(dep);
+        const cycle = [...path.slice(at), dep];
+        const key = [...new Set(cycle)].sort().join("\0");
+        if (!reported.has(key)) {
+          reported.add(key);
+          addIssue(ctx, `groups id "${dep}" dependsOn cycle: ${cycle.join(" -> ")}`);
+        }
+        continue;
+      }
+      if (depState === undefined) {
+        state.set(dep, "visiting");
+        path.push(dep);
+        frames.push({ id: dep, next: 0 });
+      }
+    }
+  }
+}
+
 function collectPartNameErrors(
-  ctx: z.core.ParsePayload<z.infer<typeof reviewDocumentInput>>,
-  document: z.infer<typeof reviewDocumentInput>,
+  ctx: z.core.ParsePayload<z.infer<typeof storedDocumentObject>>,
+  document: z.infer<typeof storedDocumentObject>,
 ): void {
   const used = new Set<string>();
   for (const group of document.groups) {
@@ -476,7 +503,11 @@ function collectDuplicateIds(
 }
 
 export type { HunkRef, ReviewHunkRef } from "./identity.ts";
+export type GroupSchemaKey = keyof z.input<typeof groupSchema>;
 export type ReviewSource = z.infer<typeof reviewSourceSchema>;
+export type LinkedSource = z.infer<typeof linkedSourceSchema>;
+export type TranscriptSource = z.infer<typeof transcriptSourceSchema>;
+export type PrCommentSource = z.infer<typeof prCommentSourceSchema>;
 export type Source = z.infer<typeof sourceSchema>;
 export type ReviewPart = z.infer<typeof reviewPartSchema>;
 export type ReviewDocument = z.infer<typeof reviewDocumentSchema>;

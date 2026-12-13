@@ -33,10 +33,18 @@ const CLI_CALL = new RegExp(
 /** A code span that opens with a command and flags, such as `show --hunk "<ref>"`. */
 const SHORT_CLI_CALL = new RegExp(String.raw`\`([a-z][\w-]*)((?:${FLAG})+)`, "g");
 
+/** Repo-specific internals that must never leak into the portable skill prose. */
+const REPO_LEAK_PATTERN =
+  /\b(?:skills-next|Taste Lab|BUGBOT|PierreDiff|eval\/cases|src\/(?:cli|git|review|schema))\b/;
+
+/** Partial denylist of ecosystem lockfile filenames: the skill derives mechanical files from the diff, never a static list. */
+const ECOSYSTEM_LOCKFILE_PATTERN =
+  /\b(?:package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|Gemfile\.lock|composer\.lock|go\.sum|flake\.lock)\b/;
+
 /**
  * Checks that the skill's cross-references hold: step references, reachable
- * reference files, CLI commands and flags, reference-file pins, and numbers
- * that mirror schema limits.
+ * reference files, CLI commands and flags, reference-file pins, numbers
+ * that mirror schema limits, and portability (no repo internals or lockfile lists).
  * `files` maps paths relative to the skill root to their text.
  */
 export function skillStructureErrors(files: ReadonlyMap<string, string>): string[] {
@@ -73,6 +81,18 @@ export function skillStructureErrors(files: ReadonlyMap<string, string>): string
     if (path !== "SKILL.md" && listedCliPins(text).length > 0) {
       errors.push(
         `${path} pins npx comprehende@<version>; write <cli>, because sync re-pins SKILL.md only`,
+      );
+    }
+    const leak = REPO_LEAK_PATTERN.exec(text);
+    if (leak !== null) {
+      errors.push(
+        `${path}: names this repo's internals ("${leak[0]}"); skill rules must fit any repo`,
+      );
+    }
+    const lockfile = ECOSYSTEM_LOCKFILE_PATTERN.exec(text);
+    if (lockfile !== null) {
+      errors.push(
+        `${path}: lists ecosystem lockfile "${lockfile[0]}"; take lockfiles from the diff instead`,
       );
     }
   }

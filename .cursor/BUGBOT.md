@@ -37,7 +37,6 @@ Bugbot reads this file. Each rule here is a judgement call. A fixed pattern belo
 - Only a lost trial (no review, or a grader run that did not finish), `validate`, and the deterministic checks change the exit code. A lost trial exits 2, so a quota or login failure never reads as a skill regression. A packet or export failure goes on `artifactError` (#68, #92, #224).
 - Lints are reported. They do not go in `failures` (#92).
 - A missing expect field silently skips its check. Flag a case that drops one.
-- No conflict markers in a checked-in file. A broken `case.json` fails every eval run (#116).
 
 ## CI and release
 
@@ -46,8 +45,7 @@ Bugbot reads this file. Each rule here is a judgement call. A fixed pattern belo
 
 ## Skill text
 
-- Rules and examples in `skills-next/comprehende/` fit any git repository. They do not name this repo's layers, modules, or product.
-- The skill does not list ecosystem file names, such as lockfiles. It takes them from the diff in front of it (#99).
+- Skill prose under `skills-next/comprehende/` must fit any git repository: no product-specific concepts or ecosystem-specific file lists beyond what the deterministic checks in `skill-structure.ts` catch.
 
 ## UI
 

@@ -171,9 +171,24 @@ export function formatCaseLine(result: CaseResult): string {
   return bits.join("  ");
 }
 
+export type BaselineCase = Outcome & {
+  id: string;
+  trial?: number;
+  checks?: { words?: number; failures: readonly unknown[] };
+  rubric?: {
+    run: { status: string };
+    output: {
+      must: readonly { yes: boolean }[];
+      good: readonly { yes: boolean }[];
+      mustNot: readonly { yes: boolean }[];
+      bullets: readonly { holds: boolean }[];
+    };
+  };
+};
+
 export function formatBaselineDelta(
   current: CaseResult,
-  previous: CaseResult | undefined,
+  previous: BaselineCase | undefined,
 ): string | undefined {
   if (previous === undefined) {
     return `${caseKey(current)}  new`;

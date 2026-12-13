@@ -23,6 +23,10 @@ export function isLinePinned(source: Source): source is LinePinnedSource {
   );
 }
 
+export function sourceUrl(source: Source): string | undefined {
+  return source.kind === "transcript" ? undefined : source.url;
+}
+
 export function citationIds(text: string): string[] {
   const ids: string[] = [];
   for (const match of text.matchAll(sourceLinkPattern())) {

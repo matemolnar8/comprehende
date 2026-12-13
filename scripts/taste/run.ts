@@ -11,8 +11,8 @@ import { shortSha } from "../../src/schema/types.ts";
 import { loadEvalCase } from "../eval/case.ts";
 import { evalCacheDir } from "../eval/checkout.ts";
 import { cachePath } from "../eval/clone.ts";
+import { summarySchema } from "../eval/compare.ts";
 import { loadDotEnv } from "../eval/env.ts";
-import type { RunSummary } from "../eval/result.ts";
 import { DUEL_KINDS, duelCards, type DuelCard, type Side } from "./cards.ts";
 import {
   ideasSchema,
@@ -55,8 +55,23 @@ async function loadRun(arg: string): Promise<Run> {
   if (split !== -1) {
     return { dir, label: arg.slice(0, split) };
   }
-  // The eval runner wrote this file, so its shape is trusted.
-  const summary = JSON.parse(await readFile(join(dir, "summary.json"), "utf8")) as RunSummary;
+  const summaryPath = join(dir, "summary.json");
+  let raw: unknown;
+  try {
+    raw = JSON.parse(await readFile(summaryPath, "utf8"));
+  } catch (error) {
+    throw new Error(
+      `invalid ${summaryPath}: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
+  const parsed = summarySchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new Error(
+      `invalid ${summaryPath}: ${parsed.error.issues.map((issue) => issue.message).join("; ")}`,
+    );
+  }
+  const summary = parsed.data;
   if (summary.skill !== undefined) {
     return { dir, label: basename(summary.skill) };
   }

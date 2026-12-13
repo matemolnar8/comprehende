@@ -1,4 +1,5 @@
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
+import { isLinePinned, sourceUrl } from "../../schema/source.ts";
 import type { Source } from "../../schema/types.ts";
 import { ArrowUpRightIcon } from "lucide-react";
 import { cn } from "../lib/utils.ts";
@@ -13,13 +14,13 @@ export function SourceCite(props: {
 }) {
   const { source, stale = false, onCite, children } = props;
   const Icon = SOURCE_KIND_ICON[source.kind];
-  const jump = source.path !== undefined && source.side !== undefined && source.line !== undefined;
+  const jump = isLinePinned(source);
   const className = cn(
     "cursor-pointer font-medium whitespace-nowrap text-primary underline-offset-2 hover:underline",
     stale && "text-warn",
   );
 
-  const { url } = source;
+  const url = sourceUrl(source);
   const cite = jump
     ? onCite === undefined
       ? undefined
@@ -63,10 +64,10 @@ export function SourceCite(props: {
         {stale ? (
           <p className="text-warn">This source id is missing from the review document.</p>
         ) : null}
-        {source.url !== undefined ? (
+        {url !== undefined ? (
           <a
             className="inline-flex items-center gap-0.5 text-primary hover:underline"
-            href={source.url}
+            href={url}
             target="_blank"
             rel="noreferrer"
           >
