@@ -14,7 +14,7 @@ import {
 } from "../src/test/covering-document.ts";
 import { EXAMPLE_IMAGES, IMAGE_BASE_RGB, IMAGE_HEAD_RGB } from "../src/test/example-repo.ts";
 import { decodePng } from "../src/test/png.ts";
-import { PHONE, THEME_BACKGROUND, frames, group, open, test } from "./helpers.ts";
+import { PHONE, THEME_BACKGROUND, frames, group, open, test, waitForCode } from "./helpers.ts";
 
 test("letter shortcuts work with Caps Lock on", async ({ page }) => {
   await open(page, group(MIXED_GROUP_APP));
@@ -151,16 +151,32 @@ test("focus ranges open on an added and on a deleted file", async ({ page }) => 
 
 test("line numbers stay aligned where they gain a digit", async ({ page }) => {
   await open(page, group(MIXED_GROUP_APP));
-  const cells = await Promise.all(
-    ["99", "100", "101"].map(async (line) => {
-      const cell = page.locator(`[data-column-number="${line}"]`).first();
-      await cell.scrollIntoViewIfNeeded();
-      return cell.evaluate((el) => ({
+  // Pierre replaces the gutter DOM once Shiki finishes highlighting in a worker; wait for it
+  // and fonts before measuring so no cell handle is detached mid-read.
+  await waitForCode(page);
+  await page.evaluate(() => document.fonts.ready);
+  const hunk = page
+    .locator("diffs-container")
+    .filter({ has: page.locator('[data-column-number="100"]') });
+  await hunk.locator('[data-column-number="101"]').first().scrollIntoViewIfNeeded();
+  const cells = await hunk.evaluate((host) => {
+    const root = host.shadowRoot ?? host;
+    return ["99", "100", "101"].map((line) => {
+      const el = root.querySelector<HTMLElement>(`[data-column-number="${line}"]`);
+      if (el === null) {
+        throw new Error(`missing line number cell ${line}`);
+      }
+      return {
+        line,
         right: Math.round(el.getBoundingClientRect().right),
         fits: el.scrollWidth <= el.clientWidth,
-      }));
-    }),
-  );
+      };
+    });
+  });
+  expect(
+    cells.every((cell) => cell.right > 0),
+    JSON.stringify(cells),
+  ).toBe(true);
   expect(new Set(cells.map((cell) => cell.right)).size, JSON.stringify(cells)).toBe(1);
   expect(
     cells.every((cell) => cell.fits),

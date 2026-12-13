@@ -10,7 +10,7 @@ import {
   MIXED_GROUP_IMAGES,
 } from "../src/test/covering-document.ts";
 import { THEME_STORAGE_KEY, type ResolvedTheme } from "../src/ui/lib/theme.ts";
-import { PHONE, frames, group, open, test } from "./helpers.ts";
+import { PHONE, frames, group, open, test, waitForCode } from "./helpers.ts";
 
 test.skip(process.platform !== "linux", "golden screenshots are Linux Chromium baselines");
 
@@ -96,33 +96,6 @@ async function openThemed(page: Page, hash: string, theme: ResolvedTheme): Promi
     [THEME_STORAGE_KEY, theme] as const,
   );
   await open(page, hash);
-}
-
-/** Pierre renders plain text synchronously and highlights in a Shiki worker; wait for every container's tokens. */
-async function waitForCode(page: Page, selector = "diffs-container"): Promise<void> {
-  await page.waitForFunction((sel) => {
-    const containers = [...document.querySelectorAll(sel)];
-    if (containers.length === 0) {
-      return false;
-    }
-    return containers.every((host) => {
-      const root = host.shadowRoot ?? host;
-      if (root.querySelector("[data-line]") === null) {
-        return false;
-      }
-      const styles = new Set<string>();
-      for (const span of root.querySelectorAll("[data-line] span[style]")) {
-        const style = span.getAttribute("style");
-        if (style) {
-          styles.add(style);
-        }
-        if (styles.size >= 2) {
-          return true;
-        }
-      }
-      return false;
-    });
-  }, selector);
 }
 
 async function expectShot(page: Page, name: string): Promise<void> {
