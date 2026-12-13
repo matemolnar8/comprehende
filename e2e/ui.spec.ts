@@ -263,6 +263,33 @@ test("overview previews attention inline and jumps straight to the group attenti
   );
 });
 
+test("clicking a source citation in an Overview group summary stays on Overview instead of opening the group", async ({
+  page,
+}) => {
+  await page.route("**/api/review.json", async (route) => {
+    const response = await route.fetch();
+    const json = (await response.json()) as {
+      groups: { id: string; summary: string }[];
+      document: { sources?: { id: string }[] };
+    };
+    const sourceId = json.document.sources?.[0]?.id;
+    const appGroup = json.groups.find((g) => g.id === MIXED_GROUP_APP);
+    if (sourceId !== undefined && appGroup !== undefined) {
+      appGroup.summary = `${appGroup.summary} See [#1](source:${sourceId}).`;
+    }
+    await route.fulfill({ response, json });
+  });
+
+  await open(page, "#overview");
+  const appRow = page.locator("main li").filter({ hasText: "App export" }).first();
+  const cite = appRow.getByRole("link", { name: "#1" });
+  await expect(cite).toBeVisible();
+  const box = await cite.boundingBox();
+  expect(box).not.toBeNull();
+  await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
+  await expect(page).toHaveURL(/#overview$/);
+});
+
 test("mark group viewed works from Overview mechanical rows and Group headers", async ({
   page,
 }) => {

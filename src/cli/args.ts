@@ -88,8 +88,8 @@ Commands:
             in the order given. Repeat or combine --hunk and --file in one call.
             --batch prints batch n of the files to read, about ${BATCH_CHARS.toLocaleString("en-US")}
             characters each. It skips renames and copies with no edits, moves,
-            generated files, lockfiles, binaries, and repeats of the same change.
-            Batch 1 lists the skipped files.
+            generated files, lockfiles, images, binaries, and repeats of the
+            same change. Batch 1 lists the skipped files.
 
   pregroup  [--base <ref>] [--head <ref>] --data <review.json> [--digest]
             Write a draft review: repeated changes, mechanical files, and the
@@ -171,8 +171,8 @@ Examples:
 Print numbered patches for a reading batch or for one or more hunks or files,
 in the order given. Repeat or combine --hunk and --file in one call.
 --batch prints batch n (~${BATCH_CHARS.toLocaleString("en-US")} chars each). It skips renames and copies with no
-edits, moves, generated files, lockfiles, binaries, and repeats of the same
-change. Batch 1 lists the skipped files.
+edits, moves, generated files, lockfiles, images, binaries, and repeats of the
+same change. Batch 1 lists the skipped files.
 Quote rename hunk refs that contain spaces or arrows: "old -> new@1+1".
 
 Options:

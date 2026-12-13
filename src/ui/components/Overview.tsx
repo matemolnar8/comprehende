@@ -381,7 +381,7 @@ function OverviewGroupRow(props: {
   const done = reading !== null && reading.left === 0;
   const fileCount = group.files.length;
   return (
-    <li className="relative rounded-md px-2 py-2 transition-colors duration-[var(--motion)] ease-[var(--motion-ease)] hover:bg-accent/50">
+    <li className="relative isolate rounded-md px-2 py-2 transition-colors duration-[var(--motion)] ease-[var(--motion-ease)] hover:bg-accent/50">
       <div className="flex min-w-0 items-start gap-3">
         <span className="w-5 shrink-0 text-xs leading-5 font-medium tabular-nums text-muted-foreground">
           {padIndex(orderIndex)}
@@ -430,7 +430,7 @@ function OverviewGroupRow(props: {
             </p>
           ) : null}
           {group.summary.trim() !== "" ? (
-            <p className="m-0 mt-0.5 line-clamp-2 max-w-[72ch] text-[13px] leading-[1.5] text-muted-foreground">
+            <p className="m-0 mt-0.5 line-clamp-2 max-w-[72ch] text-[13px] leading-[1.5] text-muted-foreground [&_a]:relative [&_a]:z-10 [&_[role=link]]:relative [&_[role=link]]:z-10 [&_[data-slot=tooltip-trigger]]:relative [&_[data-slot=tooltip-trigger]]:z-10">
               <InlineMd text={group.summary} />
             </p>
           ) : null}
