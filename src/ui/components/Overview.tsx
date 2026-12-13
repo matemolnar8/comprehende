@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { ArrowRightIcon, InfoIcon } from "lucide-react";
 import { type ReviewMeta } from "../api.ts";
 import type { ApiDiffBucket, ApiDiffBucketKind } from "../../api/types.ts";
@@ -12,7 +12,7 @@ import type { Selection } from "../lib/selection.ts";
 import { shortSha } from "../api.ts";
 import { Brief, ProseField } from "./GroupBrief.tsx";
 import { AskAgent } from "./AskAgent.tsx";
-import { AttentionMark } from "./Attention.tsx";
+import { AttentionToggle } from "./Attention.tsx";
 import { DiffStat } from "./DiffStat.tsx";
 import { HashLink, hashLinkText } from "./HashLink.tsx";
 import { InlineMd } from "./InlineMd.tsx";
@@ -32,6 +32,7 @@ import {
 } from "./Kicker.tsx";
 import { LookForList } from "./LookForList.tsx";
 import { SourceList } from "./SourceList.tsx";
+import { GroupViewedToggle } from "./ViewedToggle.tsx";
 import { buttonVariants } from "@/components/ui/button.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 
@@ -93,9 +94,12 @@ export function Overview(props: {
   parts: Part[];
   viewedPaths: ReadonlySet<string>;
   onSelect: (selection: Selection) => void;
+  onOpenAttention: (groupId: string) => void;
+  onSetGroupViewed: (paths: readonly string[], viewed: boolean) => void;
   focusClaimKey?: string;
 }) {
-  const { meta, parts, viewedPaths, onSelect, focusClaimKey } = props;
+  const { meta, parts, viewedPaths, onSelect, onOpenAttention, onSetGroupViewed, focusClaimKey } =
+    props;
   const onOpenGroup = (id: string) => onSelect({ kind: "group", id });
   const since = meta.changes?.since.headSha;
   const mixed = isMixedReview(parts);
@@ -120,6 +124,8 @@ export function Overview(props: {
           byId={byId}
           viewedPaths={viewedPaths}
           onOpenGroup={onOpenGroup}
+          onOpenAttention={onOpenAttention}
+          onSetGroupViewed={onSetGroupViewed}
         />
       ))}
     </div>
@@ -284,8 +290,20 @@ function PartSection(props: {
   byId: Map<string, ReviewMeta["groups"][number]>;
   viewedPaths: ReadonlySet<string>;
   onOpenGroup: (id: string) => void;
+  onOpenAttention: (groupId: string) => void;
+  onSetGroupViewed: (paths: readonly string[], viewed: boolean) => void;
 }) {
-  const { part, parts, mixed, listedParts, byId, viewedPaths, onOpenGroup } = props;
+  const {
+    part,
+    parts,
+    mixed,
+    listedParts,
+    byId,
+    viewedPaths,
+    onOpenGroup,
+    onOpenAttention,
+    onSetGroupViewed,
+  } = props;
   const firstId = part.groupIds[0];
   const summary = part.groupIds.length > 1 ? partSummary(listedParts, part.title) : undefined;
   return (
@@ -333,58 +351,120 @@ function PartSection(props: {
                 ? [title === undefined ? padIndex(index) : `${padIndex(index)} ${title}`]
                 : [];
             });
-            const reading = readingStatus(group.files, viewedPaths);
-            const done = reading !== null && reading.left === 0;
-            const fileCount = group.files.length;
             return (
-              <li key={group.id}>
-                <HashLink
-                  selection={{ kind: "group", id: group.id }}
-                  onSelect={() => onOpenGroup(group.id)}
-                  className="flex w-full min-w-0 items-start gap-3 rounded-md px-2 py-2 text-left no-underline transition-colors duration-[var(--motion)] ease-[var(--motion-ease)] hover:bg-accent/50"
-                >
-                  <span className="w-5 shrink-0 text-xs leading-5 font-medium tabular-nums text-muted-foreground">
-                    {padIndex(groupOrderIndex(parts, id))}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                      <strong
-                        className={cn(
-                          "min-w-0 text-sm leading-5 font-medium text-foreground",
-                          done && "text-muted-foreground",
-                        )}
-                      >
-                        {group.title}
-                      </strong>
-                      {group.attention !== undefined ? (
-                        <AttentionMark kind={group.attention.kind} />
-                      ) : null}
-                      {fileCount > 0 ? (
-                        <span className="shrink-0 text-xs leading-5 text-muted-foreground tabular-nums">
-                          · {fileCount} {fileCount === 1 ? "file" : "files"}
-                        </span>
-                      ) : null}
-                      {group.removed > 0 || group.added > 0 ? (
-                        <DiffStat removed={group.removed} added={group.added} />
-                      ) : null}
-                    </span>
-                    {needs.length > 0 ? (
-                      <span className="mt-0.5 block max-w-[72ch] text-[13px] leading-[1.5] text-muted-foreground">
-                        Depends on {needs.join(", ")}
-                      </span>
-                    ) : null}
-                    {group.summary.trim() !== "" ? (
-                      <span className="mt-0.5 line-clamp-2 max-w-[72ch] text-[13px] leading-[1.5] text-muted-foreground">
-                        <InlineMd text={group.summary} />
-                      </span>
-                    ) : null}
-                  </span>
-                </HashLink>
-              </li>
+              <OverviewGroupRow
+                key={group.id}
+                group={group}
+                orderIndex={groupOrderIndex(parts, id)}
+                needs={needs}
+                viewedPaths={viewedPaths}
+                onOpenGroup={onOpenGroup}
+                onOpenAttention={onOpenAttention}
+                onSetGroupViewed={onSetGroupViewed}
+              />
             );
           })}
         </ol>
       </div>
     </section>
+  );
+}
+
+function OverviewGroupRow(props: {
+  group: ReviewMeta["groups"][number];
+  orderIndex: number;
+  needs: string[];
+  viewedPaths: ReadonlySet<string>;
+  onOpenGroup: (id: string) => void;
+  onOpenAttention: (groupId: string) => void;
+  onSetGroupViewed: (paths: readonly string[], viewed: boolean) => void;
+}) {
+  const { group, orderIndex, needs, viewedPaths, onOpenGroup, onOpenAttention, onSetGroupViewed } =
+    props;
+  const [attentionOpen, setAttentionOpen] = useState(false);
+  const attentionPanelId = useId();
+  const reading = readingStatus(group.files, viewedPaths);
+  const done = reading !== null && reading.left === 0;
+  const fileCount = group.files.length;
+  return (
+    <li className="rounded-md px-2 py-2 transition-colors duration-[var(--motion)] ease-[var(--motion-ease)] hover:bg-accent/50">
+      <div className="flex min-w-0 items-start gap-3">
+        <span className="w-5 shrink-0 text-xs leading-5 font-medium tabular-nums text-muted-foreground">
+          {padIndex(orderIndex)}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+            <HashLink
+              selection={{ kind: "group", id: group.id }}
+              onSelect={() => onOpenGroup(group.id)}
+              className={cn(
+                "min-w-0 rounded-sm text-sm leading-5 font-medium text-foreground underline-offset-2 hover:underline",
+                done && "text-muted-foreground",
+              )}
+            >
+              {group.title}
+            </HashLink>
+            {group.attention !== undefined ? (
+              <AttentionToggle
+                kind={group.attention.kind}
+                open={attentionOpen}
+                controls={attentionPanelId}
+                onToggle={() => setAttentionOpen((open) => !open)}
+              />
+            ) : null}
+            {fileCount > 0 ? (
+              <span className="shrink-0 text-xs leading-5 text-muted-foreground tabular-nums">
+                · {fileCount} {fileCount === 1 ? "file" : "files"}
+              </span>
+            ) : null}
+            {group.removed > 0 || group.added > 0 ? (
+              <DiffStat removed={group.removed} added={group.added} />
+            ) : null}
+            {group.skippable && fileCount > 0 ? (
+              <GroupViewedToggle
+                paths={group.files}
+                viewedPaths={viewedPaths}
+                groupTitle={group.title}
+                onChange={onSetGroupViewed}
+                compact
+              />
+            ) : null}
+          </div>
+          {needs.length > 0 ? (
+            <p className="m-0 mt-0.5 max-w-[72ch] text-[13px] leading-[1.5] text-muted-foreground">
+              Depends on {needs.join(", ")}
+            </p>
+          ) : null}
+          {group.summary.trim() !== "" ? (
+            <p className="m-0 mt-0.5 line-clamp-2 max-w-[72ch] text-[13px] leading-[1.5] text-muted-foreground">
+              <InlineMd text={group.summary} />
+            </p>
+          ) : null}
+          {group.attention !== undefined && attentionOpen ? (
+            <div
+              id={attentionPanelId}
+              className="mt-2 max-w-[72ch] rounded-md border border-warn/30 bg-warn/[0.06] px-3 py-2"
+            >
+              <p className="m-0 text-[13px] leading-[1.5] text-foreground">
+                <InlineMd text={group.attention.note} />
+              </p>
+              <p className="m-0 mt-1.5">
+                <HashLink
+                  selection={{ kind: "group", id: group.id }}
+                  onSelect={() => onOpenAttention(group.id)}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-sm text-xs font-medium text-warn max-[799px]:-my-2.5 max-[799px]:min-h-11",
+                    hashLinkText,
+                  )}
+                >
+                  Open in group
+                  <ArrowRightIcon aria-hidden className="size-3" />
+                </HashLink>
+              </p>
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </li>
   );
 }

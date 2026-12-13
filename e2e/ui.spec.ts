@@ -11,6 +11,7 @@ import {
   MIXED_GROUP_GUIDE,
   MIXED_GROUP_IMAGES,
   MIXED_GROUP_LEGACY,
+  MIXED_GROUP_MOVE,
 } from "../src/test/covering-document.ts";
 import { EXAMPLE_IMAGES, IMAGE_BASE_RGB, IMAGE_HEAD_RGB } from "../src/test/example-repo.ts";
 import { decodePng } from "../src/test/png.ts";
@@ -242,6 +243,61 @@ test("comments prompt switches between full and comments-only and sticks across 
   await expect(preview).toContainText("Keep the fallback path covered.");
 });
 
+test("overview previews attention inline and jumps straight to the group attention", async ({
+  page,
+}) => {
+  await open(page, "#overview");
+  const toggle = page.getByRole("button", { name: "A contract to check" });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByText("A caller that compares against")).toBeHidden();
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByText("A caller that compares against")).toBeVisible();
+
+  await page.getByRole("link", { name: "Open in group" }).click();
+  await expect(page).toHaveURL(new RegExp(`${group(MIXED_GROUP_APP)}$`));
+  await expect(page.locator(`[data-claim="attention:${MIXED_GROUP_APP}"]`)).toHaveAttribute(
+    "aria-current",
+    "location",
+  );
+});
+
+test("mark group viewed works from Overview mechanical rows and Group headers", async ({
+  page,
+}) => {
+  await open(page, "#overview");
+  const overviewToggle = page.getByRole("checkbox", { name: "Mark File move and copy as viewed" });
+  await expect(overviewToggle).toHaveAttribute("aria-checked", "false");
+  await overviewToggle.click();
+  await expect(
+    page.getByRole("checkbox", { name: "Mark File move and copy as not viewed" }),
+  ).toHaveAttribute("aria-checked", "true");
+
+  // Toggle back from Overview
+  await page.getByRole("checkbox", { name: "Mark File move and copy as not viewed" }).click();
+  await expect(
+    page.getByRole("checkbox", { name: "Mark File move and copy as viewed" }),
+  ).toHaveAttribute("aria-checked", "false");
+
+  // Group header toggle marks every file in a multi-file group and toggles back cleanly.
+  await open(page, group(MIXED_GROUP_MOVE));
+  const groupToggle = page.getByRole("checkbox", { name: "Mark Moved block as viewed" });
+  await expect(groupToggle).toHaveAttribute("aria-checked", "false");
+  await groupToggle.click();
+  await expect(
+    page.getByRole("checkbox", { name: "Mark Moved block as not viewed" }),
+  ).toHaveAttribute("aria-checked", "true");
+  const fileCheckboxes = page.getByRole("checkbox", { name: "Viewed", exact: true });
+  await expect(fileCheckboxes).toHaveCount(2);
+  await expect(fileCheckboxes.nth(0)).toHaveAttribute("aria-checked", "true");
+  await expect(fileCheckboxes.nth(1)).toHaveAttribute("aria-checked", "true");
+
+  await page.getByRole("checkbox", { name: "Mark Moved block as not viewed" }).click();
+  await expect(fileCheckboxes.nth(0)).toHaveAttribute("aria-checked", "false");
+  await expect(fileCheckboxes.nth(1)).toHaveAttribute("aria-checked", "false");
+});
+
 test.describe("900px viewport layout", () => {
   test.use({ viewport: { width: 900, height: 900 } });
 
@@ -295,6 +351,18 @@ test.describe(() => {
     await expect(sheet).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
+  });
+
+  test("overview attention toggle and group viewed toggle keep 44px phone tap targets", async ({
+    page,
+  }) => {
+    await open(page, "#overview");
+    const attention = page.getByRole("button", { name: "A contract to check" });
+    const viewed = page.getByRole("checkbox", { name: "Mark File move and copy as viewed" });
+    const attentionBox = await attention.boundingBox();
+    const viewedBox = await viewed.boundingBox();
+    expect(attentionBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+    expect(viewedBox?.height ?? 0).toBeGreaterThanOrEqual(44);
   });
 });
 

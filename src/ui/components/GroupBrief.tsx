@@ -13,6 +13,7 @@ import { BriefField, briefProse, Kicker } from "./Kicker.tsx";
 import { AttentionAlert } from "./Attention.tsx";
 import { QuestionList } from "./QuestionList.tsx";
 import { SourceList } from "./SourceList.tsx";
+import { GroupViewedToggle } from "./ViewedToggle.tsx";
 import { useTextComments } from "./YourComments.tsx";
 
 /* Plain strings: tailwind-merge reads text-title-* as a colour and drops it next to text-foreground. */
@@ -63,10 +64,13 @@ export function GroupBrief(props: {
   group: ReviewMeta["groups"][number];
   groups: ReviewMeta["groups"];
   document: ReviewMeta["document"];
+  viewedPaths: ReadonlySet<string>;
+  onSetGroupViewed: (paths: readonly string[], viewed: boolean) => void;
   onOpenGroup: (id: string) => void;
   focusClaimKey?: string;
 }) {
-  const { group, groups, document, onOpenGroup, focusClaimKey } = props;
+  const { group, groups, document, viewedPaths, onSetGroupViewed, onOpenGroup, focusClaimKey } =
+    props;
   const parts = groupParts(groups);
   const mixed = isMixedReview(parts);
   const index = groupOrderIndex(parts, group.id);
@@ -78,6 +82,16 @@ export function GroupBrief(props: {
       title={group.title}
       kickerExtra={<AskAgent prompt={askAgentPrompt({ group: group.id })} scope="group" />}
     >
+      {group.files.length > 0 ? (
+        <div className="mb-4 flex items-center">
+          <GroupViewedToggle
+            paths={group.files}
+            viewedPaths={viewedPaths}
+            groupTitle={group.title}
+            onChange={onSetGroupViewed}
+          />
+        </div>
+      ) : null}
       <div>
         <ProseField
           kicker="Why"

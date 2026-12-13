@@ -179,7 +179,122 @@ describe("reviewPayload", () => {
     ]);
     assert.equal(payload.groups[0]?.added, 3);
     assert.equal(payload.groups[0]?.removed, 1);
+    assert.equal(payload.groups[0]?.skippable, false);
     assert.equal(payload.groups[1]?.added, 0);
     assert.equal(payload.groups[1]?.removed, 0);
+    assert.equal(payload.groups[1]?.skippable, false);
+  });
+
+  it("flags mechanical and mirror groups as skippable from live git", () => {
+    const mirrorHunk = (path: string): LiveHunk => ({
+      path,
+      oldStart: 1,
+      oldLines: 1,
+      newStart: 1,
+      newLines: 1,
+      header: "@@ -1 +1 @@",
+      patch: "",
+      lines: [
+        { kind: "del", oldNumber: 1, newNumber: null, text: "old" },
+        { kind: "add", oldNumber: null, newNumber: 1, text: "new" },
+      ],
+    });
+    const renameHunk: LiveHunk = {
+      path: "lib/moved.ts",
+      oldStart: 0,
+      oldLines: 0,
+      newStart: 0,
+      newLines: 0,
+      header: "",
+      patch: "",
+      lines: [],
+    };
+    const m1 = mirrorHunk("a/copy.md");
+    const m2 = mirrorHunk("b/copy.md");
+    const files: DiffFile[] = [
+      {
+        path: "lib/moved.ts",
+        oldPath: "src/moved.ts",
+        relocation: { kind: "rename", similarity: 100 },
+        status: "renamed",
+        binary: false,
+        image: false,
+        headerPatch: "",
+        patch: "",
+        hunks: [renameHunk],
+      },
+      {
+        path: "a/copy.md",
+        status: "modified",
+        binary: false,
+        image: false,
+        headerPatch: "",
+        patch: "",
+        hunks: [m1],
+      },
+      {
+        path: "b/copy.md",
+        status: "modified",
+        binary: false,
+        image: false,
+        headerPatch: "",
+        patch: "",
+        hunks: [m2],
+      },
+    ];
+    const document: ReviewDocument = {
+      version: 1,
+      source: { baseRef: "main", headRef: "HEAD" },
+      size: "small",
+      title: "Mechanical and mirror",
+      summary: "Relocates and syncs copies.",
+      groups: [
+        {
+          id: "relocations",
+          title: "Relocations",
+          summary: "Pure rename.",
+          suggestedOrder: 0,
+          hunkRefs: [{ path: "lib/moved.ts" }],
+        },
+        {
+          id: "synced-docs",
+          title: "Synced copies",
+          summary: "Same edit in two places.",
+          suggestedOrder: 1,
+          hunkRefs: [{ path: "a/copy.md" }, { path: "b/copy.md" }],
+        },
+      ],
+    };
+    const ctx: ReviewContext = {
+      cwd: "/tmp/repo",
+      document,
+      repo: { name: "repo", root: "/tmp/repo", origin: null },
+      resolved: {
+        baseRef: "main",
+        headRef: "HEAD",
+        range: "main...HEAD",
+        baseSha: "1".repeat(40),
+        headSha: "2".repeat(40),
+      },
+      files,
+      coverage: {
+        totalHunks: 3,
+        assignedHunks: 3,
+        unassigned: [],
+        stale: [],
+        liveByPath: new Map(),
+        groups: [
+          { group: document.groups[0]!, hunks: [renameHunk], dirHunks: [], stale: [] },
+          { group: document.groups[1]!, hunks: [m1, m2], dirHunks: [], stale: [] },
+        ],
+      },
+      staleCommentPins: [],
+      mergeBaseSha: "1".repeat(40),
+      commits: [],
+      themes: [],
+    };
+    const payload = reviewPayload(ctx);
+    assert.equal(payload.groups[0]?.skippable, true);
+    assert.equal(payload.groups[1]?.skippable, true);
   });
 });

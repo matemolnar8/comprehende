@@ -117,6 +117,8 @@ export type ApiReview = {
     staleCount: number;
     added: number;
     removed: number;
+    /** True when live git marks every file in the group as mechanical or a mirror cluster. */
+    skippable: boolean;
     files: string[];
   }[];
   buckets: ApiDiffBucket[];

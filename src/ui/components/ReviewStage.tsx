@@ -39,9 +39,11 @@ export function ReviewStage(props: {
   viewedPaths: ReadonlySet<string>;
   onScrollToHunk: (index: number) => void;
   onSelect: (selection: Selection) => void;
+  onOpenAttention: (groupId: string) => void;
   onOpenFile: (path: string) => void;
   onSplitRatio: (ratio: number) => void;
   onViewed: (path: string, viewed: boolean) => void;
+  onSetGroupViewed: (paths: readonly string[], viewed: boolean) => void;
   comments: FileComment[];
   focusCommentId?: string;
   focusClaimKey?: string;
@@ -75,6 +77,8 @@ export function ReviewStage(props: {
           parts={props.parts}
           viewedPaths={props.viewedPaths}
           onSelect={props.onSelect}
+          onOpenAttention={props.onOpenAttention}
+          onSetGroupViewed={props.onSetGroupViewed}
           focusClaimKey={props.focusClaimKey}
         />
       ) : props.selection?.kind === "changes" && props.meta.changes !== undefined ? (
@@ -108,6 +112,7 @@ export function ReviewStage(props: {
           onOpenFile={props.onOpenFile}
           onSplitRatio={props.onSplitRatio}
           onViewed={props.onViewed}
+          onSetGroupViewed={props.onSetGroupViewed}
           document={props.meta.document}
           comments={props.comments}
           focusCommentId={props.focusCommentId}

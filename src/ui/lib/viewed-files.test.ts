@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
-import { parseViewed, serializeViewed, setPathViewed, viewedStorageKey } from "./viewed-files.ts";
+import {
+  parseViewed,
+  serializeViewed,
+  setPathViewed,
+  setPathsViewed,
+  viewedStorageKey,
+} from "./viewed-files.ts";
 
 describe("viewed files", () => {
   it("keys storage by the review range", () => {
@@ -29,5 +35,14 @@ describe("viewed files", () => {
     assert.equal(added.has("src/a.ts"), true);
     assert.equal(added.has("src/b.ts"), true);
     assert.equal(removed.has("src/a.ts"), false);
+  });
+
+  it("marks and unmarks a group of paths in one update without mutating the original set", () => {
+    const original = new Set(["src/a.ts"]);
+    const marked = setPathsViewed(original, ["src/b.ts", "src/c.ts"], true);
+    assert.deepEqual([...original], ["src/a.ts"]);
+    assert.deepEqual([...marked].sort(), ["src/a.ts", "src/b.ts", "src/c.ts"]);
+    const unmarked = setPathsViewed(marked, ["src/a.ts", "src/c.ts"], false);
+    assert.deepEqual([...unmarked], ["src/b.ts"]);
   });
 });

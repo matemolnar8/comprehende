@@ -7,7 +7,12 @@ import { GitError } from "../git/exec.ts";
 import { listCommits } from "../git/log.ts";
 import { gitCommonDir, pinRange, readRepoIdentity, type PinnedRange } from "../git/repo.ts";
 import { coverReview, coverageErrors, type ReviewCoverage } from "../review/coverage.ts";
-import { buildDigest, summarizeBuckets } from "../review/digest.ts";
+import {
+  buildDigest,
+  isMechanicalFile,
+  summarizeBuckets,
+  type DigestFile,
+} from "../review/digest.ts";
 import { commentPinErrors, staleCommentPins, type StaleCommentPin } from "../review/pins.ts";
 import { matchHunks } from "../review/refresh.ts";
 import { storedDocument } from "../review/write.ts";
@@ -194,6 +199,7 @@ export function reviewPayload(ctx: ReviewContext): ApiReview {
   const { document, repo, resolved, files, coverage, staleCommentPins, commits, themes } = ctx;
   const lockfiles = lockfileFiles(files);
   const digest = buildDigest(files);
+  const digestByPath = new Map(digest.files.map((item) => [item.path, item]));
   return {
     document: storedDocument(document),
     repo,
@@ -213,6 +219,7 @@ export function reviewPayload(ctx: ReviewContext): ApiReview {
       )
       .map((group) => {
         const { added, removed } = hunksLineDelta(group.hunks);
+        const groupFiles = uniquePaths(group.hunks);
         return {
           id: group.group.id,
           title: group.group.title,
@@ -228,7 +235,8 @@ export function reviewPayload(ctx: ReviewContext): ApiReview {
           staleCount: group.stale.length,
           added,
           removed,
-          files: uniquePaths(group.hunks),
+          skippable: isSkippableGroup(group.group.id, groupFiles, digestByPath),
+          files: groupFiles,
         };
       }),
     buckets: summarizeBuckets(digest.files),
@@ -664,6 +672,35 @@ function hunksLineDelta(hunks: readonly LiveHunk[]): { added: number; removed: n
     removed += delta.removed;
   }
   return { added, removed };
+}
+
+function isSkippableGroup(
+  groupId: string,
+  paths: readonly string[],
+  digestByPath: ReadonlyMap<string, DigestFile>,
+): boolean {
+  if (paths.length === 0) {
+    return false;
+  }
+  if (groupId === "mechanical" || /^mirrors?(?:-\d+)?$/.test(groupId)) {
+    return true;
+  }
+  const files = paths
+    .map((path) => digestByPath.get(path))
+    .filter((file): file is DigestFile => file !== undefined);
+  if (files.length !== paths.length) {
+    return false;
+  }
+  if (files.every((file) => isLockfilePath(file.path) || isMechanicalFile(file))) {
+    return true;
+  }
+  if (files.length >= 2) {
+    const roots = new Set(files.map((file) => file.mirrorOf ?? file.path));
+    if (roots.size === 1 && files.some((file) => file.mirrorOf !== undefined)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function snapshotJson(body: unknown): string {

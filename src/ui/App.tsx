@@ -37,7 +37,7 @@ import {
   type Selection,
 } from "./lib/selection.ts";
 import { colorIndexByGroupId, groupParts, isMixedReview, partColor } from "./lib/parts.ts";
-import { openTargetForSource, reviewClaims } from "./lib/claims.ts";
+import { attentionKey, openTargetForSource, reviewClaims } from "./lib/claims.ts";
 import { SourcesProvider } from "./lib/sources-context.tsx";
 import { AgentTargetProvider } from "./lib/AgentTargetProvider.tsx";
 import { ReviewCommentsProvider } from "./lib/ReviewCommentsProvider.tsx";
@@ -235,9 +235,18 @@ export function App() {
     runViewTransition(() => setInspector(null), "scene");
   }, [inspector]);
 
-  const { viewedPaths, setFileViewed } = useViewedFiles(
+  const { viewedPaths, setFileViewed, setFilesViewed } = useViewedFiles(
     meta?.resolved.baseSha,
     meta?.resolved.headSha,
+  );
+
+  const openAttention = useCallback(
+    (groupId: string) => {
+      setFocusClaimKey(attentionKey(groupId));
+      setFocusCommentId(null);
+      selectWithMotion({ kind: "group", id: groupId });
+    },
+    [selectWithMotion],
   );
 
   const scrollToHunk = useCallback((index: number) => {
@@ -475,9 +484,11 @@ export function App() {
       viewedPaths={viewedPaths}
       onScrollToHunk={scrollToHunk}
       onSelect={selectFromNav}
+      onOpenAttention={openAttention}
       onOpenFile={openInspector}
       onSplitRatio={setSplitRatio}
       onViewed={setFileViewed}
+      onSetGroupViewed={setFilesViewed}
       comments={visibleComments}
       focusCommentId={focusCommentId ?? undefined}
       focusClaimKey={focusClaimKey ?? undefined}

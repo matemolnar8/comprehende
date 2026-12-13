@@ -176,6 +176,7 @@ function sampleReview(): ApiReview {
         staleCount: 0,
         added: 12,
         removed: 3,
+        skippable: false,
         files: ["src/auth/session.ts", "assets/dot.png", "src/helpers.ts"],
       },
       {
@@ -191,6 +192,7 @@ function sampleReview(): ApiReview {
         staleCount: 0,
         added: 4,
         removed: 1,
+        skippable: false,
         files: ["src/api/login.ts"],
       },
     ],
