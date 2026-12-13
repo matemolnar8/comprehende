@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
-import { buildDigest, formatDigest, isMechanicalFile, type DigestFile } from "./digest.ts";
+import {
+  buildDigest,
+  formatBucketStats,
+  formatDigest,
+  isMechanicalFile,
+  summarizeBuckets,
+  type DigestFile,
+} from "./digest.ts";
 import type { DiffFile, LiveHunk } from "../schema/types.ts";
 
 function hunk(
@@ -520,5 +527,54 @@ describe("buildDigest", () => {
       text,
       /- src\/consumer\.ts · added \+10\/-0 · move · moved from src\/new-name\.ts/,
     );
+  });
+
+  it("summarizes non-empty diff buckets and prints them in formatDigest", () => {
+    const movedDel = [{ ...del("const moved = 1;", 1), moved: { path: "src/target.ts", line: 1 } }];
+    const digest = buildDigest([
+      file("src/core.ts", [hunk("src/core.ts", 1, 1, [add("a"), add("b"), del("c")])]),
+      file("src/core.test.ts", [hunk("src/core.test.ts", 0, 1, [add("t1"), add("t2")])]),
+      file("docs/readme.md", [hunk("docs/readme.md", 1, 1, [add("doc")])]),
+      file("api/client.gen.ts", [hunk("api/client.gen.ts", 1, 1, [add("gen"), del("old")])]),
+      file("src/moved.ts", [hunk("src/moved.ts", 1, 1, movedDel)]),
+      file("src/renamed.ts", [], {
+        oldPath: "src/old.ts",
+        status: "renamed",
+        relocation: { kind: "rename" },
+      }),
+      file("pnpm-lock.yaml", [], { added: 400, removed: 200 }),
+    ]);
+
+    const buckets = summarizeBuckets(digest.files);
+    assert.deepEqual(buckets, [
+      { bucket: "code", files: 1, added: 2, removed: 1 },
+      { bucket: "tests", files: 1, added: 2, removed: 0 },
+      { bucket: "docs", files: 1, added: 1, removed: 0 },
+      { bucket: "mechanical", files: 4, added: 1, removed: 2 },
+    ]);
+    assert.equal(
+      formatBucketStats(buckets),
+      "Code +2/-1 · Tests +2/-0 · Docs +1/-0 · Mechanical 4 files",
+    );
+
+    const text = formatDigest(digest, "base...head");
+    assert.match(
+      text,
+      /^buckets: Code \+2\/-1 · Tests \+2\/-0 · Docs \+1\/-0 · Mechanical 4 files$/m,
+    );
+  });
+
+  it("omits zero buckets and falls back to file count when a bucket has no line deltas", () => {
+    const imageOnly = buildDigest([
+      file("images/shot.png", [], { binary: true, image: true, status: "added" }),
+      file("src/only.test.ts", [hunk("src/only.test.ts", 0, 1, [add("t1")])]),
+    ]);
+    const buckets = summarizeBuckets(imageOnly.files);
+    assert.deepEqual(buckets, [
+      { bucket: "code", files: 1, added: 0, removed: 0 },
+      { bucket: "tests", files: 1, added: 1, removed: 0 },
+    ]);
+    assert.equal(formatBucketStats(buckets), "Code 1 file · Tests +1/-0");
+    assert.equal(formatBucketStats([]), undefined);
   });
 });

@@ -24,11 +24,21 @@ export function serializeViewed(paths: Set<string>): string {
 }
 
 export function setPathViewed(paths: Set<string>, path: string, viewed: boolean): Set<string> {
+  return setPathsViewed(paths, [path], viewed);
+}
+
+export function setPathsViewed(
+  paths: Set<string>,
+  targets: readonly string[],
+  viewed: boolean,
+): Set<string> {
   const next = new Set(paths);
-  if (viewed) {
-    next.add(path);
-  } else {
-    next.delete(path);
+  for (const path of targets) {
+    if (viewed) {
+      next.add(path);
+    } else {
+      next.delete(path);
+    }
   }
   return next;
 }

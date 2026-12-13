@@ -184,12 +184,16 @@ describe("cmdReview git work", { concurrent: false }, () => {
     assert.match(text, /lib\/keep\.ts · renamed \+0\/-0 · rename · was src\/keep\.ts/);
     assert.match(text, /src\/beta\.copy\.ts · renamed \+0\/-0 · copy · was src\/beta\.ts/);
     assert.equal(text.includes(SECRET_ADD), false);
-    const [, read, size] = text.split("\n");
+    const [, read, size, buckets] = text.split("\n");
     assert.match(
       read ?? "",
       /^read: show --batch 1 · \d+ changed lines in \d+ files · \d+ files? skipped$/,
     );
     assert.match(size ?? "", /^size guess: (trivial|small) · /);
+    assert.match(
+      buckets ?? "",
+      /^buckets: Code \+\d+\/-\d+ · Tests \+\d+\/-\d+ · Docs \+\d+\/-\d+ · Mechanical \d+ files?$/,
+    );
   });
 
   it("shows batch 1 with the skipped files, and names the batch count past the end", async () => {

@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { readViewed, setPathViewed, viewedStorageKey, writeViewed } from "./viewed-files.ts";
+import {
+  readViewed,
+  setPathViewed,
+  setPathsViewed,
+  viewedStorageKey,
+  writeViewed,
+} from "./viewed-files.ts";
 
 export function useViewedFiles(baseSha: string | undefined, headSha: string | undefined) {
   const storageKey =
@@ -26,5 +32,19 @@ export function useViewedFiles(baseSha: string | undefined, headSha: string | un
     [storageKey],
   );
 
-  return { viewedPaths: paths, setFileViewed };
+  const setFilesViewed = useCallback(
+    (targets: readonly string[], viewed: boolean) => {
+      if (storageKey === null || targets.length === 0) {
+        return;
+      }
+      setPaths((current) => {
+        const next = setPathsViewed(current, targets, viewed);
+        writeViewed(storageKey, next);
+        return next;
+      });
+    },
+    [storageKey],
+  );
+
+  return { viewedPaths: paths, setFileViewed, setFilesViewed };
 }

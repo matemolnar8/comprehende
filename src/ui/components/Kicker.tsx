@@ -62,7 +62,11 @@ export function Kicker(props: { children: ReactNode; id?: string; className?: st
   return (
     <p
       id={props.id}
-      className={cn("m-0 flex items-center gap-1.5 font-medium", metaText, props.className)}
+      className={cn(
+        "m-0 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 font-medium",
+        metaText,
+        props.className,
+      )}
     >
       {props.children}
     </p>

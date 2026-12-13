@@ -44,6 +44,7 @@
     "eval:compare": "vpx scripts/eval/compare.ts",
     "fixture": "vpx scripts/build-fixture.ts",
     "fixture:smoke": "vpx scripts/fixture-smoke.ts",
+    "ui:catalogue": "vp dev --open /catalogue.html",
     "ui:screenshots": "vpx scripts/ui-screenshots.ts",
     "generate:schema": "vpx scripts/generate-review-schema.ts",
     "sync:skill": "vpx scripts/sync-skill.ts",

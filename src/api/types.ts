@@ -10,6 +10,7 @@ import type {
   SourceSide,
   StoredReviewDocument,
 } from "../schema/types.ts";
+import type { DiffBucketKind, DiffBucketStat } from "../schema/buckets.ts";
 import type { Theme } from "../schema/theme.ts";
 import type { ThemeSource } from "./theme.ts";
 
@@ -17,6 +18,10 @@ import type { ThemeSource } from "./theme.ts";
 export type FileSide = SourceSide;
 
 export type FileKind = "text" | "image" | "lockfile";
+
+export type ApiDiffBucketKind = DiffBucketKind;
+
+export type ApiDiffBucket = DiffBucketStat;
 
 /** Hunk group ids outside the review document. The UI fetches them with the same hunks endpoint. */
 export const REVIEW_BUCKETS = {
@@ -106,8 +111,13 @@ export type ApiReview = {
     suggestedOrder: number;
     hunkCount: number;
     staleCount: number;
+    added: number;
+    removed: number;
+    /** True when live git marks every file in the group as mechanical or a mirror cluster. */
+    skippable: boolean;
     files: string[];
   }[];
+  buckets: ApiDiffBucket[];
   unassigned: { hunkCount: number; files: string[] };
   lockfiles: { fileCount: number; files: string[] };
   stale: ReviewHunkRef[];

@@ -49,6 +49,7 @@ export function Group(props: {
   onOpenFile: (path: string) => void;
   onSplitRatio: (ratio: number) => void;
   onViewed: (path: string, viewed: boolean) => void;
+  onSetGroupViewed: (paths: readonly string[], viewed: boolean) => void;
   document: ReviewMeta["document"];
   comments?: FileComment[];
   focusCommentId?: string;
@@ -132,6 +133,8 @@ export function Group(props: {
         group={group}
         groups={groups}
         document={props.document}
+        viewedPaths={viewedPaths}
+        onSetGroupViewed={props.onSetGroupViewed}
         onOpenGroup={props.onOpenGroup}
         focusClaimKey={props.focusClaimKey}
       />

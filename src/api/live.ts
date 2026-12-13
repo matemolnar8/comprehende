@@ -7,9 +7,16 @@ import { GitError } from "../git/exec.ts";
 import { listCommits } from "../git/log.ts";
 import { gitCommonDir, pinRange, readRepoIdentity, type PinnedRange } from "../git/repo.ts";
 import { coverReview, coverageErrors, type ReviewCoverage } from "../review/coverage.ts";
+import {
+  buildDigest,
+  isMechanicalFile,
+  summarizeBuckets,
+  type DigestFile,
+} from "../review/digest.ts";
 import { commentPinErrors, staleCommentPins, type StaleCommentPin } from "../review/pins.ts";
 import { matchHunks } from "../review/refresh.ts";
 import { storedDocument } from "../review/write.ts";
+import { lineDelta } from "../schema/hunk-meta.ts";
 import { isImagePath } from "../schema/image.ts";
 import { isLockfilePath } from "../schema/lockfile.ts";
 import { legacyLookForErrors } from "../schema/review.ts";
@@ -117,7 +124,7 @@ export async function openReview(
   const range = pin ?? (await pinRange(cwd, document.source.baseRef, document.source.headRef));
   // Independent git reads run together: one git spawn costs about 100 ms on Windows.
   const [{ files, coverage }, pins, commits, { repo, themes }, previous] = await Promise.all([
-    coverReview(cwd, document, range),
+    coverReview(cwd, document, range, { generated: true }),
     staleCommentPins(cwd, document, range),
     listCommits(cwd, range.baseSha, range.headSha),
     readRepoIdentity(cwd).then(async (repo) => ({ repo, themes: await loadThemes(repo.root) })),
@@ -191,6 +198,8 @@ async function codeChanges(
 export function reviewPayload(ctx: ReviewContext): ApiReview {
   const { document, repo, resolved, files, coverage, staleCommentPins, commits, themes } = ctx;
   const lockfiles = lockfileFiles(files);
+  const digest = buildDigest(files);
+  const digestByPath = new Map(digest.files.map((item) => [item.path, item]));
   return {
     document: storedDocument(document),
     repo,
@@ -208,21 +217,29 @@ export function reviewPayload(ctx: ReviewContext): ApiReview {
         (a, b) =>
           a.group.suggestedOrder - b.group.suggestedOrder || a.group.id.localeCompare(b.group.id),
       )
-      .map((group) => ({
-        id: group.group.id,
-        title: group.group.title,
-        why: group.group.why,
-        summary: group.group.summary,
-        ...(group.group.attention === undefined ? {} : { attention: group.group.attention }),
-        questions: group.group.questions ?? [],
-        dependsOn: group.group.dependsOn ?? [],
-        part: group.group.part,
-        sources: groupSourceIds(group.group),
-        suggestedOrder: group.group.suggestedOrder,
-        hunkCount: group.hunks.length,
-        staleCount: group.stale.length,
-        files: uniquePaths(group.hunks),
-      })),
+      .map((group) => {
+        const { added, removed } = hunksLineDelta(group.hunks);
+        const groupFiles = uniquePaths(group.hunks);
+        return {
+          id: group.group.id,
+          title: group.group.title,
+          why: group.group.why,
+          summary: group.group.summary,
+          ...(group.group.attention === undefined ? {} : { attention: group.group.attention }),
+          questions: group.group.questions ?? [],
+          dependsOn: group.group.dependsOn ?? [],
+          part: group.group.part,
+          sources: groupSourceIds(group.group),
+          suggestedOrder: group.group.suggestedOrder,
+          hunkCount: group.hunks.length,
+          staleCount: group.stale.length,
+          added,
+          removed,
+          skippable: isSkippableGroup(groupFiles, digestByPath),
+          files: groupFiles,
+        };
+      }),
+    buckets: summarizeBuckets(digest.files),
     unassigned: {
       hunkCount: coverage.unassigned.length,
       files: uniquePaths(coverage.unassigned),
@@ -644,6 +661,45 @@ async function readCachedBlob(
 
 function uniquePaths(hunks: LiveHunk[]): string[] {
   return [...new Set(hunks.map((hunk) => hunk.path))];
+}
+
+function hunksLineDelta(hunks: readonly LiveHunk[]): { added: number; removed: number } {
+  let added = 0;
+  let removed = 0;
+  for (const hunk of hunks) {
+    const delta = lineDelta(hunk.lines);
+    added += delta.added;
+    removed += delta.removed;
+  }
+  return { added, removed };
+}
+
+function isSkippableGroup(
+  paths: readonly string[],
+  digestByPath: ReadonlyMap<string, DigestFile>,
+): boolean {
+  if (paths.length === 0) {
+    return false;
+  }
+  const files = paths
+    .map((path) => digestByPath.get(path))
+    .filter((file): file is DigestFile => file !== undefined);
+  if (files.length !== paths.length) {
+    return false;
+  }
+  if (files.every((file) => isLockfilePath(file.path) || isMechanicalFile(file))) {
+    return true;
+  }
+  if (files.every((file) => file.mirrorOf !== undefined)) {
+    return true;
+  }
+  if (files.length >= 2) {
+    const roots = new Set(files.map((file) => file.mirrorOf ?? file.path));
+    if (roots.size === 1 && files.some((file) => file.mirrorOf !== undefined)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function snapshotJson(body: unknown): string {

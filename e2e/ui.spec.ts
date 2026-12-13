@@ -11,6 +11,7 @@ import {
   MIXED_GROUP_GUIDE,
   MIXED_GROUP_IMAGES,
   MIXED_GROUP_LEGACY,
+  MIXED_GROUP_MOVE,
 } from "../src/test/covering-document.ts";
 import { EXAMPLE_IMAGES, IMAGE_BASE_RGB, IMAGE_HEAD_RGB } from "../src/test/example-repo.ts";
 import { decodePng } from "../src/test/png.ts";
@@ -242,6 +243,88 @@ test("comments prompt switches between full and comments-only and sticks across 
   await expect(preview).toContainText("Keep the fallback path covered.");
 });
 
+test("overview previews attention inline and jumps straight to the group attention", async ({
+  page,
+}) => {
+  await open(page, "#overview");
+  const toggle = page.getByRole("button", { name: "A contract to check" });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByText("A caller that compares against")).toBeHidden();
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByText("A caller that compares against")).toBeVisible();
+
+  await page.getByRole("link", { name: "Open in group" }).click();
+  await expect(page).toHaveURL(new RegExp(`${group(MIXED_GROUP_APP)}$`));
+  await expect(page.locator(`[data-claim="attention:${MIXED_GROUP_APP}"]`)).toHaveAttribute(
+    "aria-current",
+    "location",
+  );
+});
+
+test("clicking a source citation in an Overview group summary stays on Overview instead of opening the group", async ({
+  page,
+}) => {
+  await page.route("**/api/review.json", async (route) => {
+    const response = await route.fetch();
+    const json = (await response.json()) as {
+      groups: { id: string; summary: string }[];
+      document: { sources?: { id: string }[] };
+    };
+    const sourceId = json.document.sources?.[0]?.id;
+    const appGroup = json.groups.find((g) => g.id === MIXED_GROUP_APP);
+    if (sourceId !== undefined && appGroup !== undefined) {
+      appGroup.summary = `${appGroup.summary} See [#1](source:${sourceId}).`;
+    }
+    await route.fulfill({ response, json });
+  });
+
+  await open(page, "#overview");
+  const appRow = page.locator("main li").filter({ hasText: "App export" }).first();
+  const cite = appRow.getByRole("link", { name: "#1" });
+  await expect(cite).toBeVisible();
+  const box = await cite.boundingBox();
+  expect(box).not.toBeNull();
+  await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
+  await expect(page).toHaveURL(/#overview$/);
+});
+
+test("mark group viewed works from Overview mechanical rows and Group headers", async ({
+  page,
+}) => {
+  await open(page, "#overview");
+  const overviewToggle = page.getByRole("checkbox", { name: "Mark File move and copy as viewed" });
+  await expect(overviewToggle).toHaveAttribute("aria-checked", "false");
+  await overviewToggle.click();
+  await expect(
+    page.getByRole("checkbox", { name: "Mark File move and copy as not viewed" }),
+  ).toHaveAttribute("aria-checked", "true");
+
+  // Toggle back from Overview
+  await page.getByRole("checkbox", { name: "Mark File move and copy as not viewed" }).click();
+  await expect(
+    page.getByRole("checkbox", { name: "Mark File move and copy as viewed" }),
+  ).toHaveAttribute("aria-checked", "false");
+
+  // Group header toggle marks every file in a multi-file group and toggles back cleanly.
+  await open(page, group(MIXED_GROUP_MOVE));
+  const groupToggle = page.getByRole("checkbox", { name: "Mark Moved block as viewed" });
+  await expect(groupToggle).toHaveAttribute("aria-checked", "false");
+  await groupToggle.click();
+  await expect(
+    page.getByRole("checkbox", { name: "Mark Moved block as not viewed" }),
+  ).toHaveAttribute("aria-checked", "true");
+  const fileCheckboxes = page.getByRole("checkbox", { name: "Viewed", exact: true });
+  await expect(fileCheckboxes).toHaveCount(2);
+  await expect(fileCheckboxes.nth(0)).toHaveAttribute("aria-checked", "true");
+  await expect(fileCheckboxes.nth(1)).toHaveAttribute("aria-checked", "true");
+
+  await page.getByRole("checkbox", { name: "Mark Moved block as not viewed" }).click();
+  await expect(fileCheckboxes.nth(0)).toHaveAttribute("aria-checked", "false");
+  await expect(fileCheckboxes.nth(1)).toHaveAttribute("aria-checked", "false");
+});
+
 test.describe("900px viewport layout", () => {
   test.use({ viewport: { width: 900, height: 900 } });
 
@@ -295,6 +378,46 @@ test.describe(() => {
     await expect(sheet).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
+  });
+
+  test("overview attention toggle and group viewed toggle keep 44px phone tap targets without overlapping titles", async ({
+    page,
+  }) => {
+    await open(page, "#overview");
+    const appRow = page.locator("li").filter({ hasText: "App export" }).first();
+    const appLink = appRow.getByRole("link", { name: "App export" });
+    const attention = page.getByRole("button", { name: "A contract to check" });
+    const mechRow = page.locator("li").filter({ hasText: "File move and copy" }).first();
+    const mechLink = mechRow.getByRole("link", { name: "File move and copy" });
+    const viewed = page.getByRole("checkbox", { name: "Mark File move and copy as viewed" });
+
+    const [appLinkBox, attentionBox, mechLinkBox, viewedBox] = await Promise.all([
+      appLink.boundingBox(),
+      attention.boundingBox(),
+      mechLink.boundingBox(),
+      viewed.boundingBox(),
+    ]);
+    expect(attentionBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+    expect(viewedBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+    expect(appLinkBox).not.toBeNull();
+    expect(attentionBox).not.toBeNull();
+    expect(mechLinkBox).not.toBeNull();
+    expect(viewedBox).not.toBeNull();
+    const overlaps = (
+      a: { x: number; y: number; width: number; height: number },
+      b: { x: number; y: number; width: number; height: number },
+    ) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+    expect(overlaps(appLinkBox!, attentionBox!)).toBe(false);
+    expect(overlaps(mechLinkBox!, viewedBox!)).toBe(false);
+
+    // Clicking the Overview row summary text still opens the group via the stretched link.
+    const summaryBox = await appRow.getByText("changes name from alpha to beta").boundingBox();
+    expect(summaryBox).not.toBeNull();
+    await page.mouse.click(
+      summaryBox!.x + summaryBox!.width / 2,
+      summaryBox!.y + summaryBox!.height / 2,
+    );
+    await expect(page).toHaveURL(new RegExp(`${group(MIXED_GROUP_APP)}$`));
   });
 });
 

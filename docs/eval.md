@@ -49,6 +49,8 @@ cd <clone> && muse exec --session-id <sessionId> --disable-write --disable-shell
 
 `--repeat <n>` with `--keep` gives n sessions to compare. Delete the kept clones in your temp dir when you are done.
 
+Before adding a rule to `skills-next/comprehende/SKILL.md`, check whether a sharper `validate` diagnostic, `pregroup`/`digest` hint, or CLI `--help` line fixes the failure without lengthening the skill.
+
 ## CI artifacts
 
 The eval workflow uploads `eval/runs` as the artifact `eval-run`. `gh run download <run id> -D <dir>` puts each case at `<dir>/eval-run/<stamp>/<case>/`, or `<case>.t<n>/` for trial n of a `--repeat` run. Each case folder has `result.json`, plus `review.json`, `producer.md`, `packet.md`, `rubric.json`, and `site/` when that step ran. `scripts/eval/result.ts` defines the shape of `result.json` and `summary.json`.

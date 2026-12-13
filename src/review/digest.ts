@@ -1,7 +1,16 @@
+import {
+  bucketShowsFileCount,
+  DIFF_BUCKET_LABELS,
+  DIFF_BUCKET_ORDER,
+  type DiffBucketKind,
+  type DiffBucketStat,
+} from "../schema/buckets.ts";
 import { addedSymbols, lineDelta } from "../schema/hunk-meta.ts";
 import { formatStoredHunkRef } from "../schema/identity.ts";
 import { isLockfilePath } from "../schema/lockfile.ts";
 import type { DiffFile, FileStatus } from "../schema/types.ts";
+
+export { bucketShowsFileCount, DIFF_BUCKET_LABELS, type DiffBucketKind, type DiffBucketStat };
 
 export type DigestKind = "logic" | "test" | "docs" | "generated" | "rename" | "copy" | "move";
 
@@ -387,10 +396,70 @@ function isMechanicalKind(kind: DigestKind): boolean {
 }
 
 /** Mechanical files go to the draft `mechanical` group; a replaced file and its replacement do not. */
-export function isMechanicalFile(file: DigestFile): boolean {
+export function isMechanicalFile(
+  file: Pick<DigestFile, "kind" | "replaces" | "replacedBy">,
+): boolean {
   return (
     isMechanicalKind(file.kind) && file.replaces === undefined && file.replacedBy === undefined
   );
+}
+
+/** Collapse deterministic digest kinds into human-scannable buckets. */
+export function fileBucket(
+  file: Pick<DigestFile, "path" | "kind" | "replaces" | "replacedBy">,
+): DiffBucketKind {
+  if (isLockfilePath(file.path) || isMechanicalFile(file)) {
+    return "mechanical";
+  }
+  if (file.kind === "test") {
+    return "tests";
+  }
+  if (file.kind === "docs") {
+    return "docs";
+  }
+  return "code";
+}
+
+/** Bucket totals in fixed display order, omitting empty buckets. */
+export function summarizeBuckets(
+  files: readonly Pick<
+    DigestFile,
+    "path" | "kind" | "added" | "removed" | "replaces" | "replacedBy"
+  >[],
+): DiffBucketStat[] {
+  const totals = new Map<DiffBucketKind, DiffBucketStat>();
+  for (const file of files) {
+    const bucket = fileBucket(file);
+    const entry = totals.get(bucket) ?? { bucket, files: 0, added: 0, removed: 0 };
+    entry.files += 1;
+    entry.added += file.added;
+    entry.removed += file.removed;
+    totals.set(bucket, entry);
+  }
+  const result: DiffBucketStat[] = [];
+  for (const bucket of DIFF_BUCKET_ORDER) {
+    const entry = totals.get(bucket);
+    if (entry !== undefined && entry.files > 0) {
+      result.push(entry);
+    }
+  }
+  return result;
+}
+
+/** Compact single-line summary of non-empty buckets for digest output. */
+export function formatBucketStats(buckets: readonly DiffBucketStat[]): string | undefined {
+  if (buckets.length === 0) {
+    return undefined;
+  }
+  return buckets
+    .map((entry) => {
+      const label = DIFF_BUCKET_LABELS[entry.bucket];
+      if (bucketShowsFileCount(entry)) {
+        return `${label} ${entry.files} ${entry.files === 1 ? "file" : "files"}`;
+      }
+      return `${label} +${entry.added}/-${entry.removed}`;
+    })
+    .join(" · ");
 }
 
 function isPureRename(file: DigestFile): boolean {
@@ -484,7 +553,8 @@ export function formatDigest(
 ): string {
   const files = digest.files.length;
   const header = `# Digest ${range} — ${files} file${files === 1 ? "" : "s"}, ${digest.totalHunks} hunk${digest.totalHunks === 1 ? "" : "s"}`;
-  const lines = [header, ...preface];
+  const buckets = formatBucketStats(summarizeBuckets(digest.files));
+  const lines = [header, ...preface, ...(buckets === undefined ? [] : [`buckets: ${buckets}`])];
   const printed = new Set<DigestDir>();
   for (const file of digest.files) {
     const dir = digestDirOf(digest, file.path);
