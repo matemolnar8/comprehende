@@ -101,13 +101,14 @@ export function BriefField(props: {
 
 const motion = "duration-[var(--motion)] ease-[var(--motion-ease)]";
 
-/** The toggle of a collapsed brief block, such as Sources. Put it in the block's heading. */
+/** The toggle of a collapsed section, such as Sources or the comment prompt. */
 export function DisclosureToggle(props: {
   label: string;
-  count: number;
+  count?: number;
   open: boolean;
   controls: string;
   onToggle: () => void;
+  className?: string;
 }) {
   return (
     <button
@@ -115,6 +116,7 @@ export function DisclosureToggle(props: {
       className={cn(
         "flex items-center gap-1 rounded-sm border-0 bg-transparent p-0 text-left text-inherit outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
         motion,
+        props.className,
       )}
       aria-expanded={props.open}
       aria-controls={props.open ? props.controls : undefined}
@@ -129,9 +131,11 @@ export function DisclosureToggle(props: {
         )}
       />
       <span>{props.label}</span>
-      <Badge variant="neutral" size="sm" className="ml-0.5 tabular-nums">
-        {props.count}
-      </Badge>
+      {props.count !== undefined ? (
+        <Badge variant="neutral" size="sm" className="ml-0.5 tabular-nums">
+          {props.count}
+        </Badge>
+      ) : null}
     </button>
   );
 }

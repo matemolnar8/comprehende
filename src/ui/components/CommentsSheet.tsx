@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { MessageSquareTextIcon, Trash2Icon } from "lucide-react";
 import type { ReviewMeta } from "../api.ts";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { Segmented, SegmentedItem } from "@/components/ui/segmented.tsx";
 import {
   Sheet,
   SheetContent,
@@ -14,10 +15,16 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/utils.ts";
 import { useReviewComments } from "../lib/ReviewCommentsProvider.tsx";
-import { commentLabel, commentsPrompt } from "../lib/review-comments.ts";
+import {
+  commentLabel,
+  commentsPrompt,
+  readStoredCommentsPromptMode,
+  writeStoredCommentsPromptMode,
+  type CommentsPromptMode,
+} from "../lib/review-comments.ts";
 import { AskAgent } from "./AskAgent.tsx";
 import { CommentBody } from "./CommentPin.tsx";
-import { labelText } from "./Kicker.tsx";
+import { DisclosureToggle, labelText } from "./Kicker.tsx";
 
 /**
  * The user's comments in one list, sent to a coding agent as one prompt. The button shows once
@@ -26,10 +33,17 @@ import { labelText } from "./Kicker.tsx";
 export function CommentsSheet(props: { meta: ReviewMeta; triggerClassName?: string }) {
   const { comments, remove, clear } = useReviewComments();
   const [open, setOpen] = useState(false);
+  const [showPrompt, setShowPrompt] = useState(false);
+  const [promptMode, setPromptMode] = useState<CommentsPromptMode>(readStoredCommentsPromptMode);
+  const promptId = useId();
   if (comments.length === 0 && !open) {
     return null;
   }
-  const prompt = commentsPrompt(props.meta, comments);
+  const selectPromptMode = (next: CommentsPromptMode) => {
+    setPromptMode(next);
+    writeStoredCommentsPromptMode(next);
+  };
+  const prompt = commentsPrompt(props.meta, comments, promptMode);
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <Tooltip>
@@ -88,12 +102,41 @@ export function CommentsSheet(props: { meta: ReviewMeta; triggerClassName?: stri
         </ol>
         {comments.length > 0 ? (
           <>
-            <details className="border-t border-border px-4 py-2 text-xs">
-              <summary className="cursor-pointer text-muted-foreground">Prompt</summary>
-              <pre className="mt-2 max-h-56 overflow-auto rounded-md bg-muted p-2 font-mono text-[11px] whitespace-pre-wrap">
-                {prompt}
-              </pre>
-            </details>
+            <div className="border-t border-border px-4 py-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <DisclosureToggle
+                  label="Prompt"
+                  open={showPrompt}
+                  controls={promptId}
+                  onToggle={() => setShowPrompt((value) => !value)}
+                  className="py-0.5 text-muted-foreground"
+                />
+                <Segmented label="Prompt format" size="sm">
+                  <SegmentedItem
+                    active={promptMode === "full"}
+                    onClick={() => selectPromptMode("full")}
+                    hint="Include instructions and git pin"
+                  >
+                    Full
+                  </SegmentedItem>
+                  <SegmentedItem
+                    active={promptMode === "comments"}
+                    onClick={() => selectPromptMode("comments")}
+                    hint="Only the comments and where each was made"
+                  >
+                    Comments only
+                  </SegmentedItem>
+                </Segmented>
+              </div>
+              {showPrompt ? (
+                <pre
+                  id={promptId}
+                  className="mt-2 max-h-56 overflow-auto rounded-md bg-muted p-2 font-mono text-[11px] whitespace-pre-wrap"
+                >
+                  {prompt}
+                </pre>
+              ) : null}
+            </div>
             <div className="flex items-center justify-between gap-2 border-t border-border p-4">
               <Button
                 type="button"

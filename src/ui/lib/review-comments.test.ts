@@ -4,6 +4,7 @@ import {
   commentsPrompt,
   lineCommentsOn,
   lineTargetFromRange,
+  parseCommentsPromptMode,
   parseStoredComments,
   type ReviewComment,
 } from "./review-comments.ts";
@@ -56,6 +57,7 @@ const comments: ReviewComment[] = [
 describe("commentsPrompt", () => {
   it("pins the change, lists each comment with where it points, and resolves citations", () => {
     const prompt = commentsPrompt(review, comments);
+    assert.equal(prompt, commentsPrompt(review, comments, "full"));
     assert.match(prompt, /If this change is mine, fix each comment in the code\./);
     assert.match(prompt, /post each comment where the change is under review/);
     assert.ok(prompt.includes(`git diff --find-renames ${baseSha} ${headSha}`));
@@ -67,6 +69,40 @@ describe("commentsPrompt", () => {
         "### 3. 02 Cart totals · Risk\n\n> Totals now round per line [#7](https://example.com/issues/7).\n> Old orders keep the old sum chat.\n\nAdd a test for an old order.",
       ),
     );
+  });
+
+  it("omits preamble, instructions, and git pin in comments-only mode", () => {
+    const prompt = commentsPrompt(review, comments, "comments");
+    assert.equal(
+      prompt,
+      [
+        "### 1. `src/cart.ts:10-12`",
+        "",
+        "Rename `total` to `subtotal`.",
+        "",
+        "### 2. `src/old.ts:4 (base)`",
+        "",
+        "Why remove this guard?",
+        "",
+        "### 3. 02 Cart totals · Risk",
+        "",
+        "> Totals now round per line [#7](https://example.com/issues/7).",
+        "> Old orders keep the old sum chat.",
+        "",
+        "Add a test for an old order.",
+      ].join("\n"),
+    );
+    assert.equal(commentsPrompt(review, [], "comments"), "");
+  });
+});
+
+describe("parseCommentsPromptMode", () => {
+  it("defaults missing or unknown values to full and accepts comments", () => {
+    assert.equal(parseCommentsPromptMode(null), "full");
+    assert.equal(parseCommentsPromptMode(""), "full");
+    assert.equal(parseCommentsPromptMode("full"), "full");
+    assert.equal(parseCommentsPromptMode("brief"), "full");
+    assert.equal(parseCommentsPromptMode("comments"), "comments");
   });
 });
 

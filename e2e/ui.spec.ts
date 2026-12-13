@@ -168,6 +168,64 @@ test("line numbers stay aligned where they gain a digit", async ({ page }) => {
   ).toBe(true);
 });
 
+test("comments prompt switches between full and comments-only and sticks across reloads", async ({
+  context,
+  page,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await open(page, group(MIXED_GROUP_APP));
+  await page.getByRole("button", { name: /^Comment on .*· Why$/ }).click();
+  await page.keyboard.type("Keep the fallback path covered.");
+  await page.getByRole("button", { name: "Add comment" }).click();
+
+  await page.getByRole("button", { name: "Your comments: 1" }).click();
+  const sheet = page.getByRole("dialog", { name: "Your comments" });
+  const full = sheet.getByRole("button", { name: "Full", exact: true });
+  const commentsOnly = sheet.getByRole("button", { name: "Comments only", exact: true });
+  const send = sheet.getByRole("button", { name: "Send to agent with your comments" });
+  await expect(full).toHaveAttribute("aria-pressed", "true");
+  await expect(commentsOnly).toHaveAttribute("aria-pressed", "false");
+
+  await sheet.getByRole("button", { name: "Prompt", exact: true }).click();
+  const preview = sheet.locator("pre");
+  await expect(preview).toContainText("I reviewed this git change");
+  await expect(preview).toContainText("## Pin");
+  await expect(preview).toContainText("Keep the fallback path covered.");
+
+  await send.click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toContain("I reviewed this git change");
+  const copiedFull = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copiedFull).toContain("## Pin");
+  expect(copiedFull).toContain("Keep the fallback path covered.");
+
+  await commentsOnly.click();
+  await expect(full).toHaveAttribute("aria-pressed", "false");
+  await expect(commentsOnly).toHaveAttribute("aria-pressed", "true");
+  await expect(preview).not.toContainText("I reviewed this git change");
+  await expect(preview).not.toContainText("## Pin");
+  await expect(preview).not.toContainText("## Comments");
+  await expect(preview).toContainText("### 1.");
+  await expect(preview).toContainText("Keep the fallback path covered.");
+
+  await send.click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/^### 1\. /);
+  const copiedOnly = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copiedOnly).not.toContain("I reviewed this git change");
+  expect(copiedOnly).not.toContain("## Pin");
+  expect(copiedOnly).not.toContain("## Comments");
+  expect(copiedOnly).toContain("Keep the fallback path covered.");
+
+  await page.reload();
+  await expect(page.locator('[aria-busy="false"]').first()).toBeVisible();
+  await page.getByRole("button", { name: "Your comments: 1" }).click();
+  await expect(commentsOnly).toHaveAttribute("aria-pressed", "true");
+  await sheet.getByRole("button", { name: "Prompt", exact: true }).click();
+  await expect(preview).not.toContainText("I reviewed this git change");
+  await expect(preview).toContainText("Keep the fallback path covered.");
+});
+
 test.describe("900px viewport layout", () => {
   test.use({ viewport: { width: 900, height: 900 } });
 
