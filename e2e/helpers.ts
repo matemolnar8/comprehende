@@ -65,3 +65,30 @@ export function frames(page: Page, count: number): Promise<void> {
     count,
   );
 }
+
+/** Pierre renders plain text synchronously and highlights in a Shiki worker; wait for every container's tokens. */
+export async function waitForCode(page: Page, selector = "diffs-container"): Promise<void> {
+  await page.waitForFunction((sel) => {
+    const containers = [...document.querySelectorAll(sel)];
+    if (containers.length === 0) {
+      return false;
+    }
+    return containers.every((host) => {
+      const root = host.shadowRoot ?? host;
+      if (root.querySelector("[data-line]") === null) {
+        return false;
+      }
+      const styles = new Set<string>();
+      for (const span of root.querySelectorAll("[data-line] span[style]")) {
+        const style = span.getAttribute("style");
+        if (style) {
+          styles.add(style);
+        }
+        if (styles.size >= 2) {
+          return true;
+        }
+      }
+      return false;
+    });
+  }, selector);
+}
