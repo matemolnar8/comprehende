@@ -4,6 +4,7 @@ import { joinBlocks, pinBlock } from "../../api/agent-md.ts";
 import type { ApiReview } from "../../api/types.ts";
 import { SOURCE_HREF_PREFIX, sourceUrl } from "../../schema/source.ts";
 import type { Source } from "../../schema/types.ts";
+import { readKey, writeKey } from "./storage.ts";
 
 const LineTarget = z.object({
   kind: z.literal("lines"),
@@ -95,12 +96,29 @@ export function commentLabel(target: CommentTarget): string {
   return target.kind === "lines" ? lineTargetLabel(target) : target.label;
 }
 
-/** One prompt that hands every comment to a coding agent. Forge steps stay with the agent. */
+export type CommentsPromptMode = "full" | "comments";
+
+export const COMMENTS_PROMPT_MODE_STORAGE_KEY = "comprehende.comments-prompt-mode";
+
+export function parseCommentsPromptMode(raw: string | null): CommentsPromptMode {
+  return raw === "comments" ? "comments" : "full";
+}
+
+export function readStoredCommentsPromptMode(): CommentsPromptMode {
+  return parseCommentsPromptMode(readKey(localStorage, COMMENTS_PROMPT_MODE_STORAGE_KEY));
+}
+
+export function writeStoredCommentsPromptMode(mode: CommentsPromptMode): void {
+  writeKey(localStorage, COMMENTS_PROMPT_MODE_STORAGE_KEY, mode);
+}
+
+/** One prompt that hands every comment to a coding agent. Forge steps stay with the agent. In `"comments"` mode, omits instructions and pin. */
 export function commentsPrompt(
   review: Pick<ApiReview, "repo" | "resolved" | "commits"> & {
     document: { sources?: readonly Source[] };
   },
   comments: readonly ReviewComment[],
+  mode: CommentsPromptMode = "full",
 ): string {
   const sources = review.document.sources ?? [];
   const items = comments.map((comment, i) => {
@@ -111,6 +129,9 @@ export function commentsPrompt(
       comment.body.trim(),
     ]);
   });
+  if (mode === "comments") {
+    return joinBlocks(items);
+  }
   return joinBlocks([
     "I reviewed this git change and wrote the comments below. Act on them.",
     [
