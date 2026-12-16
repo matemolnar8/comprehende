@@ -1,6 +1,7 @@
 import { useId, useState, type ReactNode } from "react";
 import { sourceUrl } from "../../schema/source.ts";
 import type { Source } from "../../schema/types.ts";
+import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible.tsx";
 import { cn } from "@/lib/utils.ts";
 import { partColor, type Part } from "../lib/parts.ts";
 import { SOURCE_KIND_ICON, SOURCE_KIND_LABEL } from "../lib/source-display.ts";
@@ -32,7 +33,6 @@ export function SourceList(props: {
   });
   const [open, setOpen] = useState(false);
   const headingId = useId();
-  const listId = useId();
   if (rows.length === 0 && trailing === undefined) {
     return null;
   }
@@ -40,28 +40,24 @@ export function SourceList(props: {
   return (
     <section className={cn(blockGap, className)} aria-labelledby={headingId}>
       {rows.length > 0 ? (
-        <h2 id={headingId} className={cn(labelText, open && "mb-1")}>
-          <DisclosureToggle
-            label="Sources"
-            count={rows.length}
-            open={open}
-            controls={listId}
-            onToggle={() => setOpen((value) => !value)}
-          />
-        </h2>
-      ) : null}
-      {open && rows.length > 0 ? (
-        <ul id={listId} className={cn(briefRows, styles.scroll)}>
-          {rows.map((source) => (
-            <SourceRow
-              key={source.id}
-              source={source}
-              strand={mixed ? parts.find((part) => part.title === source.part) : undefined}
-              onOpenSource={onOpenSource}
-              selectionForSource={selectionForSource}
-            />
-          ))}
-        </ul>
+        <Collapsible open={open} onOpenChange={setOpen}>
+          <h2 id={headingId} className={cn(labelText, open && "mb-1")}>
+            <DisclosureToggle label="Sources" count={rows.length} />
+          </h2>
+          <CollapsibleContent>
+            <ul className={cn(briefRows, styles.scroll)}>
+              {rows.map((source) => (
+                <SourceRow
+                  key={source.id}
+                  source={source}
+                  strand={mixed ? parts.find((part) => part.title === source.part) : undefined}
+                  onOpenSource={onOpenSource}
+                  selectionForSource={selectionForSource}
+                />
+              ))}
+            </ul>
+          </CollapsibleContent>
+        </Collapsible>
       ) : null}
       {trailing !== undefined ? (
         <div className={cn("flex flex-col gap-1", rows.length > 0 && "mt-1.5")}>{trailing}</div>

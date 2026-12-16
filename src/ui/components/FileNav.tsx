@@ -29,7 +29,7 @@ import { readingStatus } from "../lib/reading-progress.ts";
 import { isPureRelocation, relocationWord } from "../lib/relocation.ts";
 import { useScrollEdges } from "../lib/scroll-edges.ts";
 import { DiffStat } from "./DiffStat.tsx";
-import { Kbd } from "./Kbd.tsx";
+import { Kbd, KbdGroup } from "./Kbd.tsx";
 import { labelText, scrollFade, splitStacked } from "./Kicker.tsx";
 import { ReadingMark } from "./ReadingMark.tsx";
 
@@ -271,8 +271,10 @@ function FilesHeading(props: { count: number; className?: string }) {
       </TooltipTrigger>
       <TooltipContent className="flex items-center gap-1.5">
         Next and previous file
-        <Kbd>j</Kbd>
-        <Kbd>k</Kbd>
+        <KbdGroup>
+          <Kbd>j</Kbd>
+          <Kbd>k</Kbd>
+        </KbdGroup>
       </TooltipContent>
     </Tooltip>
   );

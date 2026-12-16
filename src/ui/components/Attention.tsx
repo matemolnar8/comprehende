@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type ComponentProps } from "react";
 import {
   ChevronDownIcon,
   FileSignatureIcon,
@@ -104,46 +104,48 @@ export function AttentionMark(props: { kind: AttentionKind; side?: "top" | "righ
 }
 
 /** Interactive attention mark for Overview rows: toggles a collapsed-by-default inline preview. */
-export function AttentionToggle(props: {
+export function AttentionToggle({
+  kind,
+  open,
+  className,
+  ...props
+}: {
   kind: AttentionKind;
   open: boolean;
-  controls: string;
-  onToggle: () => void;
-}) {
-  const title = ATTENTION_TITLES[props.kind];
-  const Icon = ATTENTION_ICONS[props.kind];
+} & Omit<ComponentProps<"button">, "children">) {
+  const title = ATTENTION_TITLES[kind];
+  const Icon = ATTENTION_ICONS[kind];
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <button
           type="button"
-          aria-expanded={props.open}
-          aria-controls={props.open ? props.controls : undefined}
           aria-label={title}
-          onClick={props.onToggle}
-          className="group/att relative z-10 inline-flex h-5 shrink-0 items-center border-0 bg-transparent p-0 text-xs font-medium text-warn outline-none focus-visible:ring-2 focus-visible:ring-ring/50 max-[799px]:min-h-11"
+          className={cn(
+            "group/att relative z-10 inline-flex h-5 shrink-0 items-center border-0 bg-transparent p-0 text-xs font-medium text-warn outline-none focus-visible:ring-2 focus-visible:ring-ring/50 max-[799px]:min-h-11",
+            className,
+          )}
+          {...props}
         >
           <span
             className={cn(
               "inline-flex items-center gap-1 rounded-sm px-1 py-0.5 transition-colors duration-[var(--motion)] ease-[var(--motion-ease)] group-hover/att:bg-warn/10",
-              props.open && "bg-warn/10",
+              open && "bg-warn/10",
             )}
           >
             <Icon aria-hidden className="size-3.5 shrink-0" />
-            <span>{ATTENTION_SHORT[props.kind]}</span>
+            <span>{ATTENTION_SHORT[kind]}</span>
             <ChevronDownIcon
               aria-hidden
               className={cn(
                 "size-3 shrink-0 opacity-70 transition-transform duration-[var(--motion)] ease-[var(--motion-ease)]",
-                !props.open && "-rotate-90",
+                !open && "-rotate-90",
               )}
             />
           </span>
         </button>
       </TooltipTrigger>
-      <TooltipContent>
-        {props.open ? `Hide ${title.toLowerCase()}` : `${title} — preview`}
-      </TooltipContent>
+      <TooltipContent>{open ? `Hide ${title.toLowerCase()}` : `${title} — preview`}</TooltipContent>
     </Tooltip>
   );
 }

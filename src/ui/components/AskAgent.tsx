@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ChevronDownIcon, SparkleIcon } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
+import { ButtonGroup } from "@/components/ui/button-group.tsx";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -74,13 +75,13 @@ export function AskAgent(props: { prompt: string; scope: keyof typeof ASK_ABOUT 
   const main = {
     size: "sm",
     variant,
-    className: cn(!question && "rounded-r-none", tone),
+    className: tone,
     // The short question label leans on its row; a screen reader hears the full one.
     "aria-label": copied ? COPIED : `${question ? ASK_LABEL : LABELS[props.scope]} ${about}`,
   } as const;
 
   return (
-    <div className="flex shrink-0" data-cta="ask">
+    <ButtonGroup className="shrink-0" data-cta="ask">
       <Tooltip>
         <TooltipTrigger asChild>
           {link === null ? (
@@ -114,7 +115,7 @@ export function AskAgent(props: { prompt: string; scope: keyof typeof ASK_ABOUT 
               type="button"
               size="sm"
               variant={variant}
-              className={cn("-ml-px rounded-l-none px-1.5 has-[>svg]:px-1.5", tone)}
+              className={cn("px-1.5 has-[>svg]:px-1.5", tone)}
               aria-label="Choose where to ask"
             >
               <ChevronDownIcon aria-hidden className="size-3.5" />
@@ -140,6 +141,6 @@ export function AskAgent(props: { prompt: string; scope: keyof typeof ASK_ABOUT 
           </DropdownMenuContent>
         </DropdownMenu>
       )}
-    </div>
+    </ButtonGroup>
   );
 }

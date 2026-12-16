@@ -11,10 +11,10 @@ import { copyText } from "../lib/copy-text.ts";
 import { readingStatus, reviewReadingPaths } from "../lib/reading-progress.ts";
 import { reviewRef } from "../lib/review-ref.ts";
 import { waitCopy } from "../lib/wait.ts";
-import { cn } from "@/lib/utils.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { Segmented, SegmentedItem } from "@/components/ui/segmented.tsx";
 import { Separator } from "@/components/ui/separator.tsx";
+import { Toggle } from "@/components/ui/toggle.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 import type { Selection } from "../lib/selection.ts";
 import { GroupNav, NextTitle } from "./GroupNav.tsx";
@@ -143,21 +143,15 @@ function WrapButton(props: { wrap: boolean; onWrap: () => void }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button
+        <Toggle
           size="sm"
-          variant="ghost"
-          aria-pressed={props.wrap}
-          onClick={props.onWrap}
-          className={cn(
-            "[&_svg]:size-3.5",
-            props.wrap
-              ? "bg-accent text-foreground"
-              : "text-muted-foreground hover:text-foreground",
-          )}
+          pressed={props.wrap}
+          onPressedChange={props.onWrap}
+          className="gap-1.5 px-2.5 text-muted-foreground hover:bg-accent hover:text-foreground aria-pressed:text-foreground [&_svg:not([class*='size-'])]:size-3.5"
         >
           <WrapTextIcon />
           Wrap
-        </Button>
+        </Toggle>
       </TooltipTrigger>
       <TooltipContent>
         <HintWithKey text="Wrap long lines" shortcut="w" />

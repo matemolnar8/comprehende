@@ -15,6 +15,7 @@ import { useMarkdownView } from "../lib/markdown-view.ts";
 import { waitCopy } from "../lib/wait.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { Segmented, SegmentedItem } from "@/components/ui/segmented.tsx";
+import { Separator } from "@/components/ui/separator.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 import { ArrowLeftIcon } from "lucide-react";
 import { Kbd } from "./Kbd.tsx";
@@ -165,7 +166,10 @@ export function Inspector(props: {
           </Control>
           {image ? null : (
             <>
-              <span aria-hidden className="h-5 w-px bg-border max-[800px]:mb-1.5" />
+              <Separator
+                orientation="vertical"
+                className="data-[orientation=vertical]:h-5 max-[800px]:mb-1.5"
+              />
               <Control caption="Mode">
                 <Segmented label="Mode">
                   <SegmentedItem
@@ -188,7 +192,10 @@ export function Inspector(props: {
           )}
           {markdown ? (
             <>
-              <span aria-hidden className="h-5 w-px bg-border max-[800px]:mb-1.5" />
+              <Separator
+                orientation="vertical"
+                className="data-[orientation=vertical]:h-5 max-[800px]:mb-1.5"
+              />
               <Control caption="View">
                 <MarkdownViewControl />
               </Control>

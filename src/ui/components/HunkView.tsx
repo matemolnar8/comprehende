@@ -203,15 +203,15 @@ export function HunkView(props: {
             <Button
               type="button"
               variant="ghost"
-              size="icon-sm"
-              className="size-6 text-muted-foreground"
+              size="icon-xs"
+              className="text-muted-foreground [&_svg:not([class*='size-'])]:size-4"
               aria-expanded={!collapsed}
               aria-controls={bodyId}
               aria-label={collapsed ? "Expand file" : "Collapse file"}
               onClick={() => setCollapsed((value) => !value)}
             >
               <ChevronDownIcon
-                className={cn("size-4 transition-transform", motion, collapsed && "-rotate-90")}
+                className={cn("transition-transform", motion, collapsed && "-rotate-90")}
               />
             </Button>
           )}
@@ -266,11 +266,11 @@ export function HunkView(props: {
             <Button
               type="button"
               variant="ghost"
-              size="sm"
-              className="hidden h-6 shrink-0 px-1.5 font-normal text-muted-foreground hover:text-foreground min-[800px]:inline-flex @max-[36rem]/card:-ml-1.5"
+              size="xs"
+              className="hidden shrink-0 font-normal text-muted-foreground hover:text-foreground min-[800px]:inline-flex @max-[36rem]/card:-ml-1.5 [&_svg:not([class*='size-'])]:size-3.5"
               onClick={() => onOpen(file.path)}
             >
-              <Maximize2Icon className="size-3.5" />
+              <Maximize2Icon />
               Open file
             </Button>
             <div className="contents min-[800px]:ml-auto min-[800px]:flex min-[800px]:shrink-0 min-[800px]:items-center min-[800px]:gap-4">

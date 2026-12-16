@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import type { Questions } from "../../schema/types.ts";
+import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible.tsx";
 import { cn } from "@/lib/utils.ts";
 import { askAgentPrompt } from "../lib/agent-prompt.ts";
 import { useNarrow } from "../lib/narrow.ts";
@@ -20,12 +21,11 @@ export function QuestionList(props: { groupId: string; questions: Questions }) {
   const narrow = useNarrow();
   const [open, setOpen] = useState(false);
   const headingId = useId();
-  const listId = useId();
   if (questions.length === 0) {
     return null;
   }
   const list = (
-    <ul id={listId} className={briefRows}>
+    <ul className={briefRows}>
       {questions.map((question, i) => (
         <li
           key={i}
@@ -46,16 +46,12 @@ export function QuestionList(props: { groupId: string; questions: Questions }) {
   }
   return (
     <section className={blockGap} aria-labelledby={headingId}>
-      <h2 id={headingId} className={cn(labelText, open && "mb-1")}>
-        <DisclosureToggle
-          label="Questions"
-          count={questions.length}
-          open={open}
-          controls={listId}
-          onToggle={() => setOpen((value) => !value)}
-        />
-      </h2>
-      {open ? list : null}
+      <Collapsible open={open} onOpenChange={setOpen}>
+        <h2 id={headingId} className={cn(labelText, open && "mb-1")}>
+          <DisclosureToggle label="Questions" count={questions.length} />
+        </h2>
+        <CollapsibleContent>{list}</CollapsibleContent>
+      </Collapsible>
     </section>
   );
 }
