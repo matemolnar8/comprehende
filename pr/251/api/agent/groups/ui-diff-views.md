@@ -27,23 +27,32 @@ base (merge-base)  48139876b4b575d08688c0b0eb621d124ffc153a
 
 head               e19d671fe9e68aa7e7ee892a6a9ad159d40eecec
 
-Named refs at pin: origin/main ... HEAD
+Named refs at pin: origin/main ... origin/t3/halve-skill-code-length
 
 Read the diff:
 
 git diff --find-renames 48139876b4b575d08688c0b0eb621d124ffc153a e19d671fe9e68aa7e7ee892a6a9ad159d40eecec
 
-Review concern 02 of 11: Synced .agents skill copies (`skill-synced-copies`)
+Review concern 12 of 13: Simplify diff, media, and pin views (`ui-diff-views`)
 
-Part: skill
+Part: Codebase
 
 The what:
 
-Safe to skip: exact output of pnpm sync:skill copying skills-next/comprehende/ into .agents/skills/comprehende/ (verified by pnpm check:skill).
+Consolidates `CommentPin` and `FocusBar` into `NotePin.tsx`, inlines `markdown-rows.ts` into `MarkdownDiff.tsx` and `ImageDiff.module.css` into `ImageDiff.tsx`, and wires `HunkView` and `Inspector` to `useReview`. `PierreDiff.tsx` wraps `PierreFile` directly in `memo` and updates consolidated imports.
+
+Depends on:
+- 09 Replace UI providers with ReviewProvider and stores (`ui-state-and-stores`)
+- 10 Consolidate UI utility and worker modules (`ui-lib-consolidation`)
+- 11 Simplify UI shell, briefs, and catalogue (`ui-chrome-and-catalogue`)
 
 Hunk refs for this concern:
-- .agents/skills/comprehende/SKILL.md
-- .agents/skills/comprehende/references/example.md
-- .agents/skills/comprehende/references/powershell.md
-- .agents/skills/comprehende/references/refresh.md
-- .agents/skills/comprehende/references/theme.md
+- src/ui/PierreDiff.tsx
+- src/ui/components/NotePin.tsx
+- src/ui/components/CommentPin.tsx
+- src/ui/components/FocusBar.tsx
+- src/ui/components/HunkView.tsx
+- src/ui/components/ImageDiff.tsx
+- src/ui/components/ImageDiff.module.css
+- src/ui/components/MarkdownDiff.tsx
+- src/ui/components/Inspector.tsx

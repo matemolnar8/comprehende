@@ -27,39 +27,40 @@ base (merge-base)  48139876b4b575d08688c0b0eb621d124ffc153a
 
 head               e19d671fe9e68aa7e7ee892a6a9ad159d40eecec
 
-Named refs at pin: origin/main ... HEAD
+Named refs at pin: origin/main ... origin/t3/halve-skill-code-length
 
 Read the diff:
 
 git diff --find-renames 48139876b4b575d08688c0b0eb621d124ffc153a e19d671fe9e68aa7e7ee892a6a9ad159d40eecec
 
-Review concern 04 of 11: Schema consolidation and types (`schema-layer`)
+Review concern 06 of 13: Consolidate review coverage and drafts (`review-consolidation`)
 
-Part: codebase
+Part: Codebase
 
 The what:
 
-Keeps src/schema/types.ts to pure types and constants, moves runtime helpers into cohesive image.ts, lockfile.ts, and hunk-meta.ts modules, and folds parse.ts into review.ts.
+Merges `anchors.ts` and `pins.ts` into `coverage.ts`, `size.ts` and `skeleton.ts` into `draft.ts`, and `write.ts` into `load.ts`, while refactoring `batch.ts`, `digest.ts`, `refresh.ts`, and `show.ts` into smaller helpers. Paired review unit and property tests update their imports.
 
 Depends on:
-- 03 Adopt culori and pngjs codecs (`culori-pngjs-deps`)
+- 04 Consolidate schema parsers and metadata (`schema-consolidation`)
+- 05 Consolidate git diff, blob, and blame (`git-consolidation`)
 
 Hunk refs for this concern:
-- src/schema/anchor.ts
-- src/schema/blame-runs.ts
-- src/schema/blame-runs.test.ts
-- src/schema/buckets.ts
-- src/schema/cli-pin.ts
-- src/schema/hunk-meta.ts
-- src/schema/identity.ts
-- src/schema/image-diff.ts
-- src/schema/image.ts
-- src/schema/image.test.ts
-- src/schema/lockfile.ts
-- src/schema/parse.ts
-- src/schema/parse.test.ts
-- src/schema/review.ts
-- src/schema/skill-structure.ts
-- src/schema/skill-sync.ts
-- src/schema/source.ts
-- src/schema/types.ts
+- src/review/anchors.ts
+- src/review/anchors.test.ts
+- src/review/batch.ts
+- src/review/coverage.ts
+- src/review/coverage-refresh.pbt.test.ts
+- src/review/digest.ts
+- src/review/draft.ts
+- src/review/load.ts
+- src/review/pins.ts
+- src/review/pins.test.ts
+- src/review/refresh.ts
+- src/review/refresh.test.ts
+- src/review/show.ts
+- src/review/size.ts
+- src/review/size.test.ts
+- src/review/skeleton.ts
+- src/review/skeleton.test.ts
+- src/review/write.ts

@@ -27,38 +27,37 @@ base (merge-base)  48139876b4b575d08688c0b0eb621d124ffc153a
 
 head               e19d671fe9e68aa7e7ee892a6a9ad159d40eecec
 
-Named refs at pin: origin/main ... HEAD
+Named refs at pin: origin/main ... origin/t3/halve-skill-code-length
 
 Read the diff:
 
 git diff --find-renames 48139876b4b575d08688c0b0eb621d124ffc153a e19d671fe9e68aa7e7ee892a6a9ad159d40eecec
 
-Review concern 10 of 11: Pierre, Markdown, and image diff engines (`ui-diff-engines`)
+Review concern 04 of 13: Consolidate schema parsers and metadata (`schema-consolidation`)
 
-Part: codebase
+Part: Codebase
 
 The what:
 
-Removes the redundant StableFileDiff wrapper in PierreDiff.tsx and consolidates hunk-gap, image-stage/pixel-diff, and markdown-rows helpers while preserving formatted shadow-DOM CSS and why-comments.
-
-Depends on:
-- 09 UI context, stores, and navigation libs (`ui-state-stores`)
+Merges `parse.ts` into `review.ts`, `blame-runs.ts` and `buckets.ts` into `hunk-meta.ts`, and `image-diff.ts` into `image.ts`, while tightening schema helpers, skill checkers, and `src/package-root.ts`. Paired schema unit tests update their import paths.
 
 Hunk refs for this concern:
-- src/ui/PierreDiff.tsx
-- src/ui/lib/focus.ts
-- src/ui/lib/focus.test.ts
-- src/ui/lib/focus-markdown.pbt.test.ts
-- src/ui/lib/hunk-gaps.ts
-- src/ui/lib/group-files.ts
-- src/ui/lib/relocation.ts
-- src/ui/lib/file-nav.ts
-- src/ui/lib/image-loader.ts
-- src/ui/lib/image-stage.ts
-- src/ui/lib/image-stage.test.ts
-- src/ui/lib/near-viewport.ts
-- src/ui/lib/pixel-diff.ts
-- src/ui/lib/pixel-diff.worker.ts
-- src/ui/lib/markdown-diff.ts
-- src/ui/lib/markdown-rows.ts
-- src/ui/lib/markdown.worker.ts
+- src/package-root.ts
+- src/schema/anchor.ts
+- src/schema/blame-runs.ts
+- src/schema/blame-runs.test.ts
+- src/schema/buckets.ts
+- src/schema/cli-pin.ts
+- src/schema/hunk-meta.ts
+- src/schema/identity.ts
+- src/schema/image.ts
+- src/schema/image-diff.ts
+- src/schema/image.test.ts
+- src/schema/lockfile.ts
+- src/schema/parse.ts
+- src/schema/parse.test.ts
+- src/schema/review.ts
+- src/schema/skill-structure.ts
+- src/schema/skill-sync.ts
+- src/schema/source.ts
+- src/schema/types.ts

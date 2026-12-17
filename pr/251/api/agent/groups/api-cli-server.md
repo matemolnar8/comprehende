@@ -27,49 +27,43 @@ base (merge-base)  48139876b4b575d08688c0b0eb621d124ffc153a
 
 head               e19d671fe9e68aa7e7ee892a6a9ad159d40eecec
 
-Named refs at pin: origin/main ... HEAD
+Named refs at pin: origin/main ... origin/t3/halve-skill-code-length
 
 Read the diff:
 
 git diff --find-renames 48139876b4b575d08688c0b0eb621d124ffc153a e19d671fe9e68aa7e7ee892a6a9ad159d40eecec
 
-Review concern 08 of 11: API, CLI, HTTP server, and test repos (`api-cli-server`)
+Review concern 07 of 13: Simplify API, CLI, and HTTP server (`api-cli-server`)
 
-Part: codebase
+Part: Codebase
 
 The what:
 
-Simplifies API payload assembly, table-driven CLI argument parsing, loopback HTTP serving, and fixture repo builders while keeping all CLI flags, payloads, and exit codes unchanged.
+Merges `api/changes.ts` into `api/live.ts`, moves `ApiError` into `api/types.ts`, and simplifies resource rendering, static export, CLI parsing/commands, and HTTP serving. API, CLI, and server tests update moved imports.
 
 Depends on:
-- 07 Review digest, show, batch, and refresh (`review-layer`)
+- 04 Consolidate schema parsers and metadata (`schema-consolidation`)
+- 05 Consolidate git diff, blob, and blame (`git-consolidation`)
+- 06 Consolidate review coverage and drafts (`review-consolidation`)
 
 Hunk refs for this concern:
 - src/api/agent-md.ts
-- src/api/changes.test.ts
 - src/api/changes.ts
-- src/api/error.ts
+- src/api/changes.test.ts
 - src/api/export.test.ts
 - src/api/image.test.ts
 - src/api/live.ts
 - src/api/lockfile.test.ts
 - src/api/markdown.ts
 - src/api/paths.ts
-- src/api/shiki-langs.test.ts
 - src/api/shiki-langs.ts
+- src/api/shiki-langs.test.ts
 - src/api/snapshot.ts
 - src/api/theme.ts
 - src/api/types.ts
 - src/cli/args.ts
-- src/cli/commands.test.ts
 - src/cli/commands.ts
+- src/cli/commands.test.ts
 - src/cli/main.ts
-- src/server/http.test.ts
 - src/server/http.ts
-- src/package-root.ts
-- src/test/covering-document.ts
-- src/test/covering-document.test.ts
-- src/test/example-repo.ts
-- src/test/image-repo.ts
-- src/test/init-repo.ts
-- src/test/lockfile-repo.ts
+- src/server/http.test.ts

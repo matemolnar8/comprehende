@@ -27,39 +27,22 @@ base (merge-base)  48139876b4b575d08688c0b0eb621d124ffc153a
 
 head               e19d671fe9e68aa7e7ee892a6a9ad159d40eecec
 
-Named refs at pin: origin/main ... HEAD
+Named refs at pin: origin/main ... origin/t3/halve-skill-code-length
 
 Read the diff:
 
 git diff --find-renames 48139876b4b575d08688c0b0eb621d124ffc153a e19d671fe9e68aa7e7ee892a6a9ad159d40eecec
 
-Review concern 06 of 11: Git parsing and repo helpers (`git-layer`)
+Review concern 13 of 13: Regenerated JSON Schema and pure move (`generated-and-moves`)
 
-Part: codebase
+Part: Codebase
 
 The what:
 
-Simplifies git diff, blob, log, moved-line, exec, and repo modules by folding small single-purpose files into their parent modules while keeping repo.ts separate and preserving all git workarounds.
+Safe to skip: contains `src/schema/review.schema.json` regenerated from tightened Zod descriptions in `src/schema/review.ts` (matching head), its two identical synced copies, and deleted `src/api/error.ts` whose `ApiError` class moved verbatim into `src/api/types.ts`.
 
 Hunk refs for this concern:
-- src/git/blame.test.ts
-- src/git/blame.ts
-- src/git/blob.test.ts
-- src/git/blob.ts
-- src/git/diff.test.ts
-- src/git/diff.ts
-- src/git/exec.ts
-- src/git/generated.test.ts
-- src/git/generated.ts
-- src/git/isolation.test.ts
-- src/git/lfs.test.ts
-- src/git/lfs.ts
-- src/git/log.ts
-- src/git/moved.ts
-- src/git/name-status.test.ts
-- src/git/name-status.ts
-- src/git/quote-diff.pbt.test.ts
-- src/git/quote.ts
-- src/git/repo.ts
-- src/git/show.ts
-- src/git/worktree.test.ts
+- src/schema/review.schema.json
+- skills-next/comprehende/references/review.schema.json
+- .agents/skills/comprehende/references/review.schema.json
+- src/api/error.ts

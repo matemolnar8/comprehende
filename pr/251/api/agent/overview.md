@@ -26,7 +26,7 @@ base (merge-base)  48139876b4b575d08688c0b0eb621d124ffc153a
 
 head               e19d671fe9e68aa7e7ee892a6a9ad159d40eecec
 
-Named refs at pin: origin/main ... HEAD
+Named refs at pin: origin/main ... origin/t3/halve-skill-code-length
 
 Read the diff:
 
@@ -35,106 +35,150 @@ git diff --find-renames 48139876b4b575d08688c0b0eb621d124ffc153a e19d671fe9e68aa
 Commits:
 - e19d671f refactor: halve skill prose and simplify codebase with culori, pngjs, and ReviewProvider
 
+Sources:
+- pr PR #251 Halves skill docs and simplifies codebase with culori, pngjs, ReviewProvider, and module consolidation.
+  https://github.com/matemolnar8/comprehende/pull/251
+- pr-comment cursor on PR #251
+  https://github.com/matemolnar8/comprehende/pull/251#issuecomment-7800949922
+- pr-comment cursor on PR #251
+  https://github.com/matemolnar8/comprehende/pull/251#pullrequestreview-6388211564
+
 The title:
 
-Halve skill prose and simplify codebase while improving readability
+refactor: halve skill prose and simplify codebase while improving readability
 
-The what (large):
+The why:
 
-Cuts the comprehende skill prose by over half with no graded eval loss, and simplifies the codebase by 3,511 lines and 50 files using culori, pngjs, ReviewProvider, and cohesive module boundaries.
+[PR #251](source:s1) targets two maintenance burdens: skill prose had grown past 7,500 words across five Markdown files, and the codebase carried hand-rolled CSS Color 4/WCAG math, a manual PNG codec, deep React prop drilling, and four nested preference providers. The goal is to halve skill length and simplify the codebase while preserving full functionality and improving readability.
+
+The what (very large):
+
+Halves the five skill Markdown docs with synced copies, and simplifies the codebase by adopting `culori` and `pngjs`, consolidating backend and UI modules, and replacing nested providers with `ReviewProvider` and `persistedStore`.
+
+Things to check:
+- [cursor on PR #251](source:s2) reports that Bugbot could not run because the Cursor usage limit was reached, so no automated Bugbot pass checked head.
+- [cursor on PR #251](source:s3) flags this 203-file refactor as high risk above the automated approval threshold and leaves it unapproved with no reviewers assigned.
+- [PR #251](source:s1) asks reviewers to inspect the external proof artifact's graded evals, council scores, and UI screenshots alongside this diff, since none of those artifacts are committed at head.
 
 ## Review concerns
 
-### 01 Halved skill and reference prose (`skill-prose`)
+### 01 Tighten skill and reference prose (`skill-docs`)
 
-Compresses SKILL.md by 56.9% in words (49.8% in bytes) and all five hand-written skill docs by 58.9% in words (50.3% in bytes) while keeping soft length guides, explicit pr-comment pinning, old-vs-new lookFor checks, and all six attention triggers.
+Compresses `SKILL.md` (4,749 to 2,047 words) and its four reference guides under `skills-next/comprehende/` by 58.9% in words while retaining workflow steps, grouping rules, and field contracts. [PR #251](source:s1) notes soft length targets and explicit `pr-comment`, `lookFor`, and six-trigger `attention` rules were kept after stricter caps regressed evals.
 
 Attention (tradeoff):
-Keeping soft usual word guides instead of hard caps and retaining explicit pr-comment, lookFor, and attention rules avoids the -19 pp must regression seen in an earlier tighter draft. In 14-case graded evals against main, this version reaches 13/14 pass (vs 12/14), 44/52 must (vs 43/52), and 1/71 mustNot (vs 3/71).
+Compressing `SKILL.md` by 56.9% and four reference docs by 58.9% replaces narrative guidance with dense rules and soft length guides ([PR #251](source:s1)). Tighter prompts cut context cost but leave less room for worked prose if weaker models skim rules; decide whether the reported 14-case eval delta (`13/14` vs `12/14` pass, `38/89` vs `40/89` good) warrants adopting this wording.
 
-[groups/skill-prose.md](groups/skill-prose.md)
+[groups/skill-docs.md](groups/skill-docs.md)
 
-### 02 Synced .agents skill copies (`skill-synced-copies`)
+### 02 Synced .agents skill copies (`skill-mirrors`)
 
-Safe to skip: exact output of pnpm sync:skill copying skills-next/comprehende/ into .agents/skills/comprehende/ (verified by pnpm check:skill).
+Exact `pnpm sync:skill` copies of the five docs in `skills-next/comprehende/`; safe to skip after reading `skill-docs`.
 
-[groups/skill-synced-copies.md](groups/skill-synced-copies.md)
+[groups/skill-mirrors.md](groups/skill-mirrors.md)
 
-### 03 Adopt culori and pngjs codecs (`culori-pngjs-deps`)
+### 03 Adopt culori for theme contrast (`theme-culori`)
 
-Replaces hand-rolled CSS Color 4 and WCAG luminance math in src/schema/theme.ts with culori, and replaces the hand-rolled PNG CRC32/Paeth codec in src/test/png.ts with pngjs.
+Adds runtime dependency `culori` (`^4.0.2`), merges `theme-contrast.ts` into `src/schema/theme.ts` using `culori` color parsing and WCAG math, and updates `scripts/pack-smoke.ts` and the contrast test import. [PR #251](source:s1) chooses `culori` over keeping ~350 lines of hand-rolled CSS Color 4 and WCAG math.
 
 Attention (contract):
-Adds culori (^4.0.2) as a runtime dependency alongside zod in package.json and updates scripts/pack-smoke.ts accordingly; pngjs (^7.0.0) stays dev-only. In theme.ts, NONE_ALPHA explicitly maps CSS Color 4 `/ none` alpha to 0 because culori otherwise defaults it to 1, and png.ts pins zlib deflate defaults so fixture commit SHAs and golden screenshots stay byte-identical.
+`parseCssColor` in `src/schema/theme.ts` now delegates CSS Color 4 parsing and WCAG contrast to new runtime dependency `culori` (`^4.0.2`), relying on regex `NONE_ALPHA` to map `/ none)` to alpha `0` where `culori` returns `undefined`. An edge color string that `culori` parses differently from the old parser shifts whether `checkThemeContrast` checks or flags it `unchecked`, and npm installs now pull `culori` alongside `zod` ([PR #251](source:s1)). Decide whether that dependency and parser shift are acceptable.
 
-[groups/culori-pngjs-deps.md](groups/culori-pngjs-deps.md)
+[groups/theme-culori.md](groups/theme-culori.md)
 
-### 04 Schema consolidation and types (`schema-layer`)
+### 04 Consolidate schema parsers and metadata (`schema-consolidation`)
 
-Keeps src/schema/types.ts to pure types and constants, moves runtime helpers into cohesive image.ts, lockfile.ts, and hunk-meta.ts modules, and folds parse.ts into review.ts.
+Merges `parse.ts` into `review.ts`, `blame-runs.ts` and `buckets.ts` into `hunk-meta.ts`, and `image-diff.ts` into `image.ts`, while tightening schema helpers, skill checkers, and `src/package-root.ts`. Paired schema unit tests update their import paths.
 
-Depends on:
-- 03 Adopt culori and pngjs codecs (`culori-pngjs-deps`)
+[groups/schema-consolidation.md](groups/schema-consolidation.md)
 
-[groups/schema-layer.md](groups/schema-layer.md)
+### 05 Consolidate git diff, blob, and blame (`git-consolidation`)
 
-### 05 Generated review JSON schema (`schema-generated`)
-
-Safe to skip: output of pnpm generate:schema and pnpm sync:skill matching src/schema/review.ts at head (identical validation semantics).
-
-[groups/schema-generated.md](groups/schema-generated.md)
-
-### 06 Git parsing and repo helpers (`git-layer`)
-
-Simplifies git diff, blob, log, moved-line, exec, and repo modules by folding small single-purpose files into their parent modules while keeping repo.ts separate and preserving all git workarounds.
-
-[groups/git-layer.md](groups/git-layer.md)
-
-### 07 Review digest, show, batch, and refresh (`review-layer`)
-
-Consolidates anchor/pin helpers into coverage.ts and size/skeleton/write helpers into draft.ts and load.ts while keeping digest.ts, show.ts, batch.ts, and refresh.ts cleanly separated.
+Merges `name-status.ts` and `quote.ts` into `diff.ts`, `generated.ts`, `lfs.ts`, and `show.ts` into `blob.ts`, and `blame.ts` into `log.ts`, while refactoring the unified diff parser from `FileBuilder` into state helpers. Paired tests update imports and add malformed similarity-index coverage.
 
 Depends on:
-- 04 Schema consolidation and types (`schema-layer`)
-- 06 Git parsing and repo helpers (`git-layer`)
+- 04 Consolidate schema parsers and metadata (`schema-consolidation`)
 
-[groups/review-layer.md](groups/review-layer.md)
+[groups/git-consolidation.md](groups/git-consolidation.md)
 
-### 08 API, CLI, HTTP server, and test repos (`api-cli-server`)
+### 06 Consolidate review coverage and drafts (`review-consolidation`)
 
-Simplifies API payload assembly, table-driven CLI argument parsing, loopback HTTP serving, and fixture repo builders while keeping all CLI flags, payloads, and exit codes unchanged.
+Merges `anchors.ts` and `pins.ts` into `coverage.ts`, `size.ts` and `skeleton.ts` into `draft.ts`, and `write.ts` into `load.ts`, while refactoring `batch.ts`, `digest.ts`, `refresh.ts`, and `show.ts` into smaller helpers. Paired review unit and property tests update their imports.
 
 Depends on:
-- 07 Review digest, show, batch, and refresh (`review-layer`)
+- 04 Consolidate schema parsers and metadata (`schema-consolidation`)
+- 05 Consolidate git diff, blob, and blame (`git-consolidation`)
+
+[groups/review-consolidation.md](groups/review-consolidation.md)
+
+### 07 Simplify API, CLI, and HTTP server (`api-cli-server`)
+
+Merges `api/changes.ts` into `api/live.ts`, moves `ApiError` into `api/types.ts`, and simplifies resource rendering, static export, CLI parsing/commands, and HTTP serving. API, CLI, and server tests update moved imports.
+
+Depends on:
+- 04 Consolidate schema parsers and metadata (`schema-consolidation`)
+- 05 Consolidate git diff, blob, and blame (`git-consolidation`)
+- 06 Consolidate review coverage and drafts (`review-consolidation`)
 
 [groups/api-cli-server.md](groups/api-cli-server.md)
 
-### 09 UI context, stores, and navigation libs (`ui-state-stores`)
+### 08 Adopt pngjs and consolidate test repos (`test-pngjs`)
 
-Introduces memoized ReviewProvider to remove deep prop drilling, unifies persisted/matchMedia stores with root-only theme and mono-font effects, and keeps focused utility modules separate.
+Replaces the manual CRC32/Paeth PNG codec in `src/test/png.ts` with dev-only `pngjs` (`^7.0.0`) pinned to Node's default deflate settings, and merges `image-repo.ts` and `lockfile-repo.ts` into `init-repo.ts`. [PR #251](source:s1) pins `filterType: 0`, `deflateLevel: -1`, and `deflateStrategy: 0` so fixture SHAs and golden screenshots stay byte-identical.
 
 Attention (tradeoff):
-Replaces four nested React context providers (Theme, MonoFont, AgentTarget, ReviewComments) with shared external stores backed by localStorage and a single shared matchMedia subscription, syncing documentElement attributes once via root hooks in App.tsx. Consumers subscribe directly without redundant listeners per diff card.
+`encodePng` in `src/test/png.ts` pins `pngjs` to `{ colorType: 6, filterType: 0, deflateLevel: -1, deflateStrategy: 0 }` so generated fixture PNG bytes match Node's raw `deflateSync` output ([PR #251](source:s1)). Any future `pngjs` change to chunk writing or zlib defaults would alter fixture commit SHAs and golden screenshots; decide whether accepting that dev-dependency coupling beats maintaining the 122-line codec.
 
 Depends on:
-- 08 API, CLI, HTTP server, and test repos (`api-cli-server`)
+- 05 Consolidate git diff, blob, and blame (`git-consolidation`)
+- 06 Consolidate review coverage and drafts (`review-consolidation`)
 
-[groups/ui-state-stores.md](groups/ui-state-stores.md)
+[groups/test-pngjs.md](groups/test-pngjs.md)
 
-### 10 Pierre, Markdown, and image diff engines (`ui-diff-engines`)
+### 09 Replace UI providers with ReviewProvider and stores (`ui-state-and-stores`)
 
-Removes the redundant StableFileDiff wrapper in PierreDiff.tsx and consolidates hunk-gap, image-stage/pixel-diff, and markdown-rows helpers while preserving formatted shadow-DOM CSS and why-comments.
+Introduces `persistedStore` in `storage.ts` and memoized `ReviewProvider` in `review-ctx.tsx`, consolidating four preference providers and theme/font/markdown-view modules into `theme.ts`, `agent-targets.ts`, and `review-comments.ts`. `main.tsx` drops `ThemeProvider` and `MonoFontProvider`, while `App.tsx` mounts root-only sync effects.
 
-Depends on:
-- 09 UI context, stores, and navigation libs (`ui-state-stores`)
-
-[groups/ui-diff-engines.md](groups/ui-diff-engines.md)
-
-### 11 UI components and catalogue (`ui-components`)
-
-Wires App, MobileShell, ReviewStage, and review panels to useReview(), simplifies JSX helpers and component clustering, and preserves all individual shadcn v4 primitives and visual output.
+Attention (contract):
+`ThemeProvider` and `MonoFontProvider` are deleted from `src/ui/main.tsx` in favor of module-level `persistedStore` singletons and root-only `useSyncThemeEffect`/`useSyncMonoFontEffect` hooks called in `src/ui/App.tsx`. Any standalone UI entry or test that uses `useTheme` or `useMonoFont` without those root effects updates `localStorage` without updating `document.documentElement`, and `persistedStore` caches its initial `localStorage` read for the module's lifetime. Decide whether that lifecycle contract fits every UI entrypoint.
 
 Depends on:
-- 10 Pierre, Markdown, and image diff engines (`ui-diff-engines`)
+- 04 Consolidate schema parsers and metadata (`schema-consolidation`)
 
-[groups/ui-components.md](groups/ui-components.md)
+[groups/ui-state-and-stores.md](groups/ui-state-and-stores.md)
+
+### 10 Consolidate UI utility and worker modules (`ui-lib-consolidation`)
+
+Folds single-purpose UI helper modules into their natural homes (`claims.ts`, `focus.ts`, `inline-md.ts`, `image-loader.ts`, `parts.ts`, `viewed-files.ts`, `wait.ts`) and simplifies markdown, pixel-diff, selection, and navigation helpers. Paired UI library tests update their import paths.
+
+Depends on:
+- 04 Consolidate schema parsers and metadata (`schema-consolidation`)
+
+[groups/ui-lib-consolidation.md](groups/ui-lib-consolidation.md)
+
+### 11 Simplify UI shell, briefs, and catalogue (`ui-chrome-and-catalogue`)
+
+Adds a `Tip` tooltip wrapper in `ui/tooltip.tsx`, migrates shell, navigation, overview, brief, and comment components onto `useReview`, and folds small companion files (`GroupNav`, `FilePeek`, `LookForList`, `QuestionList`, `SourceCite`, `CommentsSheet`, `Kbd`, `SourceList.module.css`) into their parents. Updates the UI catalogue to match.
+
+Depends on:
+- 09 Replace UI providers with ReviewProvider and stores (`ui-state-and-stores`)
+- 10 Consolidate UI utility and worker modules (`ui-lib-consolidation`)
+
+[groups/ui-chrome-and-catalogue.md](groups/ui-chrome-and-catalogue.md)
+
+### 12 Simplify diff, media, and pin views (`ui-diff-views`)
+
+Consolidates `CommentPin` and `FocusBar` into `NotePin.tsx`, inlines `markdown-rows.ts` into `MarkdownDiff.tsx` and `ImageDiff.module.css` into `ImageDiff.tsx`, and wires `HunkView` and `Inspector` to `useReview`. `PierreDiff.tsx` wraps `PierreFile` directly in `memo` and updates consolidated imports.
+
+Depends on:
+- 09 Replace UI providers with ReviewProvider and stores (`ui-state-and-stores`)
+- 10 Consolidate UI utility and worker modules (`ui-lib-consolidation`)
+- 11 Simplify UI shell, briefs, and catalogue (`ui-chrome-and-catalogue`)
+
+[groups/ui-diff-views.md](groups/ui-diff-views.md)
+
+### 13 Regenerated JSON Schema and pure move (`generated-and-moves`)
+
+Safe to skip: contains `src/schema/review.schema.json` regenerated from tightened Zod descriptions in `src/schema/review.ts` (matching head), its two identical synced copies, and deleted `src/api/error.ts` whose `ApiError` class moved verbatim into `src/api/types.ts`.
+
+[groups/generated-and-moves.md](groups/generated-and-moves.md)

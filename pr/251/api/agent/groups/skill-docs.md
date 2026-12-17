@@ -27,22 +27,22 @@ base (merge-base)  48139876b4b575d08688c0b0eb621d124ffc153a
 
 head               e19d671fe9e68aa7e7ee892a6a9ad159d40eecec
 
-Named refs at pin: origin/main ... HEAD
+Named refs at pin: origin/main ... origin/t3/halve-skill-code-length
 
 Read the diff:
 
 git diff --find-renames 48139876b4b575d08688c0b0eb621d124ffc153a e19d671fe9e68aa7e7ee892a6a9ad159d40eecec
 
-Review concern 01 of 11: Halved skill and reference prose (`skill-prose`)
+Review concern 01 of 13: Tighten skill and reference prose (`skill-docs`)
 
-Part: skill
+Part: Skill prose
 
 The what:
 
-Compresses SKILL.md by 56.9% in words (49.8% in bytes) and all five hand-written skill docs by 58.9% in words (50.3% in bytes) while keeping soft length guides, explicit pr-comment pinning, old-vs-new lookFor checks, and all six attention triggers.
+Compresses `SKILL.md` (4,749 to 2,047 words) and its four reference guides under `skills-next/comprehende/` by 58.9% in words while retaining workflow steps, grouping rules, and field contracts. [PR #251](source:s1) notes soft length targets and explicit `pr-comment`, `lookFor`, and six-trigger `attention` rules were kept after stricter caps regressed evals.
 
 Attention (tradeoff):
-Keeping soft usual word guides instead of hard caps and retaining explicit pr-comment, lookFor, and attention rules avoids the -19 pp must regression seen in an earlier tighter draft. In 14-case graded evals against main, this version reaches 13/14 pass (vs 12/14), 44/52 must (vs 43/52), and 1/71 mustNot (vs 3/71).
+Compressing `SKILL.md` by 56.9% and four reference docs by 58.9% replaces narrative guidance with dense rules and soft length guides ([PR #251](source:s1)). Tighter prompts cut context cost but leave less room for worked prose if weaker models skim rules; decide whether the reported 14-case eval delta (`13/14` vs `12/14` pass, `38/89` vs `40/89` good) warrants adopting this wording.
 
 Hunk refs for this concern:
 - skills-next/comprehende/SKILL.md

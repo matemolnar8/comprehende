@@ -27,40 +27,42 @@ base (merge-base)  48139876b4b575d08688c0b0eb621d124ffc153a
 
 head               e19d671fe9e68aa7e7ee892a6a9ad159d40eecec
 
-Named refs at pin: origin/main ... HEAD
+Named refs at pin: origin/main ... origin/t3/halve-skill-code-length
 
 Read the diff:
 
 git diff --find-renames 48139876b4b575d08688c0b0eb621d124ffc153a e19d671fe9e68aa7e7ee892a6a9ad159d40eecec
 
-Review concern 07 of 11: Review digest, show, batch, and refresh (`review-layer`)
+Review concern 05 of 13: Consolidate git diff, blob, and blame (`git-consolidation`)
 
-Part: codebase
+Part: Codebase
 
 The what:
 
-Consolidates anchor/pin helpers into coverage.ts and size/skeleton/write helpers into draft.ts and load.ts while keeping digest.ts, show.ts, batch.ts, and refresh.ts cleanly separated.
+Merges `name-status.ts` and `quote.ts` into `diff.ts`, `generated.ts`, `lfs.ts`, and `show.ts` into `blob.ts`, and `blame.ts` into `log.ts`, while refactoring the unified diff parser from `FileBuilder` into state helpers. Paired tests update imports and add malformed similarity-index coverage.
 
 Depends on:
-- 04 Schema consolidation and types (`schema-layer`)
-- 06 Git parsing and repo helpers (`git-layer`)
+- 04 Consolidate schema parsers and metadata (`schema-consolidation`)
 
 Hunk refs for this concern:
-- src/review/anchors.test.ts
-- src/review/anchors.ts
-- src/review/batch.ts
-- src/review/coverage-refresh.pbt.test.ts
-- src/review/coverage.ts
-- src/review/digest.ts
-- src/review/draft.ts
-- src/review/load.ts
-- src/review/pins.test.ts
-- src/review/pins.ts
-- src/review/refresh.test.ts
-- src/review/refresh.ts
-- src/review/show.ts
-- src/review/size.test.ts
-- src/review/size.ts
-- src/review/skeleton.test.ts
-- src/review/skeleton.ts
-- src/review/write.ts
+- src/git/blame.ts
+- src/git/blame.test.ts
+- src/git/blob.ts
+- src/git/blob.test.ts
+- src/git/diff.ts
+- src/git/diff.test.ts
+- src/git/exec.ts
+- src/git/generated.ts
+- src/git/generated.test.ts
+- src/git/isolation.test.ts
+- src/git/lfs.ts
+- src/git/lfs.test.ts
+- src/git/log.ts
+- src/git/moved.ts
+- src/git/name-status.ts
+- src/git/name-status.test.ts
+- src/git/quote.ts
+- src/git/quote-diff.pbt.test.ts
+- src/git/repo.ts
+- src/git/show.ts
+- src/git/worktree.test.ts
