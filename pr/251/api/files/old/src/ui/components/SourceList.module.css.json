@@ -1,0 +1,1 @@
+{"path":"src/ui/components/SourceList.module.css","ref":"48139876b4b575d08688c0b0eb621d124ffc153a","side":"old","content":".scroll {\n  /* Gist line, meta line, and row padding, three times. */\n  max-height: calc(3 * 4.25em);\n  overflow-y: auto;\n  overscroll-behavior: contain;\n  scrollbar-width: thin;\n  scrollbar-color: var(--border) transparent;\n}\n","language":"css"}

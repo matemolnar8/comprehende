@@ -1,0 +1,1 @@
+{"path":"src/api/error.ts","ref":"48139876b4b575d08688c0b0eb621d124ffc153a","side":"old","content":"export class ApiError extends Error {\n  readonly status: number;\n\n  constructor(status: number, message: string) {\n    super(message);\n    this.name = \"ApiError\";\n    this.status = status;\n  }\n}\n","language":"typescript"}
