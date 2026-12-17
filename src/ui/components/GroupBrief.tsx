@@ -1,17 +1,25 @@
-import type { ReactNode } from "react";
-import { type ReviewMeta } from "../api.ts";
+import { useId, useState, type ReactNode } from "react";
 import { padIndex } from "../../schema/types.ts";
-import { askAgentPrompt } from "../lib/agent-prompt.ts";
-import { hyphenRuns } from "../lib/hyphen-runs.ts";
-import { groupOrderIndex, groupParts, isMixedReview, type Part } from "../lib/parts.ts";
-import { storyNav, type StoryHop } from "../lib/story-nav.ts";
+import type { ReviewMeta } from "../api.ts";
+import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible.tsx";
+import { cn } from "@/lib/utils.ts";
+import { askAgentPrompt } from "../lib/agent-targets.ts";
+import { hyphenRuns } from "../lib/inline-md.ts";
+import { useNarrow } from "../lib/narrow.ts";
+import {
+  groupOrderIndex,
+  groupParts,
+  isMixedReview,
+  storyNav,
+  type Part,
+  type StoryHop,
+} from "../lib/parts.ts";
+import { useReview } from "../lib/review-ctx.tsx";
 import { AskAgent } from "./AskAgent.tsx";
+import { AttentionAlert } from "./Attention.tsx";
 import { HashLink, hashLinkText } from "./HashLink.tsx";
 import { InlineMd } from "./InlineMd.tsx";
-import { cn } from "@/lib/utils.ts";
-import { BriefField, briefProse, Kicker } from "./Kicker.tsx";
-import { AttentionAlert } from "./Attention.tsx";
-import { QuestionList } from "./QuestionList.tsx";
+import { blockGap, briefProse, briefRows, DisclosureToggle, Kicker, labelText } from "./Kicker.tsx";
 import { SourceList } from "./SourceList.tsx";
 import { GroupViewedToggle } from "./ViewedToggle.tsx";
 import { useTextComments } from "./YourComments.tsx";
@@ -22,7 +30,27 @@ const TITLE_SIZE = {
   overview: "text-title-sm min-[800px]:text-title-md",
 };
 
-export function Brief(props: {
+function BriefKicker({ kicker, extra }: { kicker?: ReactNode; extra?: ReactNode }) {
+  if (kicker === undefined) return null;
+  if (extra !== undefined) {
+    return (
+      <div className="mb-2 flex items-start justify-between gap-3">
+        <Kicker className="min-h-8 content-center">{kicker}</Kicker>
+        {extra}
+      </div>
+    );
+  }
+  return <Kicker className="mb-2">{kicker}</Kicker>;
+}
+
+export function Brief({
+  kicker,
+  title,
+  titleSize = "page",
+  children,
+  className,
+  kickerExtra,
+}: {
   kicker?: ReactNode;
   title: string;
   titleSize?: keyof typeof TITLE_SIZE;
@@ -31,23 +59,14 @@ export function Brief(props: {
   kickerExtra?: ReactNode;
 }) {
   return (
-    <div className={props.className}>
-      {props.kicker !== undefined ? (
-        props.kickerExtra !== undefined ? (
-          <div className="mb-2 flex items-start justify-between gap-3">
-            <Kicker className="min-h-8 content-center">{props.kicker}</Kicker>
-            {props.kickerExtra}
-          </div>
-        ) : (
-          <Kicker className="mb-2">{props.kicker}</Kicker>
-        )
-      ) : null}
+    <div className={className}>
+      <BriefKicker kicker={kicker} extra={kickerExtra} />
       <h1
-        className={`mb-3 font-display tracking-[-0.015em] text-balance text-foreground ${TITLE_SIZE[props.titleSize ?? "page"]}`}
+        className={`mb-3 font-display tracking-[-0.015em] text-balance text-foreground ${TITLE_SIZE[titleSize]}`}
       >
-        {hyphenRuns(props.title).map((run, i) =>
+        {hyphenRuns(title).map((run, index) =>
           run.hyphenated ? (
-            <span key={i} className="whitespace-nowrap">
+            <span key={index} className="whitespace-nowrap">
               {run.text}
             </span>
           ) : (
@@ -55,27 +74,93 @@ export function Brief(props: {
           ),
         )}
       </h1>
-      {props.children}
+      {children}
     </div>
   );
 }
 
-export function GroupBrief(props: {
-  group: ReviewMeta["groups"][number];
-  groups: ReviewMeta["groups"];
-  document: ReviewMeta["document"];
-  viewedPaths: ReadonlySet<string>;
-  onSetGroupViewed: (paths: readonly string[], viewed: boolean) => void;
-  onOpenGroup: (id: string) => void;
-  focusClaimKey?: string;
+export function BriefField({
+  kicker,
+  kickerId,
+  children,
+  className,
+  action,
+}: {
+  kicker: string;
+  kickerId?: string;
+  children: ReactNode;
+  className?: string;
+  /** A control at the end of the heading row, such as a comment button. */
+  action?: ReactNode;
 }) {
-  const { group, groups, document, viewedPaths, onSetGroupViewed, onOpenGroup, focusClaimKey } =
-    props;
-  const parts = groupParts(groups);
-  const mixed = isMixedReview(parts);
+  const generatedId = useId();
+  const id = kickerId ?? generatedId;
+  const heading = (
+    <h2 id={id} className={cn("mb-1", labelText)}>
+      {kicker}
+    </h2>
+  );
+  return (
+    <section className={cn(blockGap, className)} aria-labelledby={id}>
+      {action === undefined ? (
+        heading
+      ) : (
+        <div className="flex items-start justify-between gap-2">
+          {heading}
+          {action}
+        </div>
+      )}
+      <div className="min-w-0">{children}</div>
+    </section>
+  );
+}
+
+export function GroupBrief({ group }: { group: ReviewMeta["groups"][number] }) {
+  const { meta, viewedPaths, onSetGroupViewed, onSelect, focusClaimKey } = useReview();
+  const parts = groupParts(meta.groups);
   const index = groupOrderIndex(parts, group.id);
-  const nav = storyNav(groups, group.id);
-  const partTitle = mixed ? group.part : undefined;
+  const nav = storyNav(meta.groups, group.id);
+  const partTitle = isMixedReview(parts) ? group.part : undefined;
+  const label = `${padIndex(index)} ${group.title}`;
+  const narrow = useNarrow();
+  const [questionsOpen, setQuestionsOpen] = useState(false);
+  const questionsHeadingId = useId();
+  const onOpenGroup = (id: string) => onSelect({ kind: "group", id });
+
+  const questionList = (
+    <ul className={briefRows}>
+      {group.questions.map((question, questionIndex) => (
+        <li
+          key={questionIndex}
+          className="flex items-start justify-between gap-3 py-2 first:pt-0 last:pb-0 min-[800px]:gap-4"
+        >
+          <p className={briefProse}>
+            <InlineMd text={question} />
+          </p>
+          <div className="-mt-1 shrink-0">
+            <AskAgent prompt={askAgentPrompt({ group: group.id }, question)} scope="question" />
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+
+  let questionsSection: ReactNode = null;
+  if (group.questions.length > 0) {
+    questionsSection = narrow ? (
+      <section className={blockGap} aria-labelledby={questionsHeadingId}>
+        <Collapsible open={questionsOpen} onOpenChange={setQuestionsOpen}>
+          <h2 id={questionsHeadingId} className={cn(labelText, questionsOpen && "mb-1")}>
+            <DisclosureToggle label="Questions" count={group.questions.length} />
+          </h2>
+          <CollapsibleContent>{questionList}</CollapsibleContent>
+        </Collapsible>
+      </section>
+    ) : (
+      <BriefField kicker="Questions">{questionList}</BriefField>
+    );
+  }
+
   return (
     <Brief
       kicker={partTitle !== undefined ? `${padIndex(index)} · ${partTitle}` : padIndex(index)}
@@ -97,26 +182,26 @@ export function GroupBrief(props: {
           kicker="Why"
           text={group.why}
           commentKey={`group:${group.id}:why`}
-          commentLabel={`${padIndex(index)} ${group.title} · Why`}
+          commentLabel={`${label} · Why`}
         />
         <ProseField
           kicker="What"
           text={group.summary}
           commentKey={`group:${group.id}:what`}
-          commentLabel={`${padIndex(index)} ${group.title} · What`}
+          commentLabel={`${label} · What`}
         />
         {group.attention !== undefined ? (
           <AttentionAlert
             groupId={group.id}
-            groupLabel={`${padIndex(index)} ${group.title}`}
+            groupLabel={label}
             attention={group.attention}
             focusKey={focusClaimKey}
           />
         ) : null}
-        <QuestionList groupId={group.id} questions={group.questions} />
+        {questionsSection}
         <SourceList
           ids={group.sources}
-          sources={document.sources ?? []}
+          sources={meta.document.sources ?? []}
           trailing={
             nav.dependsOn.length > 0 || nav.dependents.length > 0 ? (
               <>
@@ -155,10 +240,7 @@ export function ProseField(props: {
   commentKey: string;
   commentLabel: string;
 }) {
-  if (props.text === undefined || props.text.trim() === "") {
-    return null;
-  }
-  return <ProseBody {...props} text={props.text} />;
+  return props.text?.trim() ? <ProseBody {...props} text={props.text} /> : null;
 }
 
 function ProseBody(props: {
@@ -184,31 +266,33 @@ function ProseBody(props: {
   );
 }
 
-function HopList(props: {
+function HopList({
+  label,
+  hops,
+  parts,
+  onOpenGroup,
+}: {
   label: string;
   hops: StoryHop[];
   parts: Part[];
   onOpenGroup: (id: string) => void;
 }) {
-  if (props.hops.length === 0) {
-    return null;
-  }
+  if (hops.length === 0) return null;
   return (
     <p className="m-0 flex min-w-0 items-baseline gap-1.5 text-[13px] leading-[1.45]">
-      <span className="shrink-0 text-muted-foreground">{props.label}</span>
+      <span className="shrink-0 text-muted-foreground">{label}</span>
       <span className="min-w-0">
-        {props.hops.map((hop, i) => {
-          const index = groupOrderIndex(props.parts, hop.id);
-          const label = index > 0 ? `${padIndex(index)} ${hop.title}` : hop.title;
+        {hops.map((hop, index) => {
+          const orderIndex = groupOrderIndex(parts, hop.id);
           return (
             <span key={hop.id}>
-              {i > 0 ? ", " : ""}
+              {index > 0 ? ", " : ""}
               <HashLink
                 selection={{ kind: "group", id: hop.id }}
-                onSelect={() => props.onOpenGroup(hop.id)}
+                onSelect={() => onOpenGroup(hop.id)}
                 className={`text-primary ${hashLinkText}`}
               >
-                {label}
+                {orderIndex > 0 ? `${padIndex(orderIndex)} ${hop.title}` : hop.title}
               </HashLink>
             </span>
           );

@@ -11,8 +11,7 @@ import type {
   LiveHunk,
   ReviewDocument,
 } from "../schema/types.ts";
-import { anchorErrors } from "./anchors.ts";
-import { joinCoverage } from "./coverage.ts";
+import { anchorErrors, joinCoverage } from "./coverage.ts";
 import { matchHunks, refreshDocument } from "./refresh.ts";
 
 const PATHS = ["src/a.ts", "src/sub/b.ts", "src/sub/deep/c.ts", "lib/d.ts"];

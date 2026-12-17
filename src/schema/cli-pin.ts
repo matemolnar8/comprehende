@@ -1,6 +1,4 @@
-export function cliPin(version: string): string {
-  return `npx comprehende@${version}`;
-}
+export const cliPin = (version: string) => `npx comprehende@${version}`;
 
 /** Sentence in SKILL.md that `scripts/install-local-skill.ts` rewrites for local dev installs. */
 export const SKILL_UPDATE_HINT =
@@ -8,26 +6,21 @@ export const SKILL_UPDATE_HINT =
 
 const PIN = /npx comprehende@([^\s`]+)/g;
 
-export function listedCliPins(markdown: string): string[] {
-  return [...markdown.matchAll(PIN)].map((match) => match[1] ?? "");
-}
+export const listedCliPins = (markdown: string) =>
+  [...markdown.matchAll(PIN)].map((match) => match[1] ?? "");
 
-export function applyCliPin(markdown: string, version: string): string {
-  return markdown.replace(PIN, cliPin(version));
-}
+export const applyCliPin = (markdown: string, version: string) =>
+  markdown.replace(PIN, cliPin(version));
 
 /** Rewrite every `npx comprehende@…` invocation to `command`. */
-export function replaceCliPin(markdown: string, command: string): string {
-  return markdown.replace(PIN, command);
-}
+export const replaceCliPin = (markdown: string, command: string) => markdown.replace(PIN, command);
 
 export function cliPinErrors(markdown: string, version: string): string[] {
-  const expected = cliPin(version);
   const pins = listedCliPins(markdown);
-  if (pins.length === 0) {
-    return [`SKILL.md must pin ${expected}`];
-  }
-  return [...new Set(pins.filter((pin) => pin !== version))].map(
+  if (pins.length === 0) return [`SKILL.md must pin ${cliPin(version)}`];
+
+  const mismatched = [...new Set(pins.filter((pin) => pin !== version))];
+  return mismatched.map(
     (pin) => `SKILL.md pins npx comprehende@${pin}, package.json version is ${version}`,
   );
 }

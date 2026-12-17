@@ -7,7 +7,7 @@ import { rmSync } from "node:fs";
 import { createExampleRepo, SECRET_ADD } from "../test/example-repo.ts";
 import { git } from "./exec.ts";
 import { pinRange } from "./repo.ts";
-import { showFile } from "./show.ts";
+import { showFile } from "./blob.ts";
 
 const roots: string[] = [];
 

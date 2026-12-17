@@ -1,3 +1,5 @@
+import type { DiffBucketKind, DiffBucketStat } from "../schema/hunk-meta.ts";
+import type { Theme } from "../schema/theme.ts";
 import type {
   Attention,
   DiffLine,
@@ -10,17 +12,22 @@ import type {
   SourceSide,
   StoredReviewDocument,
 } from "../schema/types.ts";
-import type { DiffBucketKind, DiffBucketStat } from "../schema/buckets.ts";
-import type { Theme } from "../schema/theme.ts";
 import type { ThemeSource } from "./theme.ts";
+
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
 
 /** Single home for the git side union. SourceSide in schema is the same fact. */
 export type FileSide = SourceSide;
-
 export type FileKind = "text" | "image" | "lockfile";
-
 export type ApiDiffBucketKind = DiffBucketKind;
-
 export type ApiDiffBucket = DiffBucketStat;
 
 /** Hunk group ids outside the review document. The UI fetches them with the same hunks endpoint. */
@@ -75,6 +82,74 @@ export type ApiBlameLine = {
   text: string;
 };
 
+export type ApiTextChange = {
+  before: string;
+  after: string;
+};
+
+export type ApiTextChanges = {
+  title?: ApiTextChange;
+  summary?: ApiTextChange;
+  why?: ApiTextChange;
+};
+
+export type ApiListChange = {
+  added: string[];
+  removed: string[];
+};
+
+/** Added, removed, or rewritten. Null on the side where the group had none. */
+export type ApiAttentionChange =
+  | { before: Attention | null; after: Attention }
+  | { before: Attention; after: null };
+
+/** Live hunks, counted the way refresh tags them. */
+export type ApiHunkCounts = {
+  new: number;
+  changed: number;
+  reformat: number;
+};
+
+export type ApiGroupChange = {
+  id: string;
+  state: "added" | "removed" | "kept";
+  title: string;
+  text: ApiTextChanges;
+  attention?: ApiAttentionChange;
+  questions: ApiListChange;
+  files: ApiListChange;
+  /** Missing when git no longer has the previous commits. */
+  hunks?: ApiHunkCounts;
+};
+
+/** What the review says now that it did not say before. Interpretation only; live git stays the how. */
+export type ApiChanges = {
+  since: { baseSha?: string; headSha?: string };
+  text: ApiTextChanges;
+  lookFor: ApiListChange;
+  /** Source labels. */
+  sources: ApiListChange;
+  /** Groups that changed, in reading order; removed groups last. */
+  groups: ApiGroupChange[];
+  /** Missing when git no longer has the previous commits. */
+  hunks?: ApiHunkCounts & { gone: number };
+};
+
+export type ApiFile = {
+  path: string;
+  ref: string;
+  side: FileSide;
+  content: string;
+  language: string;
+};
+
+export type ApiBlame = {
+  path: string;
+  ref: string;
+  side: FileSide;
+  lines: ApiBlameLine[];
+};
+
 export type ApiReview = {
   /** The on-disk form, so it can be saved as a review.json again. */
   document: StoredReviewDocument;
@@ -84,13 +159,7 @@ export type ApiReview = {
     /** Local work tree path. Null in an export: it names a folder on the machine that wrote it. */
     root: string | null;
   };
-  resolved: {
-    baseRef: string;
-    headRef: string;
-    range: string;
-    baseSha: string;
-    headSha: string;
-  };
+  resolved: { baseRef: string; headRef: string; range: string; baseSha: string; headSha: string };
   coverage: {
     totalHunks: number;
     assignedHunks: number;
@@ -137,62 +206,4 @@ export type ApiReview = {
   changes?: ApiChanges;
   /** From `.comprehende/theme.json` in the repository, then in the home folder. No paths: an export is a public page. */
   themes: { source: ThemeSource; theme: Theme }[];
-};
-
-export type ApiTextChange = { before: string; after: string };
-
-export type ApiTextChanges = {
-  title?: ApiTextChange;
-  summary?: ApiTextChange;
-  why?: ApiTextChange;
-};
-
-export type ApiListChange = { added: string[]; removed: string[] };
-
-/** Added, removed, or rewritten. Null on the side where the group had none. */
-export type ApiAttentionChange =
-  | { before: Attention | null; after: Attention }
-  | { before: Attention; after: null };
-
-/** Live hunks, counted the way refresh tags them. */
-export type ApiHunkCounts = { new: number; changed: number; reformat: number };
-
-export type ApiGroupChange = {
-  id: string;
-  state: "added" | "removed" | "kept";
-  title: string;
-  text: ApiTextChanges;
-  attention?: ApiAttentionChange;
-  questions: ApiListChange;
-  files: ApiListChange;
-  /** Missing when git no longer has the previous commits. */
-  hunks?: ApiHunkCounts;
-};
-
-/** What the review says now that it did not say before. Interpretation only; live git stays the how. */
-export type ApiChanges = {
-  since: { baseSha?: string; headSha?: string };
-  text: ApiTextChanges;
-  lookFor: ApiListChange;
-  /** Source labels. */
-  sources: ApiListChange;
-  /** Groups that changed, in reading order; removed groups last. */
-  groups: ApiGroupChange[];
-  /** Missing when git no longer has the previous commits. */
-  hunks?: ApiHunkCounts & { gone: number };
-};
-
-export type ApiFile = {
-  path: string;
-  ref: string;
-  side: FileSide;
-  content: string;
-  language: string;
-};
-
-export type ApiBlame = {
-  path: string;
-  ref: string;
-  side: FileSide;
-  lines: ApiBlameLine[];
 };

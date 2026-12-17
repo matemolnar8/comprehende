@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, it } from "vite-plus/test";
-import { rmSync } from "node:fs";
 import { cmdIndex } from "../cli/commands.ts";
-import { parseReviewJson } from "../schema/parse.ts";
+import { parseReviewJson } from "../schema/review.ts";
 import { startServer, startStaticSite } from "../server/http.ts";
 import {
   coveringDocument,

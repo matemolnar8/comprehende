@@ -1,3 +1,12 @@
+import {
+  createContext,
+  createElement,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import type { SelectedLineRange } from "@pierre/diffs";
 import * as z from "zod";
 import { joinBlocks, pinBlock } from "../../api/agent-md.ts";
@@ -34,13 +43,12 @@ export type TextTarget = z.infer<typeof TextTarget>;
 export type CommentTarget = ReviewComment["target"];
 export type ReviewComment = z.infer<typeof ReviewComment>;
 export type LineComment = ReviewComment & { target: LineTarget };
+export type CommentsPromptMode = "full" | "comments";
 
 /** A diff file. The base side of a renamed file has its old path. */
 type DiffFile = { path: string; oldPath?: string };
-
-function sidePath(file: DiffFile, side: LineTarget["side"]): string {
-  return side === "old" ? (file.oldPath ?? file.path) : file.path;
-}
+const sidePath = (file: DiffFile, side: LineTarget["side"]) =>
+  side === "old" ? (file.oldPath ?? file.path) : file.path;
 
 /** The line comments on either side of one diff file. */
 export function lineCommentsOn(comments: readonly ReviewComment[], file: DiffFile): LineComment[] {
@@ -51,15 +59,12 @@ export function lineCommentsOn(comments: readonly ReviewComment[], file: DiffFil
   );
 }
 
-export function commentsStorageKey(baseSha: string, headSha: string): string {
-  return `comprehende.comments.${baseSha}.${headSha}`;
-}
+export const commentsStorageKey = (baseSha: string, headSha: string) =>
+  `comprehende.comments.${baseSha}.${headSha}`;
 
 /** Bad or old data reads as no comments: a draft is not worth a broken page. */
 export function parseStoredComments(raw: string | null): ReviewComment[] {
-  if (raw === null || raw === "") {
-    return [];
-  }
+  if (!raw) return [];
   try {
     const parsed = z.array(ReviewComment).safeParse(JSON.parse(raw));
     return parsed.success ? parsed.data : [];
@@ -76,8 +81,8 @@ export function lineTargetFromRange(file: DiffFile, range: SelectedLineRange): L
   if ((range.side ?? endSide) !== endSide) {
     return { kind: "lines", path, side, start: range.end, end: range.end };
   }
-  const [start, end] =
-    range.start <= range.end ? [range.start, range.end] : [range.end, range.start];
+  const start = Math.min(range.start, range.end);
+  const end = Math.max(range.start, range.end);
   return { kind: "lines", path, side, start, end };
 }
 
@@ -96,20 +101,31 @@ export function commentLabel(target: CommentTarget): string {
   return target.kind === "lines" ? lineTargetLabel(target) : target.label;
 }
 
-export type CommentsPromptMode = "full" | "comments";
-
 export const COMMENTS_PROMPT_MODE_STORAGE_KEY = "comprehende.comments-prompt-mode";
-
-export function parseCommentsPromptMode(raw: string | null): CommentsPromptMode {
-  return raw === "comments" ? "comments" : "full";
-}
-
-export function readStoredCommentsPromptMode(): CommentsPromptMode {
-  return parseCommentsPromptMode(readKey(localStorage, COMMENTS_PROMPT_MODE_STORAGE_KEY));
-}
-
-export function writeStoredCommentsPromptMode(mode: CommentsPromptMode): void {
+export const parseCommentsPromptMode = (raw: string | null): CommentsPromptMode =>
+  raw === "comments" ? "comments" : "full";
+export const readStoredCommentsPromptMode = () =>
+  parseCommentsPromptMode(readKey(localStorage, COMMENTS_PROMPT_MODE_STORAGE_KEY));
+export const writeStoredCommentsPromptMode = (mode: CommentsPromptMode) =>
   writeKey(localStorage, COMMENTS_PROMPT_MODE_STORAGE_KEY, mode);
+
+const CITATION = new RegExp(
+  `\\[([^\\]]*)\\]\\(\\s*${SOURCE_HREF_PREFIX}([^)\\s]+)(?:\\s+"[^"]*")?\\s*\\)`,
+  "g",
+);
+
+/** A `[text](source:id)` link works only in this UI. The agent gets the source URL, or the text alone. */
+function formatQuotedText(quote: string, sources: readonly Source[]): string {
+  return quote
+    .replaceAll(CITATION, (_match, label: string, id: string) => {
+      const found = sources.find((source) => source.id === id);
+      const url = found === undefined ? undefined : sourceUrl(found);
+      return url === undefined ? label : `[${label}](${url})`;
+    })
+    .trim()
+    .split("\n")
+    .map((line) => (line === "" ? ">" : `> ${line}`))
+    .join("\n");
 }
 
 /** One prompt that hands every comment to a coding agent. Forge steps stay with the agent. In `"comments"` mode, omits instructions and pin. */
@@ -121,17 +137,12 @@ export function commentsPrompt(
   mode: CommentsPromptMode = "full",
 ): string {
   const sources = review.document.sources ?? [];
-  const items = comments.map((comment, i) => {
-    const { target } = comment;
-    return joinBlocks([
-      `### ${i + 1}. ${target.kind === "lines" ? `\`${lineTargetLabel(target)}\`` : target.label}`,
-      target.kind === "text" ? quote(agentCitations(target.quote, sources)) : null,
-      comment.body.trim(),
-    ]);
+  const items = comments.map(({ target, body }, index) => {
+    const heading = target.kind === "lines" ? `\`${lineTargetLabel(target)}\`` : target.label;
+    const quoted = target.kind === "text" ? formatQuotedText(target.quote, sources) : null;
+    return joinBlocks([`### ${index + 1}. ${heading}`, quoted, body.trim()]);
   });
-  if (mode === "comments") {
-    return joinBlocks(items);
-  }
+  if (mode === "comments") return joinBlocks(items);
   return joinBlocks([
     "I reviewed this git change and wrote the comments below. Act on them.",
     [
@@ -147,24 +158,61 @@ export function commentsPrompt(
   ]);
 }
 
-const CITATION = new RegExp(
-  `\\[([^\\]]*)\\]\\(\\s*${SOURCE_HREF_PREFIX}([^)\\s]+)(?:\\s+"[^"]*")?\\s*\\)`,
-  "g",
-);
+type ReviewCommentsValue = {
+  comments: readonly ReviewComment[];
+  add: (target: CommentTarget, body: string) => void;
+  edit: (id: string, body: string) => void;
+  remove: (id: string) => void;
+  clear: () => void;
+};
 
-/** A `[text](source:id)` link works only in this UI. The agent gets the source URL, or the text alone. */
-function agentCitations(text: string, sources: readonly Source[]): string {
-  return text.replaceAll(CITATION, (_match, label: string, id: string) => {
-    const found = sources.find((source) => source.id === id);
-    const url = found === undefined ? undefined : sourceUrl(found);
-    return url === undefined ? label : `[${label}](${url})`;
-  });
+const ReviewCommentsContext = createContext<ReviewCommentsValue | null>(null);
+
+export function ReviewCommentsProvider(props: {
+  baseSha: string;
+  headSha: string;
+  children: ReactNode;
+}) {
+  const key = commentsStorageKey(props.baseSha, props.headSha);
+  const [comments, setComments] = useState(() => parseStoredComments(readKey(localStorage, key)));
+  useEffect(() => {
+    setComments(parseStoredComments(readKey(localStorage, key)));
+  }, [key]);
+  const value = useMemo(() => {
+    const update = (change: (list: readonly ReviewComment[]) => ReviewComment[]) => {
+      setComments((current) => {
+        const next = change(current);
+        writeKey(localStorage, key, JSON.stringify(next));
+        return next;
+      });
+    };
+    return {
+      comments,
+      add: (target: CommentTarget, body: string) => {
+        update((list) => {
+          const maxId = Math.max(0, ...list.map((comment) => Number.parseInt(comment.id, 10) || 0));
+          return [...list, { id: String(maxId + 1), target, body }];
+        });
+      },
+      edit: (id: string, body: string) => {
+        update((list) =>
+          list.map((comment) => (comment.id === id ? { ...comment, body } : comment)),
+        );
+      },
+      remove: (id: string) => {
+        update((list) => list.filter((comment) => comment.id !== id));
+      },
+      clear: () => {
+        update(() => []);
+      },
+    };
+  }, [comments, key]);
+  return createElement(ReviewCommentsContext.Provider, { value }, props.children);
 }
 
-function quote(text: string): string {
-  return text
-    .trim()
-    .split("\n")
-    .map((line) => (line === "" ? ">" : `> ${line}`))
-    .join("\n");
+export function useReviewComments(): ReviewCommentsValue {
+  const value = useContext(ReviewCommentsContext);
+  if (value === null)
+    throw new Error("useReviewComments must be used within ReviewCommentsProvider");
+  return value;
 }

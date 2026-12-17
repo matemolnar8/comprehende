@@ -4,7 +4,7 @@ import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, it } from "vite-plus/test";
-import { blameFile, parseBlamePorcelain } from "./blame.ts";
+import { blameFile, parseBlamePorcelain } from "./log.ts";
 import { git } from "./exec.ts";
 
 const roots: string[] = [];

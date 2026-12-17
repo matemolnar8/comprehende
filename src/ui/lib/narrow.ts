@@ -11,6 +11,7 @@ export function useNarrow(): boolean {
   const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW_QUERY).matches);
   useEffect(() => {
     const media = window.matchMedia(NARROW_QUERY);
+    setNarrow(media.matches);
     const onChange = () => setNarrow(media.matches);
     media.addEventListener("change", onChange);
     return () => media.removeEventListener("change", onChange);

@@ -23,13 +23,184 @@ type Run = {
 
 type Match = {
   addRun: Run;
-  ai: number;
+  addStart: number;
   delRun: Run;
-  di: number;
-  len: number;
+  delStart: number;
+  length: number;
   score: number;
   order: number;
 };
+
+type SlotHit = { run: Run; index: number };
+
+function isBetterMatch(a: Match, b: Match): boolean {
+  if (a.score !== b.score) return a.score > b.score;
+  if (a.length !== b.length) return a.length > b.length;
+  return a.order < b.order;
+}
+
+function siftDown(heap: Match[], startIndex: number): void {
+  let index = startIndex;
+  while (true) {
+    const current = heap[index];
+    if (!current) return;
+
+    const leftIndex = index * 2 + 1;
+    const rightIndex = index * 2 + 2;
+    let bestIndex = index;
+    let best = current;
+
+    const left = heap[leftIndex];
+    if (left && isBetterMatch(left, best)) {
+      bestIndex = leftIndex;
+      best = left;
+    }
+
+    const right = heap[rightIndex];
+    if (right && isBetterMatch(right, best)) {
+      bestIndex = rightIndex;
+      best = right;
+    }
+
+    if (bestIndex === index) return;
+    heap[index] = best;
+    heap[bestIndex] = current;
+    index = bestIndex;
+  }
+}
+
+function pushMatch(heap: Match[], match: Match): void {
+  heap.push(match);
+  let index = heap.length - 1;
+  while (index > 0) {
+    const parentIndex = (index - 1) >> 1;
+    const current = heap[index];
+    const parent = heap[parentIndex];
+    if (!current || !parent || !isBetterMatch(current, parent)) break;
+    heap[index] = parent;
+    heap[parentIndex] = current;
+    index = parentIndex;
+  }
+}
+
+function popBestMatch(heap: Match[]): Match | undefined {
+  const best = heap[0];
+  const last = heap.pop();
+  if (!best) return undefined;
+  if (heap.length > 0 && last) {
+    heap[0] = last;
+    siftDown(heap, 0);
+  }
+  return best;
+}
+
+function findNextUnused(nextUnused: Int32Array, index: number): number {
+  let root = index;
+  while (true) {
+    const next = nextUnused[root];
+    if (next === undefined || next === root) break;
+    root = next;
+  }
+
+  let current = index;
+  while (current !== root) {
+    const next = nextUnused[current];
+    if (next === undefined) break;
+    nextUnused[current] = root;
+    current = next;
+  }
+  return root;
+}
+
+function countAlnum(text: string): number {
+  let count = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if ((code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122)) {
+      count++;
+    }
+  }
+  return count;
+}
+
+function buildRuns(files: readonly DiffFile[], kind: "add" | "del"): Run[] {
+  const runs: Run[] = [];
+
+  for (const file of files) {
+    const path = kind === "del" ? (file.oldPath ?? file.path) : file.path;
+    for (const hunk of file.hunks) {
+      let currentSlots: Slot[] | undefined;
+
+      for (const [index, line] of hunk.lines.entries()) {
+        const lineNumber = kind === "add" ? line.newNumber : line.oldNumber;
+        if (line.kind !== kind || lineNumber === null) {
+          currentSlots = undefined;
+          continue;
+        }
+        if (!currentSlots) {
+          currentSlots = [];
+          runs.push({ slots: currentSlots, remaining: 0, nextUnused: new Int32Array(0) });
+        }
+        currentSlots.push({
+          path,
+          line: lineNumber,
+          text: line.text,
+          alnum: countAlnum(line.text),
+          sameRun: 1,
+          hunk,
+          index,
+          used: false,
+        });
+      }
+    }
+  }
+
+  for (const run of runs) {
+    const { slots } = run;
+    run.remaining = slots.length;
+    run.nextUnused = Int32Array.from({ length: slots.length + 1 }, (_, i) => i);
+    for (let i = slots.length - 2; i >= 0; i--) {
+      const slot = slots[i];
+      const nextSlot = slots[i + 1];
+      if (slot && nextSlot && slot.text === nextSlot.text) {
+        slot.sameRun = nextSlot.sameRun + 1;
+      }
+    }
+  }
+
+  return runs;
+}
+
+function appendHit(map: Map<string, SlotHit[]>, text: string, hit: SlotHit): void {
+  const existing = map.get(text);
+  if (existing) existing.push(hit);
+  else map.set(text, [hit]);
+}
+
+function markSlotUsed(run: Run, index: number): void {
+  const slot = run.slots[index];
+  if (!slot || slot.used) return;
+  slot.used = true;
+  run.remaining--;
+  run.nextUnused[index] = index + 1;
+}
+
+function applyMovedMatch(match: Match): void {
+  const { addRun, addStart, delRun, delStart, length } = match;
+  for (let offset = 0; offset < length; offset++) {
+    const addSlot = addRun.slots[addStart + offset];
+    const delSlot = delRun.slots[delStart + offset];
+    if (!addSlot || !delSlot) continue;
+
+    markSlotUsed(addRun, addStart + offset);
+    markSlotUsed(delRun, delStart + offset);
+
+    const addLine = addSlot.hunk.lines[addSlot.index];
+    const delLine = delSlot.hunk.lines[delSlot.index];
+    if (addLine) addLine.moved = { path: delSlot.path, line: delSlot.line };
+    if (delLine) delLine.moved = { path: addSlot.path, line: addSlot.line };
+  }
+}
 
 /**
  * Mark add/delete lines that are the same block elsewhere in this diff.
@@ -37,329 +208,125 @@ type Match = {
  * alphanumeric characters in the block. Does not change patch text.
  */
 export function markMovedLines(files: readonly DiffFile[]): void {
-  const deleted = runs(files, "del");
-  const added = runs(files, "add");
-  if (deleted.length === 0 || added.length === 0) {
-    return;
+  const deletedRuns = buildRuns(files, "del");
+  const addedRuns = buildRuns(files, "add");
+  if (deletedRuns.length === 0 || addedRuns.length === 0) return;
+
+  const allDeleted = new Map<string, SlotHit[]>();
+  const runStarts = new Map<string, SlotHit[]>();
+  for (const run of deletedRuns) {
+    let previousText: string | undefined;
+    for (const [index, slot] of run.slots.entries()) {
+      const hit: SlotHit = { run, index };
+      appendHit(allDeleted, slot.text, hit);
+      if (index === 0 || previousText !== slot.text) {
+        appendHit(runStarts, slot.text, hit);
+      }
+      previousText = slot.text;
+    }
   }
-  const delIndex = indexByText(deleted);
 
   const heap: Match[] = [];
-  let nextOrder = 0;
+  let order = 0;
 
-  for (const addRun of added) {
+  for (const addRun of addedRuns) {
     const addSlots = addRun.slots;
-    for (let ai = 0; ai < addSlots.length; ai++) {
-      const start = addSlots[ai];
-      if (start === undefined) {
-        continue;
-      }
-      const prevAddText = ai > 0 ? addSlots[ai - 1]?.text : undefined;
-      const sameAsPrev = prevAddText === start.text;
-      const candidates = sameAsPrev
-        ? delIndex.starts.get(start.text)
-        : delIndex.all.get(start.text);
-      if (candidates === undefined) {
-        continue;
-      }
-      for (const candidate of candidates) {
-        const delRun = candidate.run;
+    for (let addStart = 0; addStart < addSlots.length; addStart++) {
+      const firstAdd = addSlots[addStart];
+      if (!firstAdd) continue;
+
+      const prevAddText = addStart > 0 ? addSlots[addStart - 1]?.text : undefined;
+      const repeatsPrevious = prevAddText === firstAdd.text;
+      const candidates = (repeatsPrevious ? runStarts : allDeleted).get(firstAdd.text) ?? [];
+
+      for (const { run: delRun, index: delStart } of candidates) {
         const delSlots = delRun.slots;
-        const di = candidate.index;
         // Skip non-maximal starts; any maximal match split by a higher-scoring claim re-enqueues its unused segments below.
-        if (!sameAsPrev && ai > 0 && di > 0 && prevAddText === delSlots[di - 1]?.text) {
+        if (
+          !repeatsPrevious &&
+          addStart > 0 &&
+          delStart > 0 &&
+          prevAddText === delSlots[delStart - 1]?.text
+        ) {
           continue;
         }
-        let len = 0;
+
+        let length = 0;
         let score = 0;
-        while (ai + len < addSlots.length && di + len < delSlots.length) {
-          const add = addSlots[ai + len];
-          const del = delSlots[di + len];
-          if (add === undefined || del === undefined || add.text !== del.text) {
-            break;
-          }
-          const step = Math.min(add.sameRun, del.sameRun);
-          score += step * add.alnum;
-          len += step;
+        while (addStart + length < addSlots.length && delStart + length < delSlots.length) {
+          const addSlot = addSlots[addStart + length];
+          const delSlot = delSlots[delStart + length];
+          if (!addSlot || !delSlot || addSlot.text !== delSlot.text) break;
+
+          const step = Math.min(addSlot.sameRun, delSlot.sameRun);
+          score += step * addSlot.alnum;
+          length += step;
         }
-        if (len > 0 && score >= MOVED_MIN_ALNUM) {
-          heap.push({ addRun, ai, delRun, di, len, score, order: nextOrder++ });
+
+        if (length > 0 && score >= MOVED_MIN_ALNUM) {
+          heap.push({ addRun, addStart, delRun, delStart, length, score, order: order++ });
         }
       }
     }
   }
 
-  heapify(heap);
+  for (let i = (heap.length >> 1) - 1; i >= 0; i--) {
+    siftDown(heap, i);
+  }
 
   while (heap.length > 0) {
-    const match = heapPop(heap);
-    if (match === undefined) {
-      break;
-    }
-    const { addRun, ai, delRun, di, len } = match;
-    if (addRun.remaining === 0 || delRun.remaining === 0) {
-      continue;
-    }
-    const addSlots = addRun.slots;
-    const delSlots = delRun.slots;
-    let k = 0;
-    let claimedWhole = false;
-    while (k < len) {
-      const add = addSlots[ai + k];
-      const del = delSlots[di + k];
-      if (add === undefined || del === undefined || add.used || del.used) {
-        const nextA = findNextUnused(addRun.nextUnused, ai + k) - ai;
-        const nextD = findNextUnused(delRun.nextUnused, di + k) - di;
-        k = Math.max(k + 1, nextA, nextD);
+    const match = popBestMatch(heap);
+    if (!match) break;
+
+    const { addRun, addStart, delRun, delStart, length } = match;
+    if (addRun.remaining === 0 || delRun.remaining === 0) continue;
+
+    let offset = 0;
+    let wholeMatchUnused = false;
+
+    while (offset < length) {
+      const addSlot = addRun.slots[addStart + offset];
+      const delSlot = delRun.slots[delStart + offset];
+      if (!addSlot || !delSlot || addSlot.used || delSlot.used) {
+        offset = Math.max(
+          offset + 1,
+          findNextUnused(addRun.nextUnused, addStart + offset) - addStart,
+          findNextUnused(delRun.nextUnused, delStart + offset) - delStart,
+        );
         continue;
       }
-      const segStart = k;
-      let segScore = 0;
-      while (k < len) {
-        const curAdd = addSlots[ai + k];
-        const curDel = delSlots[di + k];
-        if (curAdd === undefined || curDel === undefined || curAdd.used || curDel.used) {
-          break;
-        }
-        segScore += curAdd.alnum;
-        k += 1;
+
+      const segmentStart = offset;
+      let segmentScore = 0;
+      while (offset < length) {
+        const segAdd = addRun.slots[addStart + offset];
+        const segDel = delRun.slots[delStart + offset];
+        if (!segAdd || !segDel || segAdd.used || segDel.used) break;
+        segmentScore += segAdd.alnum;
+        offset++;
       }
-      if (segStart === 0 && k === len) {
-        claimedWhole = true;
+
+      if (segmentStart === 0 && offset === length) {
+        wholeMatchUnused = true;
         break;
       }
-      const segLen = k - segStart;
-      if (segLen > 0 && segScore >= MOVED_MIN_ALNUM) {
-        heapPush(heap, {
+
+      const segmentLength = offset - segmentStart;
+      if (segmentLength > 0 && segmentScore >= MOVED_MIN_ALNUM) {
+        pushMatch(heap, {
           addRun,
-          ai: ai + segStart,
+          addStart: addStart + segmentStart,
           delRun,
-          di: di + segStart,
-          len: segLen,
-          score: segScore,
+          delStart: delStart + segmentStart,
+          length: segmentLength,
+          score: segmentScore,
           order: match.order,
         });
       }
     }
-    if (claimedWhole) {
-      for (let i = 0; i < len; i++) {
-        const add = addSlots[ai + i];
-        const del = delSlots[di + i];
-        if (add === undefined || del === undefined) {
-          continue;
-        }
-        markUsed(addRun, ai + i);
-        markUsed(delRun, di + i);
-        const addLine = add.hunk.lines[add.index];
-        const delLine = del.hunk.lines[del.index];
-        if (addLine !== undefined) {
-          addLine.moved = { path: del.path, line: del.line };
-        }
-        if (delLine !== undefined) {
-          delLine.moved = { path: add.path, line: add.line };
-        }
-      }
-    }
-  }
-}
 
-function findNextUnused(nextUnused: Int32Array, index: number): number {
-  let root = index;
-  while (true) {
-    const next = nextUnused[root];
-    if (next === undefined || next === root) {
-      break;
-    }
-    root = next;
-  }
-  let cur = index;
-  while (cur !== root) {
-    const next = nextUnused[cur];
-    nextUnused[cur] = root;
-    if (next === undefined) {
-      break;
-    }
-    cur = next;
-  }
-  return root;
-}
-
-function markUsed(run: Run, index: number): void {
-  const slot = run.slots[index];
-  if (slot === undefined || slot.used) {
-    return;
-  }
-  slot.used = true;
-  run.remaining -= 1;
-  run.nextUnused[index] = index + 1;
-}
-
-function betterMatch(a: Match, b: Match): boolean {
-  if (a.score !== b.score) {
-    return a.score > b.score;
-  }
-  if (a.len !== b.len) {
-    return a.len > b.len;
-  }
-  return a.order < b.order;
-}
-
-function heapify(heap: Match[]): void {
-  for (let i = Math.floor(heap.length / 2) - 1; i >= 0; i--) {
-    siftDown(heap, i);
-  }
-}
-
-function heapPush(heap: Match[], item: Match): void {
-  heap.push(item);
-  let i = heap.length - 1;
-  while (i > 0) {
-    const parent = (i - 1) >> 1;
-    const cur = heap[i];
-    const par = heap[parent];
-    if (cur === undefined || par === undefined || !betterMatch(cur, par)) {
-      break;
-    }
-    heap[i] = par;
-    heap[parent] = cur;
-    i = parent;
-  }
-}
-
-function heapPop(heap: Match[]): Match | undefined {
-  const top = heap[0];
-  const last = heap.pop();
-  if (heap.length > 0 && last !== undefined) {
-    heap[0] = last;
-    siftDown(heap, 0);
-  }
-  return top;
-}
-
-function siftDown(heap: Match[], start: number): void {
-  let i = start;
-  const n = heap.length;
-  while (true) {
-    const left = i * 2 + 1;
-    const right = left + 1;
-    let best = i;
-    const bestItem = heap[best];
-    const leftItem = left < n ? heap[left] : undefined;
-    if (leftItem !== undefined && bestItem !== undefined && betterMatch(leftItem, bestItem)) {
-      best = left;
-    }
-    const nextBest = heap[best];
-    const rightItem = right < n ? heap[right] : undefined;
-    if (rightItem !== undefined && nextBest !== undefined && betterMatch(rightItem, nextBest)) {
-      best = right;
-    }
-    if (best === i) {
-      break;
-    }
-    const cur = heap[i];
-    const swap = heap[best];
-    if (cur === undefined || swap === undefined) {
-      break;
-    }
-    heap[i] = swap;
-    heap[best] = cur;
-    i = best;
-  }
-}
-
-function runs(files: readonly DiffFile[], kind: "add" | "del"): Run[] {
-  const out: Run[] = [];
-  for (const file of files) {
-    for (const hunk of file.hunks) {
-      let current: Slot[] | undefined;
-      for (let index = 0; index < hunk.lines.length; index++) {
-        const line = hunk.lines[index];
-        if (line === undefined || line.kind !== kind) {
-          current = undefined;
-          continue;
-        }
-        const number = kind === "add" ? line.newNumber : line.oldNumber;
-        if (number === null) {
-          current = undefined;
-          continue;
-        }
-        const slot: Slot = {
-          path: kind === "del" ? (file.oldPath ?? file.path) : file.path,
-          line: number,
-          text: line.text,
-          alnum: alnumCount(line.text),
-          sameRun: 1,
-          hunk,
-          index,
-          used: false,
-        };
-        if (current === undefined) {
-          current = [];
-          out.push({ slots: current, remaining: 0, nextUnused: new Int32Array(0) });
-        }
-        current.push(slot);
-      }
+    if (wholeMatchUnused) {
+      applyMovedMatch(match);
     }
   }
-  for (const run of out) {
-    const { slots } = run;
-    run.remaining = slots.length;
-    const nextUnused = new Int32Array(slots.length + 1);
-    for (let i = 0; i <= slots.length; i++) {
-      nextUnused[i] = i;
-    }
-    run.nextUnused = nextUnused;
-    for (let i = slots.length - 2; i >= 0; i--) {
-      const cur = slots[i];
-      const next = slots[i + 1];
-      if (cur !== undefined && next !== undefined && cur.text === next.text) {
-        cur.sameRun = next.sameRun + 1;
-      }
-    }
-  }
-  return out;
-}
-
-type Hit = { run: Run; index: number };
-
-function indexByText(runs: Run[]): {
-  all: Map<string, Hit[]>;
-  starts: Map<string, Hit[]>;
-} {
-  const all = new Map<string, Hit[]>();
-  const starts = new Map<string, Hit[]>();
-  const push = (map: Map<string, Hit[]>, text: string, hit: Hit): void => {
-    const list = map.get(text);
-    if (list === undefined) {
-      map.set(text, [hit]);
-    } else {
-      list.push(hit);
-    }
-  };
-  for (const run of runs) {
-    const { slots } = run;
-    for (let index = 0; index < slots.length; index++) {
-      const slot = slots[index];
-      if (slot === undefined) {
-        continue;
-      }
-      const hit: Hit = { run, index };
-      push(all, slot.text, hit);
-      if (index === 0 || slots[index - 1]?.text !== slot.text) {
-        push(starts, slot.text, hit);
-      }
-    }
-  }
-  return { all, starts };
-}
-
-function alnumCount(text: string): number {
-  let count = 0;
-  for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i);
-    if ((code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122)) {
-      count += 1;
-    }
-  }
-  return count;
 }

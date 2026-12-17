@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
-import { guessSize } from "./size.ts";
+import { guessSize } from "./draft.ts";
 
 describe("guessSize", () => {
   it("bands reviewable lines and names the band", () => {

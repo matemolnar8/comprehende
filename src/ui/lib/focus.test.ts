@@ -2,8 +2,15 @@ import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
 import type { FocusRange } from "../../schema/types.ts";
 import type { LiveHunk } from "../api.ts";
-import { fileFocus, focusBlocks, letterNotes, toggleHunk, type FocusBlock } from "./focus.ts";
-import { gutterDigits, hunkGaps } from "./hunk-gaps.ts";
+import {
+  fileFocus,
+  focusBlocks,
+  letterNotes,
+  toggleHunk,
+  type FocusBlock,
+  gutterDigits,
+  hunkGaps,
+} from "./focus.ts";
 
 function hunk(oldStart: number, newStart: number, body: string[]): LiveHunk {
   let oldNumber = oldStart;

@@ -4,42 +4,35 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export function findPackageRoot(from = import.meta.url): string {
-  let dir = dirname(fileURLToPath(from));
-  for (;;) {
-    const pkgPath = join(dir, "package.json");
-    if (existsSync(pkgPath)) {
-      const pkg: unknown = JSON.parse(readFileSync(pkgPath, "utf8"));
-      if (isRecord(pkg) && pkg.name === "comprehende") {
-        return dir;
-      }
+  for (let dir = dirname(fileURLToPath(from)); ;) {
+    const manifestPath = join(dir, "package.json");
+    if (existsSync(manifestPath)) {
+      const manifest: unknown = JSON.parse(readFileSync(manifestPath, "utf8"));
+      if (isRecord(manifest) && manifest.name === "comprehende") return dir;
     }
+
     const parent = dirname(dir);
-    if (parent === dir) {
-      throw new Error("could not find the comprehende package root");
-    }
+    if (parent === dir) throw new Error("could not find the comprehende package root");
     dir = parent;
   }
 }
 
 export function readPackageVersion(): string {
-  const pkgPath = join(findPackageRoot(), "package.json");
-  return parsePackageVersion(readFileSync(pkgPath, "utf8"));
+  const manifestText = readFileSync(join(findPackageRoot(), "package.json"), "utf8");
+  return parsePackageVersion(manifestText);
 }
 
 export function parsePackageVersion(text: string): string {
   const parsed: unknown = JSON.parse(text);
-  if (!isRecord(parsed)) {
+  if (!isRecord(parsed) || typeof parsed.version !== "string" || parsed.version === "") {
     throw new Error("package.json version must be a non-empty string");
   }
-  const version = parsed.version;
-  if (typeof version !== "string" || version === "") {
-    throw new Error("package.json version must be a non-empty string");
-  }
-  return version;
+  return parsed.version;
 }
 
 export async function readPackageVersionFromDir(root: string): Promise<string> {
-  return parsePackageVersion(await readFile(join(root, "package.json"), "utf8"));
+  const manifestText = await readFile(join(root, "package.json"), "utf8");
+  return parsePackageVersion(manifestText);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

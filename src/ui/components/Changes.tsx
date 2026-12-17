@@ -1,34 +1,44 @@
-import type { ReactNode } from "react";
 import { ChevronRightIcon } from "lucide-react";
 import type {
   ApiAttentionChange,
-  ApiChanges,
   ApiGroupChange,
   ApiHunkCounts,
   ApiListChange,
-  ApiTextChange,
   ApiTextChanges,
 } from "../../api/types.ts";
-import { shortSha, type ReviewMeta } from "../api.ts";
-import type { Selection } from "../lib/selection.ts";
 import type { Attention } from "../../schema/types.ts";
+import { shortSha } from "../api.ts";
 import { Badge } from "@/components/ui/badge.tsx";
-import { cn } from "@/lib/utils.ts";
+import { useReview } from "../lib/review-ctx.tsx";
+import type { Selection } from "../lib/selection.ts";
+import { cn } from "../lib/utils.ts";
 import { ATTENTION_TITLES } from "./Attention.tsx";
-import { Brief } from "./GroupBrief.tsx";
+import { Brief, BriefField } from "./GroupBrief.tsx";
 import { HashLink } from "./HashLink.tsx";
 import { InlineMd } from "./InlineMd.tsx";
-import { BriefField, briefProse, contentColumn } from "./Kicker.tsx";
+import { briefProse, contentColumn } from "./Kicker.tsx";
 
 const TEXT_LABELS = { title: "Title", summary: "What", why: "Why" } as const;
+const STRIKE = "text-muted-foreground line-through decoration-del/60";
+const isEmpty = (change: ApiListChange) => change.added.length === 0 && change.removed.length === 0;
 
-export function Changes(props: {
-  changes: ApiChanges;
-  groups: ReviewMeta["groups"];
-  onSelect: (selection: Selection) => void;
-}) {
-  const { changes, onSelect } = props;
-  const summaries = new Map(props.groups.map((group) => [group.id, group.summary]));
+export function hunkCountsLabel(counts: ApiHunkCounts & { gone?: number }): string | null {
+  const parts = (["new", "changed", "reformat", "gone"] as const)
+    .map((kind) => [kind, counts[kind] ?? 0] as const)
+    .filter(([, count]) => count > 0)
+    .map(([kind, count]) => {
+      const adjective = kind === "reformat" ? "reformatted" : kind;
+      const noun = count === 1 ? "hunk" : "hunks";
+      return `${count} ${adjective} ${noun}`;
+    });
+  return parts.length === 0 ? null : parts.join(" · ");
+}
+
+export function Changes() {
+  const { meta, onSelect } = useReview();
+  const changes = meta.changes;
+  if (changes === undefined) return null;
+  const summaries = new Map(meta.groups.map((group) => [group.id, group.summary]));
   const since = changes.since.headSha;
   const hunks = changes.hunks === undefined ? null : hunkCountsLabel(changes.hunks);
   const quiet =
@@ -36,6 +46,7 @@ export function Changes(props: {
     Object.keys(changes.text).length === 0 &&
     isEmpty(changes.lookFor) &&
     isEmpty(changes.sources);
+
   return (
     <Brief
       kicker={[since === undefined ? "Since the last review" : `Since ${shortSha(since)}`, hunks]
@@ -68,22 +79,20 @@ export function Changes(props: {
   );
 }
 
-function GroupChange(props: {
+function GroupChange({
+  group,
+  summary,
+  onSelect,
+}: {
   group: ApiGroupChange;
-  summary: string | undefined;
+  summary?: string;
   onSelect: (selection: Selection) => void;
 }) {
-  const { group, summary, onSelect } = props;
   const hunks = group.hunks === undefined ? null : hunkCountsLabel(group.hunks);
   const removed = group.state === "removed";
   const heading = (
     <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-      <strong
-        className={cn(
-          "font-medium",
-          removed ? "text-muted-foreground line-through decoration-del/60" : "text-foreground",
-        )}
-      >
+      <strong className={cn("font-medium", removed ? STRIKE : "text-foreground")}>
         {group.title}
       </strong>
       {group.state === "added" ? (
@@ -96,7 +105,9 @@ function GroupChange(props: {
           Removed
         </Badge>
       ) : null}
-      {hunks !== null ? <Tag>{hunks}</Tag> : null}
+      {hunks !== null ? (
+        <span className="text-xs font-medium text-muted-foreground">{hunks}</span>
+      ) : null}
     </span>
   );
   return (
@@ -111,7 +122,7 @@ function GroupChange(props: {
         >
           <span className="min-w-0 flex-1">
             {heading}
-            {summary !== undefined && summary.trim() !== "" ? (
+            {summary?.trim() ? (
               <span className={cn(briefProse, "mt-1 block text-muted-foreground")}>
                 <InlineMd text={summary} />
               </span>
@@ -120,147 +131,93 @@ function GroupChange(props: {
           <ChevronRightIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
         </HashLink>
       )}
-      {group.state === "added" ? (
+      {group.state !== "removed" ? (
         <div className="px-4 pb-3 empty:hidden">
+          {group.state === "kept" ? <TextFields text={group.text} /> : null}
           {group.attention !== undefined ? <AttentionField change={group.attention} /> : null}
           <ListField label="Questions" change={group.questions} />
-        </div>
-      ) : null}
-      {group.state === "kept" ? (
-        <div className="px-4 pb-3 empty:hidden">
-          <TextFields text={group.text} />
-          {group.attention !== undefined ? <AttentionField change={group.attention} /> : null}
-          <ListField label="Questions" change={group.questions} />
-          <ListField label="Files" change={group.files} mono />
+          {group.state === "kept" ? <ListField label="Files" change={group.files} mono /> : null}
         </div>
       ) : null}
     </li>
   );
 }
 
-function TextFields(props: { text: ApiTextChanges }) {
+function TextFields({ text }: { text: ApiTextChanges }) {
   return (["title", "summary", "why"] as const).map((key) => {
-    const change = props.text[key];
-    return change === undefined ? null : (
+    const change = text[key];
+    if (change === undefined) return null;
+    return (
       <BriefField key={key} kicker={TEXT_LABELS[key]}>
-        <TextChange change={change} />
+        {change.before !== "" ? (
+          <p className={cn(briefProse, STRIKE)}>
+            <InlineMd text={change.before} />
+          </p>
+        ) : null}
+        {change.after !== "" ? (
+          <p className={cn(briefProse, change.before !== "" && "mt-1")}>
+            <InlineMd text={change.after} />
+          </p>
+        ) : null}
       </BriefField>
     );
   });
 }
 
-function TextChange(props: { change: ApiTextChange }) {
-  const { before, after } = props.change;
-  return (
-    <>
-      {before !== "" ? (
-        <p className={cn(briefProse, "text-muted-foreground line-through decoration-del/60")}>
-          <InlineMd text={before} />
-        </p>
-      ) : null}
-      {after !== "" ? (
-        <p className={cn(briefProse, before !== "" && "mt-1")}>
-          <InlineMd text={after} />
-        </p>
-      ) : null}
-    </>
-  );
-}
-
-function AttentionField(props: { change: ApiAttentionChange }) {
-  const { before, after } = props.change;
-  return (
-    <BriefField kicker="Attention">
-      {before !== null ? <AttentionText attention={before} removed /> : null}
-      {after !== null ? (
-        <AttentionText attention={after} className={cn(before !== null && "mt-1")} />
-      ) : null}
-    </BriefField>
-  );
-}
-
-function AttentionText(props: { attention: Attention; removed?: boolean; className?: string }) {
-  const { attention, removed = false } = props;
-  return (
-    <p
-      className={cn(
-        briefProse,
-        removed && "text-muted-foreground line-through decoration-del/60",
-        props.className,
-      )}
-    >
+function AttentionField({ change: { before, after } }: { change: ApiAttentionChange }) {
+  const renderLine = (attention: Attention, removed?: boolean, className?: string) => (
+    <p className={cn(briefProse, removed && STRIKE, className)}>
       <span className={cn("mr-2 text-xs font-medium", !removed && "text-warn")}>
         {ATTENTION_TITLES[attention.kind]}
       </span>{" "}
       <InlineMd text={attention.note} />
     </p>
   );
-}
-
-function ListField(props: { label: string; change: ApiListChange; mono?: boolean }) {
-  const { label, change, mono = false } = props;
-  if (isEmpty(change)) {
-    return null;
-  }
-  const row = (sign: "+" | "−", item: string): ReactNode => (
-    <li
-      key={`${sign}${item}`}
-      className={cn(
-        "grid grid-cols-[1rem_minmax(0,1fr)] items-baseline",
-        sign === "−" && "text-muted-foreground",
-      )}
-    >
-      <span
-        aria-label={sign === "+" ? "added" : "removed"}
-        className={sign === "+" ? "text-add" : "text-del"}
-      >
-        {sign}
-      </span>
-      <span
-        className={cn(
-          briefProse,
-          mono && "font-mono text-xs",
-          sign === "−" && "text-muted-foreground line-through decoration-del/60",
-        )}
-      >
-        {mono ? item : <InlineMd text={item} />}
-      </span>
-    </li>
-  );
   return (
-    <BriefField kicker={label}>
-      <ul className="m-0 flex list-none flex-col gap-1 p-0">
-        {change.added.map((item) => row("+", item))}
-        {change.removed.map((item) => row("−", item))}
-      </ul>
+    <BriefField kicker="Attention">
+      {before !== null ? renderLine(before, true) : null}
+      {after !== null ? renderLine(after, false, before !== null ? "mt-1" : undefined) : null}
     </BriefField>
   );
 }
 
-function Tag(props: { children: ReactNode; className?: string }) {
+function ListField({
+  label,
+  change,
+  mono = false,
+}: {
+  label: string;
+  change: ApiListChange;
+  mono?: boolean;
+}) {
+  if (isEmpty(change)) return null;
+  const rows: (readonly ["+" | "−", string])[] = [
+    ...change.added.map((item) => ["+", item] as const),
+    ...change.removed.map((item) => ["−", item] as const),
+  ];
   return (
-    <span className={cn("text-xs font-medium text-muted-foreground", props.className)}>
-      {props.children}
-    </span>
+    <BriefField kicker={label}>
+      <ul className="m-0 flex list-none flex-col gap-1 p-0">
+        {rows.map(([sign, item]) => (
+          <li
+            key={`${sign}${item}`}
+            className={cn(
+              "grid grid-cols-[1rem_minmax(0,1fr)] items-baseline",
+              sign === "−" && "text-muted-foreground",
+            )}
+          >
+            <span
+              aria-label={sign === "+" ? "added" : "removed"}
+              className={sign === "+" ? "text-add" : "text-del"}
+            >
+              {sign}
+            </span>
+            <span className={cn(briefProse, mono && "font-mono text-xs", sign === "−" && STRIKE)}>
+              {mono ? item : <InlineMd text={item} />}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </BriefField>
   );
-}
-
-function isEmpty(change: ApiListChange): boolean {
-  return change.added.length === 0 && change.removed.length === 0;
-}
-
-/** "2 new hunks · 1 changed hunk", or null when no hunk moved. */
-export function hunkCountsLabel(counts: ApiHunkCounts & { gone?: number }): string | null {
-  const counted = (["new", "changed", "reformat", "gone"] as const)
-    .map((key) => [key, counts[key] ?? 0] as const)
-    .filter(([, n]) => n > 0);
-  if (counted.length === 0) {
-    return null;
-  }
-  return counted
-    .map(
-      ([key, n]) =>
-        `${n} ${key === "reformat" ? "reformatted" : key} ${n === 1 ? "hunk" : "hunks"}`,
-    )
-    .join(" · ");
 }

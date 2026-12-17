@@ -1,64 +1,62 @@
-import { PierreFileDiff } from "../PierreDiff.tsx";
+import { Fragment, useEffect, useId, useMemo, useState, type MouseEvent } from "react";
+import { ChevronDownIcon, Maximize2Icon } from "lucide-react";
 import { isMarkdownPath } from "../../api/markdown.ts";
-import { fetchPatch } from "../api.ts";
 import { basename, type FocusRange } from "../../schema/types.ts";
+import { fetchPatch } from "../api.ts";
+import { PierreFileDiff } from "../PierreDiff.tsx";
+import { Badge } from "@/components/ui/badge.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { Tip } from "@/components/ui/tooltip.tsx";
+import {
+  fileFocus,
+  focusBlocks,
+  gutterDigits,
+  hunkGaps,
+  onFile,
+  toggleHunk,
+  type LetteredNote,
+} from "../lib/focus.ts";
+import { IMAGE_STATUS, IMAGE_TONE_CLASS, type GroupFile } from "../lib/group-files.ts";
+import { isPureRelocation, movedMarks, relocationWord } from "../lib/relocation.ts";
+import { useReview } from "../lib/review-ctx.tsx";
+import { useMarkdownView } from "../lib/theme.ts";
+import { cn } from "../lib/utils.ts";
+import { waitCopy } from "../lib/wait.ts";
 import { DiffStat } from "./DiffStat.tsx";
-import { FocusBar, HiddenLines, HunkGap } from "./FocusBar.tsx";
 import { ImageDiff, ImageModeControl } from "./ImageDiff.tsx";
 import { InlineMd } from "./InlineMd.tsx";
 import { MarkdownDiff, MarkdownViewControl, useMarkdownRows } from "./MarkdownDiff.tsx";
+import { FocusBar, HiddenLines, HunkGap } from "./NotePin.tsx";
 import { ViewedToggle } from "./ViewedToggle.tsx";
 import { WaitMark } from "./WaitMark.tsx";
-import { Badge } from "@/components/ui/badge.tsx";
-import { Button } from "@/components/ui/button.tsx";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
-import { cn } from "@/lib/utils.ts";
-import { fileFocus, focusBlocks, onFile, toggleHunk, type LetteredNote } from "../lib/focus.ts";
-import { gutterDigits, hunkGaps } from "../lib/hunk-gaps.ts";
-import { IMAGE_STATUS, IMAGE_TONE_CLASS, type GroupFile } from "../lib/group-files.ts";
-import { useMarkdownView } from "../lib/markdown-view.ts";
-import { isPureRelocation, movedMarks, relocationWord } from "../lib/relocation.ts";
-import type { FileComment } from "../lib/source-display.ts";
-import { waitCopy } from "../lib/wait.ts";
-import { ChevronDownIcon, Maximize2Icon } from "lucide-react";
-import { Fragment, useEffect, useId, useMemo, useState, type MouseEvent } from "react";
 
 const motion = "duration-[var(--motion)] ease-[var(--motion-ease)]";
 
-export function HunkView(props: {
+export function HunkView({
+  file,
+  active,
+  focus,
+  notes,
+  fileNote,
+}: {
   file: GroupFile;
   active: boolean;
-  index: number;
-  split: boolean;
-  splitRatio: number;
-  wrap: boolean;
-  viewed: boolean;
-  onSplitRatio: (ratio: number) => void;
-  onOpen: (path: string) => void;
-  onViewed: (path: string, viewed: boolean) => void;
-  comments?: FileComment[];
-  focusCommentId?: string;
   focus?: readonly FocusRange[];
   notes?: readonly LetteredNote[];
   fileNote?: string;
 }) {
   const {
-    file,
-    active,
-    index,
-    split,
+    effectiveSplit: split,
     splitRatio,
     wrap,
-    viewed,
+    viewedPaths,
     onSplitRatio,
-    onOpen,
+    onOpenFile,
     onViewed,
     comments,
     focusCommentId,
-    focus,
-    notes,
-    fileNote,
-  } = props;
+  } = useReview();
+  const viewed = viewedPaths.has(file.path);
   const deferred = file.kind === "lockfile";
   const [collapsed, setCollapsed] = useState(viewed || deferred);
   const [patch, setPatch] = useState(file.patch);
@@ -73,15 +71,11 @@ export function HunkView(props: {
   const bodyId = useId();
 
   const fileComments = useMemo(
-    () =>
-      (comments ?? []).filter(
-        (comment) => comment.path === file.path || comment.path === file.oldPath,
-      ),
+    () => comments.filter((comment) => comment.path === file.path || comment.path === file.oldPath),
     [comments, file.oldPath, file.path],
   );
   const focused =
     focusCommentId !== undefined && fileComments.some((comment) => comment.id === focusCommentId);
-
   const lineNotes = useMemo(
     () => (notes ?? []).filter((note) => onFile(note, file)),
     [file, notes],
@@ -109,31 +103,19 @@ export function HunkView(props: {
   const markdownRows = useMarkdownRows(file, markdown && markdownView === "rendered" && !collapsed);
   const rendered = markdown && markdownView === "rendered" && markdownRows !== null;
 
+  useEffect(() => setCollapsed(viewed || deferred), [deferred, viewed]);
   useEffect(() => {
-    setCollapsed(viewed || deferred);
-  }, [deferred, viewed]);
-
-  useEffect(() => {
-    if (focused) {
-      setCollapsed(false);
-    }
+    if (focused) setCollapsed(false);
   }, [focused]);
-
   useEffect(() => {
-    if (collapsed || !deferred || patch !== "" || patchError !== null) {
-      return;
-    }
+    if (collapsed || !deferred || patch !== "" || patchError !== null) return;
     let cancelled = false;
     void fetchPatch(file.path)
       .then((next) => {
-        if (!cancelled) {
-          setPatch(next.patch);
-        }
+        if (!cancelled) setPatch(next.patch);
       })
       .catch((cause: unknown) => {
-        if (!cancelled) {
-          setPatchError(cause instanceof Error ? cause.message : String(cause));
-        }
+        if (!cancelled) setPatchError(cause instanceof Error ? cause.message : String(cause));
       });
     return () => {
       cancelled = true;
@@ -147,35 +129,26 @@ export function HunkView(props: {
     ) {
       return;
     }
-    setCollapsed((value) => !value);
+    setCollapsed((current) => !current);
   };
-
-  const relocationBadge =
-    word !== undefined ? (
-      <Badge variant="outline" className="shrink-0 font-medium">
-        {word}
-        {file.relocation?.similarity !== undefined ? (
-          <span className="font-normal tabular-nums text-muted-foreground">
-            {file.relocation.similarity}%
-          </span>
-        ) : null}
-      </Badge>
-    ) : null;
 
   const compare =
     file.kind === "image" && !collapsed && file.status !== "added" && file.status !== "deleted";
-
   const imageStatus = file.kind === "image" ? IMAGE_STATUS[file.status] : undefined;
-  const meta =
-    imageStatus !== undefined
-      ? imageStatus.label
-      : file.kind === "lockfile"
-        ? "Lockfile"
-        : pure
-          ? null
-          : file.hunkCount === 1
-            ? "1 hunk"
-            : `${file.hunkCount} hunks`;
+  const meta = fileMetaLabel(file, imageStatus, pure);
+  const diffCommon = {
+    path: file.path,
+    oldPath: file.oldPath,
+    added: file.status === "added",
+    split,
+    wrap,
+    splitRatio,
+    onSplitRatio,
+    comments: fileComments,
+    moves,
+    notes: lineNotes,
+    focusCommentId,
+  };
 
   return (
     <article
@@ -184,7 +157,7 @@ export function HunkView(props: {
         motion,
         active ? "border-primary/50" : "border-border",
       )}
-      data-hunk={index}
+      data-hunk={file.firstIndex}
       style={
         imageCardWidth !== undefined ? { maxWidth: `max(${imageCardWidth}px, 24rem)` } : undefined
       }
@@ -193,8 +166,8 @@ export function HunkView(props: {
         className={cn(
           "sticky top-0 z-10 bg-card px-3 py-2",
           file.kind === "image" && "@container/card",
-          pure ? null : "cursor-pointer",
-          collapsed || pure ? null : "border-b border-border",
+          !pure && "cursor-pointer",
+          !collapsed && !pure && "border-b border-border",
         )}
         onClick={pure ? undefined : toggleCollapsed}
       >
@@ -208,48 +181,45 @@ export function HunkView(props: {
               aria-expanded={!collapsed}
               aria-controls={bodyId}
               aria-label={collapsed ? "Expand file" : "Collapse file"}
-              onClick={() => setCollapsed((value) => !value)}
+              onClick={() => setCollapsed((current) => !current)}
             >
               <ChevronDownIcon
                 className={cn("transition-transform", motion, collapsed && "-rotate-90")}
               />
             </Button>
           )}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                type="button"
-                variant="link"
-                className={cn(
-                  "h-auto min-w-0 max-w-full shrink justify-start p-0 text-left font-mono text-xs text-foreground underline-offset-[3px] transition-colors hover:text-primary hover:underline focus-visible:text-primary min-[800px]:text-[13px] @max-[36rem]/card:flex-1",
-                  motion,
-                  viewed && "text-muted-foreground",
-                )}
-                onClick={() => onOpen(file.path)}
-              >
-                <span className="flex min-w-0">
-                  {labelDir === "" ? null : (
-                    // Cut from the start: the last folder tells same-named files apart.
-                    <span dir="rtl" className="min-w-[2ch] truncate">
-                      <bdi>{labelDir.replace(/\/$/, "")}</bdi>
-                    </span>
-                  )}
-                  <span className="min-w-0 shrink-0 truncate">
-                    {labelDir.endsWith("/") ? "/" : null}
-                    {name}
+          <Tip label="Open the full file">
+            <Button
+              type="button"
+              variant="link"
+              className={cn(
+                "h-auto min-w-0 max-w-full shrink justify-start p-0 text-left font-mono text-xs text-foreground underline-offset-[3px] transition-colors hover:text-primary hover:underline focus-visible:text-primary min-[800px]:text-[13px] @max-[36rem]/card:flex-1",
+                motion,
+                viewed && "text-muted-foreground",
+              )}
+              onClick={() => onOpenFile(file.path)}
+            >
+              <span className="flex min-w-0">
+                {labelDir === "" ? null : (
+                  // Cut from the start: the last folder tells same-named files apart.
+                  <span dir="rtl" className="min-w-[2ch] truncate">
+                    <bdi>{labelDir.replace(/\/$/, "")}</bdi>
                   </span>
+                )}
+                <span className="min-w-0 shrink-0 truncate">
+                  {labelDir.endsWith("/") ? "/" : null}
+                  {name}
                 </span>
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>Open the full file</TooltipContent>
-          </Tooltip>
+              </span>
+            </Button>
+          </Tip>
           <Button
             type="button"
             variant="ghost"
             size="sm"
             className="-my-1.5 -mr-2 ml-auto h-10 min-w-10 shrink-0 font-normal text-muted-foreground min-[800px]:hidden"
             aria-label="Open file"
-            onClick={() => onOpen(file.path)}
+            onClick={() => onOpenFile(file.path)}
           >
             <Maximize2Icon className="size-4" />
             Open
@@ -257,7 +227,7 @@ export function HunkView(props: {
           <div
             className={cn(
               "flex basis-full items-center gap-x-2 min-[800px]:contents @max-[36rem]/card:flex",
-              pure ? null : "pl-8",
+              !pure && "pl-8",
             )}
           >
             {file.kind === "text" && !pure ? (
@@ -268,7 +238,7 @@ export function HunkView(props: {
               variant="ghost"
               size="xs"
               className="hidden shrink-0 font-normal text-muted-foreground hover:text-foreground min-[800px]:inline-flex @max-[36rem]/card:-ml-1.5 [&_svg:not([class*='size-'])]:size-3.5"
-              onClick={() => onOpen(file.path)}
+              onClick={() => onOpenFile(file.path)}
             >
               <Maximize2Icon />
               Open file
@@ -291,9 +261,18 @@ export function HunkView(props: {
             </div>
           </div>
         </div>
-        {relocationBadge !== null || fileNote !== undefined || compare ? (
-          <div className={cn("mt-1 flex flex-wrap items-center gap-2", pure ? null : "pl-8")}>
-            {relocationBadge}
+        {word !== undefined || fileNote !== undefined || compare ? (
+          <div className={cn("mt-1 flex flex-wrap items-center gap-2", !pure && "pl-8")}>
+            {word !== undefined ? (
+              <Badge variant="outline" className="shrink-0 font-medium">
+                {word}
+                {file.relocation?.similarity !== undefined ? (
+                  <span className="font-normal tabular-nums text-muted-foreground">
+                    {file.relocation.similarity}%
+                  </span>
+                ) : null}
+              </Badge>
+            ) : null}
             {fileNote !== undefined ? (
               <p className="min-w-0 text-[13px] leading-snug text-foreground/85">
                 <InlineMd text={fileNote} />
@@ -309,73 +288,178 @@ export function HunkView(props: {
       </header>
       {pure ? null : (
         <div id={bodyId} hidden={collapsed}>
-          {collapsed ? null : file.kind === "image" ? (
-            <ImageDiff path={file.path} status={file.status} onCardWidth={setImageCardWidth} />
-          ) : patchError !== null ? (
-            <p className="px-3 py-2 text-sm text-warn">{patchError}</p>
-          ) : deferred && patch === "" ? (
-            <WaitMark label={waitCopy.lockfile} />
-          ) : rendered && markdownRows === undefined ? (
-            <WaitMark label={waitCopy.file} />
-          ) : (
-            (blocks ?? [{ kind: "diff", key: "file", patch } as const]).map((block) => {
-              const gap = gaps.get(block.key);
-              return (
-                <Fragment key={block.key}>
-                  {gap !== undefined ? <HunkGap lines={gap} /> : null}
-                  {block.kind === "bar" ? (
-                    <FocusBar
-                      focus={block.focus}
-                      whole={block.whole}
-                      onToggle={() => setOpen((current) => toggleHunk(current, block))}
-                    />
-                  ) : block.kind === "hidden" ? (
-                    <HiddenLines
-                      count={block.count}
-                      notes={block.notes}
-                      onShow={() => setOpen((current) => new Set([...current, block.key]))}
-                    />
-                  ) : rendered && markdownRows !== undefined ? (
-                    <MarkdownDiff
-                      path={file.path}
-                      oldPath={file.oldPath}
-                      rows={markdownRows}
-                      patch={block.patch}
-                      added={file.status === "added"}
-                      split={split}
-                      wrap={wrap}
-                      splitRatio={splitRatio}
-                      onSplitRatio={onSplitRatio}
-                      comments={fileComments}
-                      moves={moves}
-                      notes={lineNotes}
-                      focusCommentId={focusCommentId}
-                    />
-                  ) : (
-                    <PierreFileDiff
-                      path={file.path}
-                      oldPath={file.oldPath}
-                      patch={block.patch}
-                      added={file.status === "added"}
-                      split={split}
-                      wrap={wrap}
-                      splitRatio={splitRatio}
-                      onSplitRatio={onSplitRatio}
-                      hydrate={blocks === undefined && file.complete}
-                      excerpt={blocks !== undefined}
-                      gutterDigits={blocks === undefined ? undefined : digits}
-                      comments={fileComments}
-                      moves={moves}
-                      notes={lineNotes}
-                      focusCommentId={focusCommentId}
-                    />
-                  )}
-                </Fragment>
-              );
-            })
-          )}
+          <HunkBody
+            collapsed={collapsed}
+            file={file}
+            patch={patch}
+            patchError={patchError}
+            deferred={deferred}
+            rendered={rendered}
+            markdownRows={markdownRows}
+            blocks={blocks}
+            gaps={gaps}
+            digits={digits}
+            diffCommon={diffCommon}
+            onCardWidth={setImageCardWidth}
+            onToggleHunk={(bar) => setOpen((current) => toggleHunk(current, bar))}
+            onShowHidden={(key) => setOpen((current) => new Set([...current, key]))}
+          />
         </div>
       )}
     </article>
+  );
+}
+
+function fileMetaLabel(
+  file: GroupFile,
+  imageStatus: (typeof IMAGE_STATUS)[GroupFile["status"]] | undefined,
+  pure: boolean,
+): string | null {
+  if (imageStatus !== undefined) return imageStatus.label;
+  if (file.kind === "lockfile") return "Lockfile";
+  if (pure) return null;
+  return file.hunkCount === 1 ? "1 hunk" : `${file.hunkCount} hunks`;
+}
+
+function HunkBody({
+  collapsed,
+  file,
+  patch,
+  patchError,
+  deferred,
+  rendered,
+  markdownRows,
+  blocks,
+  gaps,
+  digits,
+  diffCommon,
+  onCardWidth,
+  onToggleHunk,
+  onShowHidden,
+}: {
+  collapsed: boolean;
+  file: GroupFile;
+  patch: string;
+  patchError: string | null;
+  deferred: boolean;
+  rendered: boolean;
+  markdownRows: ReturnType<typeof useMarkdownRows>;
+  blocks: ReturnType<typeof focusBlocks>;
+  gaps: ReturnType<typeof hunkGaps>;
+  digits: number;
+  diffCommon: {
+    path: string;
+    oldPath: string | undefined;
+    added: boolean;
+    split: boolean;
+    wrap: boolean;
+    splitRatio: number;
+    onSplitRatio: (ratio: number) => void;
+    comments: ReturnType<typeof useReview>["comments"];
+    moves: ReturnType<typeof movedMarks>;
+    notes: readonly LetteredNote[];
+    focusCommentId: string | undefined;
+  };
+  onCardWidth: (width: number) => void;
+  onToggleHunk: (
+    bar: Extract<NonNullable<ReturnType<typeof focusBlocks>>[number], { kind: "bar" }>,
+  ) => void;
+  onShowHidden: (key: string) => void;
+}) {
+  if (collapsed) return null;
+  if (file.kind === "image") {
+    return <ImageDiff path={file.path} status={file.status} onCardWidth={onCardWidth} />;
+  }
+  if (patchError !== null) {
+    return <p className="px-3 py-2 text-sm text-warn">{patchError}</p>;
+  }
+  if (deferred && patch === "") {
+    return <WaitMark label={waitCopy.lockfile} />;
+  }
+  if (rendered && markdownRows === undefined) {
+    return <WaitMark label={waitCopy.file} />;
+  }
+  const activeBlocks = blocks ?? [{ kind: "diff", key: "file", patch } as const];
+  return (
+    <>
+      {activeBlocks.map((block) => {
+        const gap = gaps.get(block.key);
+        return (
+          <Fragment key={block.key}>
+            {gap !== undefined ? <HunkGap lines={gap} /> : null}
+            <HunkBlockView
+              block={block}
+              fileComplete={file.complete}
+              hasFocusBlocks={blocks !== undefined}
+              digits={digits}
+              rendered={rendered}
+              markdownRows={markdownRows}
+              diffCommon={diffCommon}
+              onToggleHunk={onToggleHunk}
+              onShowHidden={onShowHidden}
+            />
+          </Fragment>
+        );
+      })}
+    </>
+  );
+}
+
+function HunkBlockView({
+  block,
+  fileComplete,
+  hasFocusBlocks,
+  digits,
+  rendered,
+  markdownRows,
+  diffCommon,
+  onToggleHunk,
+  onShowHidden,
+}: {
+  block: NonNullable<ReturnType<typeof focusBlocks>>[number];
+  fileComplete: boolean;
+  hasFocusBlocks: boolean;
+  digits: number;
+  rendered: boolean;
+  markdownRows: ReturnType<typeof useMarkdownRows>;
+  diffCommon: {
+    path: string;
+    oldPath: string | undefined;
+    added: boolean;
+    split: boolean;
+    wrap: boolean;
+    splitRatio: number;
+    onSplitRatio: (ratio: number) => void;
+    comments: ReturnType<typeof useReview>["comments"];
+    moves: ReturnType<typeof movedMarks>;
+    notes: readonly LetteredNote[];
+    focusCommentId: string | undefined;
+  };
+  onToggleHunk: (
+    bar: Extract<NonNullable<ReturnType<typeof focusBlocks>>[number], { kind: "bar" }>,
+  ) => void;
+  onShowHidden: (key: string) => void;
+}) {
+  if (block.kind === "bar") {
+    return (
+      <FocusBar focus={block.focus} whole={block.whole} onToggle={() => onToggleHunk(block)} />
+    );
+  }
+  if (block.kind === "hidden") {
+    return (
+      <HiddenLines count={block.count} notes={block.notes} onShow={() => onShowHidden(block.key)} />
+    );
+  }
+  if (rendered && markdownRows !== undefined && markdownRows !== null) {
+    return <MarkdownDiff {...diffCommon} rows={markdownRows} patch={block.patch} />;
+  }
+  return (
+    <PierreFileDiff
+      {...diffCommon}
+      patch={block.patch}
+      hydrate={!hasFocusBlocks && fileComplete}
+      excerpt={hasFocusBlocks}
+      gutterDigits={hasFocusBlocks ? digits : undefined}
+    />
   );
 }

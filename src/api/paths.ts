@@ -11,139 +11,56 @@ export type ApiResource =
   | { kind: "image"; path: string; side: FileSide }
   | { kind: "patch"; path: string };
 
-export function apiHref(resource: ApiResource): string {
-  return apiRel(resource, true);
-}
+const SIDE_RESOURCE_KINDS = {
+  images: "image",
+  files: "file",
+  blame: "blame",
+} as const;
 
+type SideSection = keyof typeof SIDE_RESOURCE_KINDS;
+
+export const apiHref = (resource: ApiResource) => formatApiPath(resource, true);
 /** Decoded relative path under the site root. Static hosts map encoded request URLs onto this. */
-export function apiFsRel(resource: ApiResource): string {
-  return apiRel(resource, false);
-}
-
+export const apiFsRel = (resource: ApiResource) => formatApiPath(resource, false);
 /** Relative link from overview.md to a group file. Overview lives in api/agent, groups live in api/agent/groups. */
-export function agentMdGroupHref(group: string): string {
-  return `groups/${encodeURIComponent(group)}.md`;
-}
+export const agentMdGroupHref = (group: string) => `groups/${encodeURIComponent(group)}.md`;
 
-function apiRel(resource: ApiResource, encoded: boolean): string {
-  const filePath = (path: string): string => (encoded ? encodeFilePath(path) : safeFilePath(path));
-  const group = (id: string): string => (encoded ? encodeURIComponent(id) : safeGroupFileName(id));
+function formatApiPath(resource: ApiResource, encodeForUrl: boolean): string {
+  const formatPath = (path: string) => {
+    if (encodeForUrl) return path.split("/").map(encodeURIComponent).join("/");
+    assertSafePath(path);
+    return path;
+  };
+
+  const formatGroup = (groupId: string) => {
+    if (encodeForUrl) return encodeURIComponent(groupId);
+    // Valid group ids are lowercase ASCII slugs; still guard direct callers of `apiFsRel`.
+    if (!isSafeGroupId(groupId)) throw new Error(`invalid group id: ${groupId}`);
+    return groupId;
+  };
+
   switch (resource.kind) {
     case "review":
       return "api/review.json";
     case "agent-md":
-      return resource.target === "overview"
-        ? "api/agent/overview.md"
-        : `api/agent/groups/${group(resource.group)}.md`;
+      if (resource.target === "overview") return "api/agent/overview.md";
+      return `api/agent/groups/${formatGroup(resource.group)}.md`;
     case "hunks":
-      return `api/hunks/${group(resource.group)}.json`;
+      return `api/hunks/${formatGroup(resource.group)}.json`;
     case "file":
-      return `api/files/${resource.side}/${filePath(resource.path)}.json`;
+      return `api/files/${resource.side}/${formatPath(resource.path)}.json`;
     case "blame":
-      return `api/blame/${resource.side}/${filePath(resource.path)}.json`;
+      return `api/blame/${resource.side}/${formatPath(resource.path)}.json`;
     case "image":
-      return `api/images/${resource.side}/${filePath(resource.path)}`;
+      return `api/images/${resource.side}/${formatPath(resource.path)}`;
     case "patch":
-      return `api/patches/${filePath(resource.path)}.json`;
+      return `api/patches/${formatPath(resource.path)}.json`;
   }
 }
 
-export function parseApiPath(pathname: string): ApiResource | undefined {
-  const parts = pathname
-    .split("/")
-    .filter((part) => part !== "")
-    .map(decodeSegment);
-  if (parts[0] !== "api" || parts[1] === undefined) {
-    return undefined;
-  }
-  if (parts[1] === "review.json" && parts.length === 2) {
-    return { kind: "review" };
-  }
-  if (parts[1] === "agent") {
-    if (parts.length === 3 && parts[2] === "overview.md") {
-      return { kind: "agent-md", target: "overview" };
-    }
-    if (parts.length === 4 && parts[2] === "groups" && parts[3] !== undefined) {
-      const group = mdStem(parts[3]);
-      if (group === undefined) {
-        return undefined;
-      }
-      return { kind: "agent-md", target: "group", group };
-    }
-    return undefined;
-  }
-  if (parts[1] === "hunks" && parts.length === 3 && parts[2] !== undefined) {
-    const group = jsonStem(parts[2]);
-    if (group === undefined) {
-      return undefined;
-    }
-    return { kind: "hunks", group };
-  }
-  if (parts[1] === "images" && parts.length >= 4 && parts[2] !== undefined) {
-    const side = parts[2];
-    if (!isSourceSide(side)) {
-      return undefined;
-    }
-    const path = parts.slice(3).join("/");
-    if (!isSafePath(path)) {
-      return undefined;
-    }
-    return { kind: "image", path, side };
-  }
-  if (parts[1] === "patches" && parts.length >= 3) {
-    const rest = parts.slice(2);
-    const last = rest.at(-1);
-    const stem = last === undefined ? undefined : jsonStem(last);
-    if (stem === undefined) {
-      return undefined;
-    }
-    rest[rest.length - 1] = stem;
-    const path = rest.join("/");
-    if (!isSafePath(path)) {
-      return undefined;
-    }
-    return { kind: "patch", path };
-  }
-  if (
-    (parts[1] === "files" || parts[1] === "blame") &&
-    parts.length >= 4 &&
-    parts[2] !== undefined
-  ) {
-    const side = parts[2];
-    if (!isSourceSide(side)) {
-      return undefined;
-    }
-    const rest = parts.slice(3);
-    const last = rest.at(-1);
-    const stem = last === undefined ? undefined : jsonStem(last);
-    if (stem === undefined) {
-      return undefined;
-    }
-    rest[rest.length - 1] = stem;
-    const path = rest.join("/");
-    if (!isSafePath(path)) {
-      return undefined;
-    }
-    return { kind: parts[1] === "files" ? "file" : "blame", path, side };
-  }
-  return undefined;
-}
-
-function safeFilePath(path: string): string {
-  assertSafePath(path);
-  return path;
-}
-
-/** Valid group ids are lowercase ASCII slugs; still guard direct callers of `apiFsRel`. */
-function safeGroupFileName(id: string): string {
-  if (!isSafeGroupId(id)) {
-    throw new Error(`invalid group id: ${id}`);
-  }
-  return id;
-}
-
-function encodeFilePath(path: string): string {
-  return path.split("/").map(encodeURIComponent).join("/");
+function stripExtension(fileName: string, extension: string): string | undefined {
+  if (!fileName.endsWith(extension) || fileName.length <= extension.length) return undefined;
+  return fileName.slice(0, -extension.length);
 }
 
 function decodeSegment(segment: string): string {
@@ -154,33 +71,72 @@ function decodeSegment(segment: string): string {
   }
 }
 
-function jsonStem(file: string): string | undefined {
-  return stem(file, ".json");
+function joinSafeJsonPath(segments: string[]): string | undefined {
+  const lastSegment = segments.at(-1);
+  if (lastSegment === undefined) return undefined;
+
+  const stem = stripExtension(lastSegment, ".json");
+  if (stem === undefined) return undefined;
+
+  const path = [...segments.slice(0, -1), stem].join("/");
+  return isSafePath(path) ? path : undefined;
 }
 
-function mdStem(file: string): string | undefined {
-  return stem(file, ".md");
+function isSideSection(section: string): section is SideSection {
+  return section === "images" || section === "files" || section === "blame";
 }
 
-function stem(file: string, ext: string): string | undefined {
-  if (!file.endsWith(ext)) {
+export function parseApiPath(pathname: string): ApiResource | undefined {
+  const parts = pathname.split("/").filter(Boolean).map(decodeSegment);
+  const [prefix, section, third, fourth] = parts;
+  if (prefix !== "api" || section === undefined) return undefined;
+
+  if (section === "review.json" && parts.length === 2) {
+    return { kind: "review" };
+  }
+
+  if (section === "agent") {
+    if (parts.length === 3 && third === "overview.md") {
+      return { kind: "agent-md", target: "overview" };
+    }
+    if (parts.length === 4 && third === "groups" && fourth !== undefined) {
+      const group = stripExtension(fourth, ".md");
+      return group ? { kind: "agent-md", target: "group", group } : undefined;
+    }
     return undefined;
   }
-  const bare = file.slice(0, -ext.length);
-  return bare === "" ? undefined : bare;
+
+  if (section === "hunks" && parts.length === 3 && third !== undefined) {
+    const group = stripExtension(third, ".json");
+    return group ? { kind: "hunks", group } : undefined;
+  }
+
+  if (section === "patches" && parts.length >= 3) {
+    const path = joinSafeJsonPath(parts.slice(2));
+    return path ? { kind: "patch", path } : undefined;
+  }
+
+  if (isSideSection(section) && parts.length >= 4 && isSourceSide(third)) {
+    const rest = parts.slice(3);
+    const path = section === "images" ? rest.join("/") : joinSafeJsonPath(rest);
+    if (!path || !isSafePath(path)) return undefined;
+
+    return {
+      kind: SIDE_RESOURCE_KINDS[section],
+      path,
+      side: third,
+    };
+  }
+
+  return undefined;
 }
 
-export function isSafePath(path: string): boolean {
-  return (
-    path.trim() !== "" &&
-    !path.startsWith("/") &&
-    !path.includes("\0") &&
-    !path.split("/").includes("..")
-  );
-}
+export const isSafePath = (path: string) =>
+  path.trim() !== "" &&
+  !path.startsWith("/") &&
+  !path.includes("\0") &&
+  !path.split("/").includes("..");
 
 export function assertSafePath(path: string): void {
-  if (!isSafePath(path)) {
-    throw new Error(`invalid path: ${path}`);
-  }
+  if (!isSafePath(path)) throw new Error(`invalid path: ${path}`);
 }

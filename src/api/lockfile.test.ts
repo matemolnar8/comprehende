@@ -7,7 +7,7 @@ import { rmSync } from "node:fs";
 import { cmdIndex } from "../cli/commands.ts";
 import { startServer, startStaticSite } from "../server/http.ts";
 import { writeCoveringDocument } from "../test/covering-document.ts";
-import { APP_SECRET, createLockfileRepo, LOCKFILE_SECRET } from "../test/lockfile-repo.ts";
+import { APP_SECRET, createLockfileRepo, LOCKFILE_SECRET } from "../test/init-repo.ts";
 import { listResources } from "./live.ts";
 import { apiHref } from "./paths.ts";
 import { exportStaticSite } from "./snapshot.ts";

@@ -1,24 +1,30 @@
 import { useRef, useState, type ReactNode } from "react";
 import { ArrowRightIcon, InfoIcon } from "lucide-react";
-import { type ReviewMeta } from "../api.ts";
-import type { ApiDiffBucket } from "../../api/types.ts";
+import { bucketShowsFileCount, DIFF_BUCKET_LABELS } from "../../schema/hunk-meta.ts";
 import { padIndex, sizeLabel } from "../../schema/types.ts";
-import { cn } from "@/lib/utils.ts";
-import { askAgentPrompt } from "../lib/agent-prompt.ts";
-import { groupOrderIndex, isMixedReview, partColor, partSummary, type Part } from "../lib/parts.ts";
-import { readingStatus, reviewReadingPaths, skippedBinaryNote } from "../lib/reading-progress.ts";
+import { shortSha, type ReviewMeta } from "../api.ts";
+import { buttonVariants } from "@/components/ui/button.tsx";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible.tsx";
+import { Kbd } from "@/components/ui/kbd.tsx";
+import { Tip } from "@/components/ui/tooltip.tsx";
+import { askAgentPrompt } from "../lib/agent-targets.ts";
+import { lookForKey, useClaimFocus } from "../lib/claims.ts";
+import { groupOrderIndex, isMixedReview, partColor, partSummary } from "../lib/parts.ts";
+import { useReview } from "../lib/review-ctx.tsx";
 import { useScrollEdges } from "../lib/scroll-edges.ts";
-import type { Selection } from "../lib/selection.ts";
-import { shortSha } from "../api.ts";
-import { Brief, ProseField } from "./GroupBrief.tsx";
+import { cn } from "../lib/utils.ts";
+import { readingStatus, reviewReadingPaths, skippedBinaryNote } from "../lib/viewed-files.ts";
 import { AskAgent } from "./AskAgent.tsx";
 import { AttentionToggle } from "./Attention.tsx";
 import { DiffStat } from "./DiffStat.tsx";
+import { Brief, BriefField, ProseField } from "./GroupBrief.tsx";
 import { HashLink, hashLinkText } from "./HashLink.tsx";
 import { InlineMd } from "./InlineMd.tsx";
-import { Kbd } from "./Kbd.tsx";
 import {
-  BriefField,
   briefProse,
   briefRail,
   contentColumn,
@@ -30,57 +36,9 @@ import {
   splitRow,
   stackedNoFade,
 } from "./Kicker.tsx";
-import { LookForList } from "./LookForList.tsx";
 import { SourceList } from "./SourceList.tsx";
 import { GroupViewedToggle } from "./ViewedToggle.tsx";
-import { bucketShowsFileCount, DIFF_BUCKET_LABELS } from "../../schema/buckets.ts";
-import { buttonVariants } from "@/components/ui/button.tsx";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible.tsx";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
-
-function BucketStat(props: { item: ApiDiffBucket }) {
-  const { item } = props;
-  const label = DIFF_BUCKET_LABELS[item.bucket];
-  if (bucketShowsFileCount(item)) {
-    return (
-      <span>
-        {label}{" "}
-        <span className="tabular-nums">
-          {item.files} {item.files === 1 ? "file" : "files"}
-        </span>
-      </span>
-    );
-  }
-  return (
-    <span className="inline-flex items-center gap-1">
-      <span>{label}</span>
-      <DiffStat removed={item.removed} added={item.added} />
-    </span>
-  );
-}
-
-function SkippedFiles(props: { paths: string }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <button
-          type="button"
-          aria-label="Skipped files"
-          className="inline-flex size-3.5 items-center justify-center border-0 bg-transparent p-0 text-muted-foreground hover:text-foreground"
-        >
-          <InfoIcon aria-hidden className="size-3.5" />
-        </button>
-      </TooltipTrigger>
-      <TooltipContent className="max-w-xs">
-        Skipped: <span className="font-mono">{props.paths}</span>
-      </TooltipContent>
-    </Tooltip>
-  );
-}
+import { useTextComments } from "./YourComments.tsx";
 
 /**
  * Up to this many groups, the Overview is one column with Things to check above Groups, so the
@@ -88,45 +46,131 @@ function SkippedFiles(props: { paths: string }) {
  */
 const SINGLE_COLUMN_MAX_GROUPS = 4;
 
-export function Overview(props: {
-  meta: ReviewMeta;
-  parts: Part[];
-  viewedPaths: ReadonlySet<string>;
-  onSelect: (selection: Selection) => void;
-  onOpenAttention: (groupId: string) => void;
-  onSetGroupViewed: (paths: readonly string[], viewed: boolean) => void;
-  focusClaimKey?: string;
+function LookForItem({
+  text,
+  index,
+  focusKey,
+}: {
+  text: string;
+  index: number;
+  focusKey?: string;
 }) {
-  const { meta, parts, viewedPaths, onSelect, onOpenAttention, onSetGroupViewed, focusClaimKey } =
-    props;
+  const key = lookForKey(index);
+  const focused = key === focusKey;
+  const comments = useTextComments({
+    kind: "text",
+    key: "lookfor",
+    label: `Things to check · item ${index + 1}`,
+    quote: text,
+  });
+  return (
+    <li
+      data-claim={key}
+      aria-current={focused ? "location" : undefined}
+      className={cn(focused && "rounded-sm bg-accent shadow-[0_0_0_6px_var(--accent)]")}
+    >
+      <div className="flex gap-2.5">
+        <span
+          aria-hidden
+          className="mt-[calc(0.75em-2px)] size-1 shrink-0 rounded-full bg-muted-foreground"
+        />
+        <div className={cn("min-w-0 flex-1", briefProse)}>
+          <InlineMd text={text} />
+        </div>
+        {comments.button}
+      </div>
+      {comments.thread}
+    </li>
+  );
+}
+
+export function Overview() {
+  const { meta, parts, onSelect, focusClaimKey } = useReview();
+  useClaimFocus(focusClaimKey);
   const onOpenGroup = (id: string) => onSelect({ kind: "group", id });
   const since = meta.changes?.since.headSha;
   const mixed = isMixedReview(parts);
   const byId = new Map(meta.groups.map((group) => [group.id, group]));
   const sources = meta.document.sources ?? [];
+  const lookFor = meta.document.lookFor ?? [];
   const groupCount = meta.groups.length;
   const fileCount = reviewReadingPaths(meta).length;
   const skipped = skippedBinaryNote(meta.skipped);
-  const firstId = parts[0]?.groupIds[0];
-  const first = firstId === undefined ? undefined : byId.get(firstId);
+  const first = parts[0]?.groupIds[0] !== undefined ? byId.get(parts[0].groupIds[0]) : undefined;
   const singleColumn = !mixed && groupCount <= SINGLE_COLUMN_MAX_GROUPS;
+  const size = sizeLabel(meta.document.size);
 
   const groupList = (
     <div className="flex flex-col gap-7">
-      {parts.map((part) => (
-        <PartSection
-          key={part.groupIds.join("\0")}
-          part={part}
-          parts={parts}
-          mixed={mixed}
-          listedParts={meta.document.parts}
-          byId={byId}
-          viewedPaths={viewedPaths}
-          onOpenGroup={onOpenGroup}
-          onOpenAttention={onOpenAttention}
-          onSetGroupViewed={onSetGroupViewed}
-        />
-      ))}
+      {parts.map((part) => {
+        const firstId = part.groupIds[0];
+        const summary =
+          part.groupIds.length > 1 ? partSummary(meta.document.parts, part.title) : undefined;
+        return (
+          <section
+            key={part.groupIds.join("\0")}
+            className="min-w-0"
+            aria-label={part.title ?? "Groups"}
+          >
+            {mixed && part.title !== undefined && firstId !== undefined ? (
+              <header className="mb-2.5">
+                <HashLink
+                  selection={{ kind: "group", id: firstId }}
+                  onSelect={() => onOpenGroup(firstId)}
+                  className="inline-flex min-h-8 items-center gap-2 rounded-sm text-sm leading-[1.45] font-semibold text-foreground underline-offset-2 hover:underline"
+                  ariaLabel={`Open part ${part.title}`}
+                >
+                  <span
+                    aria-hidden
+                    className="size-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: partColor(part.colorIndex) }}
+                  />
+                  {part.title}
+                </HashLink>
+                {summary !== undefined ? (
+                  <p className={cn(briefProse, "text-muted-foreground")}>
+                    <InlineMd text={summary} />
+                  </p>
+                ) : null}
+              </header>
+            ) : null}
+            <div className="flex items-stretch gap-3">
+              <span
+                aria-hidden
+                className={briefRail}
+                style={{
+                  backgroundColor: mixed ? partColor(part.colorIndex) : "var(--muted-foreground)",
+                }}
+              />
+              <ol className="m-0 flex min-w-0 flex-1 list-none flex-col p-0">
+                {part.groupIds.map((id) => {
+                  const group = byId.get(id);
+                  if (group === undefined) return null;
+                  const needs = (group.dependsOn ?? []).flatMap((dep) => {
+                    const orderIndex = groupOrderIndex(parts, dep);
+                    const title = byId.get(dep)?.title;
+                    return orderIndex > 0
+                      ? [
+                          title === undefined
+                            ? padIndex(orderIndex)
+                            : `${padIndex(orderIndex)} ${title}`,
+                        ]
+                      : [];
+                  });
+                  return (
+                    <OverviewGroupRow
+                      key={group.id}
+                      group={group}
+                      orderIndex={groupOrderIndex(parts, id)}
+                      needs={needs}
+                    />
+                  );
+                })}
+              </ol>
+            </div>
+          </section>
+        );
+      })}
     </div>
   );
 
@@ -134,46 +178,72 @@ export function Overview(props: {
     <Brief
       kicker={
         <>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span className="cursor-default whitespace-nowrap">
-                {groupCount} {groupCount === 1 ? "group" : "groups"} · {fileCount}{" "}
-                {fileCount === 1 ? "file" : "files"}
-              </span>
-            </TooltipTrigger>
-            <TooltipContent>{reviewSizeLabel(meta.document.size)}</TooltipContent>
-          </Tooltip>
-          {skipped !== null ? <SkippedFiles paths={skipped} /> : null}
+          <Tip label={`${size.charAt(0).toUpperCase()}${size.slice(1)} review`}>
+            <span className="cursor-default whitespace-nowrap">
+              {groupCount} {groupCount === 1 ? "group" : "groups"} · {fileCount}{" "}
+              {fileCount === 1 ? "file" : "files"}
+            </span>
+          </Tip>
+          {skipped !== null ? (
+            <Tip
+              label={
+                <>
+                  Skipped: <span className="font-mono">{skipped}</span>
+                </>
+              }
+              className="max-w-xs"
+            >
+              <button
+                type="button"
+                aria-label="Skipped files"
+                className="inline-flex size-3.5 items-center justify-center border-0 bg-transparent p-0 text-muted-foreground hover:text-foreground"
+              >
+                <InfoIcon aria-hidden className="size-3.5" />
+              </button>
+            </Tip>
+          ) : null}
           {meta.buckets.map((item) => (
             <span
               key={item.bucket}
               className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap"
             >
               <span aria-hidden>·</span>
-              <BucketStat item={item} />
+              {bucketShowsFileCount(item) ? (
+                <span>
+                  {DIFF_BUCKET_LABELS[item.bucket]}{" "}
+                  <span className="tabular-nums">
+                    {item.files} {item.files === 1 ? "file" : "files"}
+                  </span>
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1">
+                  <span>{DIFF_BUCKET_LABELS[item.bucket]}</span>
+                  <DiffStat removed={item.removed} added={item.added} />
+                </span>
+              )}
             </span>
           ))}
           {meta.changes !== undefined ? (
             <>
               <span aria-hidden>·</span>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <span>
-                    <HashLink
-                      selection={{ kind: "changes" }}
-                      onSelect={onSelect}
-                      className={cn("text-primary", hashLinkText)}
-                    >
-                      {since === undefined
-                        ? "What changed"
-                        : `What changed since ${shortSha(since)}`}
-                    </HashLink>
-                  </span>
-                </TooltipTrigger>
-                <TooltipContent className="flex items-center gap-2">
-                  Open the changes since the last review <Kbd>h</Kbd>
-                </TooltipContent>
-              </Tooltip>
+              <Tip
+                label={
+                  <>
+                    Open the changes since the last review <Kbd>h</Kbd>
+                  </>
+                }
+                className="flex items-center gap-2"
+              >
+                <span>
+                  <HashLink
+                    selection={{ kind: "changes" }}
+                    onSelect={onSelect}
+                    className={cn("text-primary", hashLinkText)}
+                  >
+                    {since === undefined ? "What changed" : `What changed since ${shortSha(since)}`}
+                  </HashLink>
+                </span>
+              </Tip>
             </>
           ) : null}
         </>
@@ -211,7 +281,20 @@ export function Overview(props: {
         commentKey="overview:what"
         commentLabel="Overview · What"
       />
-      <LookForList items={meta.document.lookFor ?? []} focusKey={focusClaimKey} />
+      {lookFor.length > 0 ? (
+        <BriefField kicker="Things to check">
+          <ul className="m-0 list-none space-y-3 p-0">
+            {lookFor.map((text, index) => (
+              <LookForItem
+                key={lookForKey(index)}
+                text={text}
+                index={index}
+                focusKey={focusClaimKey}
+              />
+            ))}
+          </ul>
+        </BriefField>
+      ) : null}
       {singleColumn ? (
         <BriefField kicker="Groups" className="mt-8">
           {groupList}
@@ -230,24 +313,29 @@ export function Overview(props: {
     splitRoot,
     "mb-5 [[data-motion=group]_&]:[view-transition-name:review-overview]",
   );
-
-  if (singleColumn) {
-    return (
-      <div className={rootClass}>
-        <div className="mx-auto max-w-[42rem]">{brief}</div>
-      </div>
-    );
-  }
-
-  return <SplitOverview className={rootClass} brief={brief} groupList={groupList} />;
+  return singleColumn ? (
+    <div className={rootClass}>
+      <div className="mx-auto max-w-[42rem]">{brief}</div>
+    </div>
+  ) : (
+    <SplitOverview className={rootClass} brief={brief} groupList={groupList} />
+  );
 }
 
 /** The brief in a sticky column beside the group list. */
-function SplitOverview(props: { className: string; brief: ReactNode; groupList: ReactNode }) {
+function SplitOverview({
+  className,
+  brief,
+  groupList,
+}: {
+  className: string;
+  brief: ReactNode;
+  groupList: ReactNode;
+}) {
   const asideRef = useRef<HTMLElement>(null);
   useScrollEdges(asideRef);
   return (
-    <div className={props.className}>
+    <div className={className}>
       <div className={splitRow}>
         <aside
           ref={asideRef}
@@ -259,7 +347,7 @@ function SplitOverview(props: { className: string; brief: ReactNode; groupList: 
           )}
         >
           <span aria-hidden className={cn(briefRail, "bg-border")} />
-          {props.brief}
+          {brief}
         </aside>
         <div
           className={cn(
@@ -269,117 +357,23 @@ function SplitOverview(props: { className: string; brief: ReactNode; groupList: 
           )}
         >
           <h2 className={cn("mb-1.5 flex min-h-8 items-center", labelText)}>Groups</h2>
-          {props.groupList}
+          {groupList}
         </div>
       </div>
     </div>
   );
 }
 
-function reviewSizeLabel(size: ReviewMeta["document"]["size"]): string {
-  const label = sizeLabel(size);
-  return `${label.charAt(0).toUpperCase()}${label.slice(1)} review`;
-}
-
-function PartSection(props: {
-  part: Part;
-  parts: Part[];
-  mixed: boolean;
-  listedParts: ReviewMeta["document"]["parts"];
-  byId: Map<string, ReviewMeta["groups"][number]>;
-  viewedPaths: ReadonlySet<string>;
-  onOpenGroup: (id: string) => void;
-  onOpenAttention: (groupId: string) => void;
-  onSetGroupViewed: (paths: readonly string[], viewed: boolean) => void;
-}) {
-  const {
-    part,
-    parts,
-    mixed,
-    listedParts,
-    byId,
-    viewedPaths,
-    onOpenGroup,
-    onOpenAttention,
-    onSetGroupViewed,
-  } = props;
-  const firstId = part.groupIds[0];
-  const summary = part.groupIds.length > 1 ? partSummary(listedParts, part.title) : undefined;
-  return (
-    <section className="min-w-0" aria-label={part.title ?? "Groups"}>
-      {mixed && part.title !== undefined && firstId !== undefined ? (
-        <header className="mb-2.5">
-          <HashLink
-            selection={{ kind: "group", id: firstId }}
-            onSelect={() => onOpenGroup(firstId)}
-            className="inline-flex min-h-8 items-center gap-2 rounded-sm text-sm leading-[1.45] font-semibold text-foreground underline-offset-2 hover:underline"
-            ariaLabel={`Open part ${part.title}`}
-          >
-            <span
-              aria-hidden
-              className="size-2 shrink-0 rounded-full"
-              style={{ backgroundColor: partColor(part.colorIndex) }}
-            />
-            {part.title}
-          </HashLink>
-          {summary !== undefined ? (
-            <p className={cn(briefProse, "text-muted-foreground")}>
-              <InlineMd text={summary} />
-            </p>
-          ) : null}
-        </header>
-      ) : null}
-      <div className="flex items-stretch gap-3">
-        <span
-          aria-hidden
-          className={briefRail}
-          style={{
-            backgroundColor: mixed ? partColor(part.colorIndex) : "var(--muted-foreground)",
-          }}
-        />
-        <ol className="m-0 flex min-w-0 flex-1 list-none flex-col p-0">
-          {part.groupIds.map((id) => {
-            const group = byId.get(id);
-            if (group === undefined) {
-              return null;
-            }
-            const needs = (group.dependsOn ?? []).flatMap((dep) => {
-              const index = groupOrderIndex(parts, dep);
-              const title = byId.get(dep)?.title;
-              return index > 0
-                ? [title === undefined ? padIndex(index) : `${padIndex(index)} ${title}`]
-                : [];
-            });
-            return (
-              <OverviewGroupRow
-                key={group.id}
-                group={group}
-                orderIndex={groupOrderIndex(parts, id)}
-                needs={needs}
-                viewedPaths={viewedPaths}
-                onOpenGroup={onOpenGroup}
-                onOpenAttention={onOpenAttention}
-                onSetGroupViewed={onSetGroupViewed}
-              />
-            );
-          })}
-        </ol>
-      </div>
-    </section>
-  );
-}
-
-function OverviewGroupRow(props: {
+function OverviewGroupRow({
+  group,
+  orderIndex,
+  needs,
+}: {
   group: ReviewMeta["groups"][number];
   orderIndex: number;
   needs: string[];
-  viewedPaths: ReadonlySet<string>;
-  onOpenGroup: (id: string) => void;
-  onOpenAttention: (groupId: string) => void;
-  onSetGroupViewed: (paths: readonly string[], viewed: boolean) => void;
 }) {
-  const { group, orderIndex, needs, viewedPaths, onOpenGroup, onOpenAttention, onSetGroupViewed } =
-    props;
+  const { viewedPaths, onSelect, onOpenAttention, onSetGroupViewed } = useReview();
   const [attentionOpen, setAttentionOpen] = useState(false);
   const reading = readingStatus(group.files, viewedPaths);
   const done = reading !== null && reading.left === 0;
@@ -398,7 +392,7 @@ function OverviewGroupRow(props: {
           <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 max-[799px]:gap-y-1">
             <HashLink
               selection={{ kind: "group", id: group.id }}
-              onSelect={() => onOpenGroup(group.id)}
+              onSelect={() => onSelect({ kind: "group", id: group.id })}
               className={cn(
                 "min-w-0 rounded-sm text-sm leading-5 font-medium text-foreground underline-offset-2 after:absolute after:inset-0 hover:underline",
                 done && "text-muted-foreground",

@@ -1,21 +1,14 @@
 import { useRef, type CSSProperties } from "react";
-import { type ReviewMeta } from "../api.ts";
 import { REVIEW_BUCKETS } from "../../api/types.ts";
-import { padIndex, type AttentionKind } from "../../schema/types.ts";
+import { basename, padIndex, type AttentionKind } from "../../schema/types.ts";
 import { Badge } from "@/components/ui/badge.tsx";
-import { cn } from "@/lib/utils.ts";
-import type { Selection } from "../lib/selection.ts";
-import {
-  colorIndexByGroupId,
-  groupOrderIndex,
-  isMixedReview,
-  partColor,
-  type Part,
-} from "../lib/parts.ts";
-import { readingStatus, type ReadingStatus } from "../lib/reading-progress.ts";
+import { colorIndexByGroupId, groupOrderIndex, isMixedReview, partColor } from "../lib/parts.ts";
+import { useReview } from "../lib/review-ctx.tsx";
 import { useScrollEdges } from "../lib/scroll-edges.ts";
+import type { Selection } from "../lib/selection.ts";
+import { cn } from "../lib/utils.ts";
+import { readingStatus } from "../lib/viewed-files.ts";
 import { ATTENTION_TITLES, AttentionMark } from "./Attention.tsx";
-import { FilePeek } from "./FilePeek.tsx";
 import { HashLink } from "./HashLink.tsx";
 import { scrollFade, scrollFadeBottom } from "./Kicker.tsx";
 import { ReadingMark } from "./ReadingMark.tsx";
@@ -23,30 +16,32 @@ import styles from "./Sidebar.module.css";
 
 type ChangeMark = "New" | "Updated";
 
-export function Sidebar(props: {
-  meta: ReviewMeta;
-  selection: Selection | null;
-  parts: Part[];
-  viewedPaths: ReadonlySet<string>;
-  onSelect: (selection: Selection) => void;
+export function Sidebar({
+  compact,
+  className,
+  onPick,
+}: {
   compact?: boolean;
   className?: string;
+  onPick?: (selection: Selection) => void;
 }) {
-  const { meta, selection, parts, viewedPaths, onSelect } = props;
+  const { meta, selection, parts, viewedPaths, onSelect: defaultSelect } = useReview();
+  const onSelect = onPick ?? defaultSelect;
   const mixed = isMixedReview(parts);
   const colors = mixed ? colorIndexByGroupId(parts) : new Map<string, number>();
   const byId = new Map(meta.groups.map((group) => [group.id, group]));
   const changeMarks = new Map(
-    (meta.changes?.groups ?? []).flatMap((group): [string, ChangeMark][] =>
-      group.state === "removed" ? [] : [[group.id, group.state === "added" ? "New" : "Updated"]],
-    ),
+    (meta.changes?.groups ?? []).flatMap((group): [string, ChangeMark][] => {
+      if (group.state === "removed") return [];
+      return [[group.id, group.state === "added" ? "New" : "Updated"]];
+    }),
   );
   const lookForCount = meta.document.lookFor?.length ?? 0;
   const overviewNote = [
     `${meta.groups.length} ${meta.groups.length === 1 ? "group" : "groups"}`,
     lookForCount > 0 ? `${lookForCount} ${lookForCount === 1 ? "thing" : "things"} to check` : null,
   ]
-    .filter((part) => part !== null)
+    .filter((entry) => entry !== null)
     .join(" · ");
   const changedGroups = meta.changes?.groups.length ?? 0;
   const bucketActive =
@@ -54,34 +49,34 @@ export function Sidebar(props: {
   const hasBuckets = meta.unassigned.hunkCount > 0 || meta.lockfiles.fileCount > 0;
   const scrollRef = useRef<HTMLDivElement>(null);
   useScrollEdges(scrollRef);
+
   return (
-    <nav className={cn("flex h-full min-h-0 flex-col bg-card", props.className)}>
+    <nav className={cn("flex h-full min-h-0 flex-col bg-card", className)}>
       <div
         ref={scrollRef}
         className={cn(
           "relative min-h-0 flex-1 overflow-auto",
           mixed ? scrollFadeBottom : scrollFade,
-          props.compact === true ? "pb-8" : "pb-10",
+          compact ? "pb-8" : "pb-10",
         )}
       >
         {bucketActive ? null : <span className={styles.selection} aria-hidden />}
-        <ul className={cn("mb-5 list-none p-0", props.compact === true ? "pt-3" : "pt-5")}>
+        <ul className={cn("mb-5 list-none p-0", compact ? "pt-3" : "pt-5")}>
           <li>
-            <StackItem
+            <SidebarItem
               active={selection?.kind === "overview"}
               selection={{ kind: "overview" }}
-              onSelect={onSelect}
               title="Overview"
               note={overviewNote}
               viewedPaths={viewedPaths}
+              onSelect={onSelect}
             />
           </li>
           {meta.changes !== undefined ? (
             <li>
-              <StackItem
+              <SidebarItem
                 active={selection?.kind === "changes"}
                 selection={{ kind: "changes" }}
-                onSelect={onSelect}
                 title="What changed"
                 note={
                   changedGroups > 0
@@ -89,6 +84,7 @@ export function Sidebar(props: {
                     : "Since the last review"
                 }
                 viewedPaths={viewedPaths}
+                onSelect={onSelect}
               />
             </li>
           ) : null}
@@ -99,7 +95,6 @@ export function Sidebar(props: {
             return (
               <li
                 key={part.groupIds.join("\0")}
-                // A group without a part has no heading, so it sits close to the part above.
                 className={cn(
                   mixed && "mb-4 last:mb-0",
                   mixed && part.title === undefined && "-mt-3",
@@ -123,15 +118,12 @@ export function Sidebar(props: {
                 <ul className="m-0 list-none p-0">
                   {part.groupIds.map((id) => {
                     const group = byId.get(id);
-                    if (group === undefined) {
-                      return null;
-                    }
+                    if (group === undefined) return null;
                     return (
                       <li key={group.id}>
-                        <StackItem
+                        <SidebarItem
                           active={selection?.kind === "group" && selection.id === group.id}
                           selection={{ kind: "group", id: group.id }}
-                          onSelect={onSelect}
                           index={padIndex(groupOrderIndex(parts, group.id))}
                           title={group.title}
                           files={group.files}
@@ -140,6 +132,7 @@ export function Sidebar(props: {
                           change={changeMarks.get(group.id)}
                           colorIndex={colors.get(group.id)}
                           viewedPaths={viewedPaths}
+                          onSelect={onSelect}
                         />
                       </li>
                     );
@@ -154,27 +147,27 @@ export function Sidebar(props: {
         <ul className="m-0 shrink-0 list-none border-t border-border p-0 py-2">
           {meta.unassigned.hunkCount > 0 ? (
             <li>
-              <StackItem
+              <SidebarItem
                 active={selection?.kind === REVIEW_BUCKETS.unassigned}
                 selection={{ kind: REVIEW_BUCKETS.unassigned }}
-                onSelect={onSelect}
                 title="Unassigned"
                 files={meta.unassigned.files}
                 pinned
                 viewedPaths={viewedPaths}
+                onSelect={onSelect}
               />
             </li>
           ) : null}
           {meta.lockfiles.fileCount > 0 ? (
             <li>
-              <StackItem
+              <SidebarItem
                 active={selection?.kind === REVIEW_BUCKETS.lockfiles}
                 selection={{ kind: REVIEW_BUCKETS.lockfiles }}
-                onSelect={onSelect}
                 title="Lockfiles"
                 files={meta.lockfiles.files}
                 pinned
                 viewedPaths={viewedPaths}
+                onSelect={onSelect}
               />
             </li>
           ) : null}
@@ -184,10 +177,23 @@ export function Sidebar(props: {
   );
 }
 
-function StackItem(props: {
+function SidebarItem({
+  active,
+  selection,
+  title,
+  files = [],
+  note,
+  stale = 0,
+  attention,
+  change,
+  index,
+  pinned,
+  colorIndex,
+  viewedPaths,
+  onSelect,
+}: {
   active: boolean;
   selection: Selection;
-  onSelect: (selection: Selection) => void;
   title: string;
   files?: readonly string[];
   note?: string;
@@ -195,55 +201,55 @@ function StackItem(props: {
   attention?: AttentionKind;
   change?: ChangeMark;
   index?: string;
-  /** Lives outside the scrolling list, so it shows its own selection, not the sliding one. */
   pinned?: boolean;
   colorIndex?: number;
   viewedPaths: ReadonlySet<string>;
+  onSelect: (selection: Selection) => void;
 }) {
-  const colorIndex = props.colorIndex;
-  const files = props.files ?? [];
-  const stale = props.stale ?? 0;
-  const reading = readingStatus(files, props.viewedPaths);
-  const showStrand = colorIndex !== undefined || props.active;
-  const strand =
-    colorIndex !== undefined
-      ? partColor(colorIndex)
-      : props.pinned === true
-        ? "var(--muted-foreground)"
-        : undefined;
+  const reading = readingStatus(files, viewedPaths);
+  let strand: string | undefined;
+  if (colorIndex !== undefined) {
+    strand = partColor(colorIndex);
+  } else if (pinned) {
+    strand = "var(--muted-foreground)";
+  }
   const done = reading !== null && reading.left === 0;
-  const label = stackLabel({
-    title: props.title,
-    files,
-    note: props.note,
-    stale,
-    attention: props.attention,
-    change: props.change,
-    reading,
-  });
+  const [firstFile] = files;
+  const label = [
+    title,
+    change?.toLowerCase(),
+    files.length > 0 ? `${files.length} ${files.length === 1 ? "file" : "files"}` : undefined,
+    note,
+    stale > 0 ? `${stale} stale` : undefined,
+    attention !== undefined ? ATTENTION_TITLES[attention] : undefined,
+    reading?.filesLabel,
+  ]
+    .filter((entry): entry is string => entry !== undefined)
+    .join(", ");
+
   return (
     <HashLink
-      selection={props.selection}
-      onSelect={props.onSelect}
+      selection={selection}
+      onSelect={onSelect}
       ariaLabel={label}
-      ariaCurrent={props.active ? "page" : undefined}
+      ariaCurrent={active ? "page" : undefined}
       className={cn(
         "group relative z-1 mx-2 mb-0.5 flex h-auto w-[calc(100%-16px)] min-w-0 items-start justify-start gap-2 rounded-md px-2.5 py-1.5 text-left font-normal whitespace-normal no-underline min-[800px]:mx-3 min-[800px]:w-[calc(100%-24px)] min-[800px]:gap-2.5 min-[800px]:px-3 min-[800px]:py-2",
-        !props.active && "hover:bg-accent/60",
-        props.active && "text-foreground",
-        props.active && (props.pinned === true ? "bg-accent" : styles.itemActive),
+        !active && "hover:bg-accent/60",
+        active && "text-foreground",
+        active && (pinned ? "bg-accent" : styles.itemActive),
       )}
     >
-      {showStrand ? (
+      {colorIndex !== undefined || active ? (
         <span
           className="pointer-events-none absolute inset-y-2 left-0 z-1 w-[3px] rounded-full bg-[var(--strand,var(--primary))]"
           style={strand !== undefined ? ({ "--strand": strand } as CSSProperties) : undefined}
           aria-hidden
         />
       ) : null}
-      {props.index !== undefined ? (
+      {index !== undefined ? (
         <span className="mt-px w-5 shrink-0 text-xs leading-5 text-muted-foreground tabular-nums">
-          {props.index}
+          {index}
         </span>
       ) : null}
       <span className="min-w-0 flex-1 text-left">
@@ -251,32 +257,40 @@ function StackItem(props: {
           <span
             className={cn(
               "min-w-0 flex-1 text-sm leading-5",
-              done && !props.active && "text-muted-foreground",
+              done && !active && "text-muted-foreground",
             )}
           >
-            {props.title}
-            {props.change !== undefined ? (
+            {title}
+            {change !== undefined ? (
               <Badge
-                variant={props.change === "New" ? "new" : "changed"}
+                variant={change === "New" ? "new" : "changed"}
                 size="sm"
                 className="ml-2 translate-y-[-1px] align-middle"
               >
-                {props.change}
+                {change}
               </Badge>
             ) : null}
           </span>
           {reading !== null ? (
-            <ReadingMark paths={files} viewed={props.viewedPaths} className="leading-5" />
+            <ReadingMark paths={files} viewed={viewedPaths} className="leading-5" />
           ) : null}
-          {props.attention !== undefined ? (
-            <AttentionMark kind={props.attention} side="right" />
-          ) : null}
+          {attention !== undefined ? <AttentionMark kind={attention} side="right" /> : null}
         </span>
-        <FilePeek paths={files} />
-        {props.note !== undefined ? (
-          <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">
-            {props.note}
+        {firstFile !== undefined ? (
+          <span
+            className="mt-0.5 flex min-w-0 items-baseline gap-1.5 font-mono text-xs leading-snug text-foreground/70"
+            aria-hidden
+          >
+            <span className="min-w-0 truncate">{basename(firstFile)}</span>
+            {files.length > 1 ? (
+              <span className="shrink-0 font-sans">
+                +{files.length - 1} {files.length === 2 ? "file" : "files"}
+              </span>
+            ) : null}
           </span>
+        ) : null}
+        {note !== undefined ? (
+          <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">{note}</span>
         ) : null}
         {stale > 0 ? (
           <span className="mt-1 block text-xs leading-snug text-warn">
@@ -286,35 +300,4 @@ function StackItem(props: {
       </span>
     </HashLink>
   );
-}
-
-function stackLabel(item: {
-  title: string;
-  files: readonly string[];
-  note?: string;
-  stale: number;
-  attention?: AttentionKind;
-  change?: ChangeMark;
-  reading: ReadingStatus | null;
-}): string {
-  const parts = [item.title];
-  if (item.change !== undefined) {
-    parts.push(item.change.toLowerCase());
-  }
-  if (item.files.length > 0) {
-    parts.push(`${item.files.length} ${item.files.length === 1 ? "file" : "files"}`);
-  }
-  if (item.note !== undefined) {
-    parts.push(item.note);
-  }
-  if (item.stale > 0) {
-    parts.push(`${item.stale} stale`);
-  }
-  if (item.attention !== undefined) {
-    parts.push(ATTENTION_TITLES[item.attention]);
-  }
-  if (item.reading !== null) {
-    parts.push(item.reading.filesLabel);
-  }
-  return parts.join(", ");
 }

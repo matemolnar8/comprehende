@@ -1,9 +1,9 @@
 import { writeFile } from "node:fs/promises";
 import { toHunkRef } from "../git/diff.ts";
+import { reviewFileBody } from "../review/load.ts";
 import { hunkKey, isLocatedHunkRef, refCoversPath } from "../schema/identity.ts";
-import { reviewFileBody } from "../review/write.ts";
-import { EXAMPLE_IMAGES } from "./example-repo.ts";
 import type { HunkIndex, HunkRef, ReviewDocument, ReviewGroup } from "../schema/types.ts";
+import { EXAMPLE_IMAGES } from "./example-repo.ts";
 
 export const MIXED_PART_APP = "App name";
 export const MIXED_PART_LIB = "Helpers and Id";
@@ -18,6 +18,8 @@ export const MIXED_GROUP_MOVE = "move-block";
 export const MIXED_GROUP_LEGACY = "legacy";
 export const MIXED_GROUP_GUIDE = "guide";
 export const MIXED_GROUP_IMAGES = "images";
+
+export { reviewFileBody };
 
 export function coveringDocument(index: HunkIndex): ReviewDocument {
   return {
@@ -40,18 +42,7 @@ export function coveringDocument(index: HunkIndex): ReviewDocument {
 }
 
 export function mixedCoveringDocument(index: HunkIndex): ReviewDocument {
-  const app = hunksAt(index, "src/app.ts");
-  const appTest = hunksAt(index, "src/app.test.ts");
-  const helpers = hunksAt(index, "src/helpers.ts");
-  const types = hunksAt(index, "src/types.ts");
-  const docs = hunksAt(index, "README.md");
-  const keep = hunksAt(index, "lib/keep.ts");
-  const copy = hunksAt(index, "src/beta.copy.ts");
-  const alpha = hunksAt(index, "src/alpha.ts");
-  const beta = hunksAt(index, "src/beta.ts");
-  const legacy = hunksAt(index, "src/legacy.ts");
-  const guide = hunksAt(index, "docs/guide.md");
-  const images = Object.keys(EXAMPLE_IMAGES).flatMap((path) => hunksAt(index, path));
+  const hunksFor = (...paths: string[]) => paths.flatMap((path) => hunksAt(index, path));
   const groups: ReviewGroup[] = [
     {
       id: MIXED_GROUP_APP,
@@ -98,7 +89,7 @@ export function mixedCoveringDocument(index: HunkIndex): ReviewDocument {
         },
       ],
       suggestedOrder: 0,
-      hunkRefs: app,
+      hunkRefs: hunksFor("src/app.ts"),
     },
     {
       id: MIXED_GROUP_APP_TEST,
@@ -117,7 +108,7 @@ export function mixedCoveringDocument(index: HunkIndex): ReviewDocument {
         },
       ],
       suggestedOrder: 1,
-      hunkRefs: appTest,
+      hunkRefs: hunksFor("src/app.test.ts"),
     },
     {
       id: MIXED_GROUP_HELPERS,
@@ -127,7 +118,7 @@ export function mixedCoveringDocument(index: HunkIndex): ReviewDocument {
       part: MIXED_PART_LIB,
       sources: ["s2"],
       suggestedOrder: 2,
-      hunkRefs: helpers,
+      hunkRefs: hunksFor("src/helpers.ts"),
     },
     {
       id: MIXED_GROUP_TYPES,
@@ -141,7 +132,7 @@ export function mixedCoveringDocument(index: HunkIndex): ReviewDocument {
         note: "`Id` is now `string | number`. A caller that stores only strings still type-checks, so a number can reach code that expects a string. Decide whether that risk is accepted.",
       },
       suggestedOrder: 3,
-      hunkRefs: types,
+      hunkRefs: hunksFor("src/types.ts"),
     },
     {
       id: MIXED_GROUP_DOCS,
@@ -151,7 +142,7 @@ export function mixedCoveringDocument(index: HunkIndex): ReviewDocument {
       part: MIXED_PART_DOCS,
       sources: ["s3"],
       suggestedOrder: 4,
-      hunkRefs: docs,
+      hunkRefs: hunksFor("README.md"),
     },
     {
       id: MIXED_GROUP_RELOCATIONS,
@@ -161,7 +152,7 @@ export function mixedCoveringDocument(index: HunkIndex): ReviewDocument {
         "`src/keep.ts` moves to `lib/keep.ts`. `src/beta.copy.ts` is a copy of `src/beta.ts`.",
       part: MIXED_PART_LIB,
       suggestedOrder: 5,
-      hunkRefs: [...keep, ...copy],
+      hunkRefs: hunksFor("lib/keep.ts", "src/beta.copy.ts"),
     },
     {
       id: MIXED_GROUP_MOVE,
@@ -174,7 +165,7 @@ export function mixedCoveringDocument(index: HunkIndex): ReviewDocument {
       },
       part: MIXED_PART_LIB,
       suggestedOrder: 6,
-      hunkRefs: [...alpha, ...beta],
+      hunkRefs: hunksFor("src/alpha.ts", "src/beta.ts"),
     },
     {
       id: MIXED_GROUP_LEGACY,
@@ -192,7 +183,7 @@ export function mixedCoveringDocument(index: HunkIndex): ReviewDocument {
         },
       ],
       suggestedOrder: 7,
-      hunkRefs: legacy,
+      hunkRefs: hunksFor("src/legacy.ts"),
     },
     {
       id: MIXED_GROUP_GUIDE,
@@ -202,7 +193,7 @@ export function mixedCoveringDocument(index: HunkIndex): ReviewDocument {
       part: MIXED_PART_DOCS,
       sources: ["s1"],
       suggestedOrder: 8,
-      hunkRefs: guide,
+      hunkRefs: hunksFor("docs/guide.md"),
     },
     {
       id: MIXED_GROUP_IMAGES,
@@ -216,7 +207,7 @@ export function mixedCoveringDocument(index: HunkIndex): ReviewDocument {
       },
       part: MIXED_PART_DOCS,
       suggestedOrder: 9,
-      hunkRefs: images,
+      hunkRefs: hunksFor(...Object.keys(EXAMPLE_IMAGES)),
     },
   ];
   const document: ReviewDocument = {
@@ -235,10 +226,7 @@ export function mixedCoveringDocument(index: HunkIndex): ReviewDocument {
         name: MIXED_PART_LIB,
         summary: "`util.ts` becomes `helpers.ts`, `keep.ts` moves, and `Id` accepts number.",
       },
-      {
-        name: MIXED_PART_DOCS,
-        summary: "The README describes the head tree.",
-      },
+      { name: MIXED_PART_DOCS, summary: "The README describes the head tree." },
     ],
     sources: [
       {
@@ -280,46 +268,44 @@ export async function writeCoveringDocument(
   dataPath: string,
   index: HunkIndex,
 ): Promise<ReviewDocument> {
-  return writeReview(dataPath, coveringDocument(index));
+  const document = coveringDocument(index);
+  await writeFile(dataPath, reviewFileBody(document));
+  return document;
 }
 
 export async function writeMixedCoveringDocument(
   dataPath: string,
   index: HunkIndex,
 ): Promise<ReviewDocument> {
-  return writeReview(dataPath, mixedCoveringDocument(index));
-}
-
-export { reviewFileBody };
-
-async function writeReview(dataPath: string, document: ReviewDocument): Promise<ReviewDocument> {
+  const document = mixedCoveringDocument(index);
   await writeFile(dataPath, reviewFileBody(document));
   return document;
 }
 
 function hunksAt(index: HunkIndex, path: string): HunkRef[] {
   const hunks = index.hunks.filter((hunk) => hunk.path === path).map(toHunkRef);
-  if (hunks.length === 0) {
-    throw new Error(`example fixture has no hunks at ${path}`);
-  }
+  if (hunks.length === 0) throw new Error(`example fixture has no hunks at ${path}`);
   return hunks;
 }
 
 function assertFullCoverage(index: HunkIndex, document: ReviewDocument): void {
   const assigned = new Set<string>();
-  for (const ref of document.groups.flatMap((group) => group.hunkRefs)) {
-    if (!isLocatedHunkRef(ref)) {
-      for (const hunk of index.hunks) {
-        if (refCoversPath(ref, hunk.path)) {
-          assigned.add(hunkKey(hunk));
-        }
-      }
+  const allRefs = document.groups.flatMap((group) => group.hunkRefs);
+
+  for (const ref of allRefs) {
+    if (isLocatedHunkRef(ref)) {
+      assigned.add(hunkKey(ref));
       continue;
     }
-    assigned.add(hunkKey(ref));
+
+    for (const hunk of index.hunks) {
+      if (refCoversPath(ref, hunk.path)) assigned.add(hunkKey(hunk));
+    }
   }
+
   const missed = index.hunks.filter((hunk) => !assigned.has(hunkKey(hunk)));
   if (missed.length > 0) {
-    throw new Error(`mixed covering document missed ${missed.map((hunk) => hunk.path).join(", ")}`);
+    const missedPaths = missed.map((hunk) => hunk.path).join(", ");
+    throw new Error(`mixed covering document missed ${missedPaths}`);
   }
 }

@@ -7,8 +7,8 @@ import { afterAll, describe, it } from "vite-plus/test";
 import { cmdIndex, cmdReview, cmdValidate } from "../cli/commands.ts";
 import { createExampleRepo } from "../test/example-repo.ts";
 import { coverReview } from "./coverage.ts";
-import { skeletonDocument, skeletonPaths } from "./skeleton.ts";
-import { reviewFileBody } from "./write.ts";
+import { skeletonDocument, skeletonPaths } from "./draft.ts";
+import { reviewFileBody } from "./load.ts";
 
 const roots: string[] = [];
 

@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import fc from "fast-check";
 import { describe, it } from "vite-plus/test";
-import { filePatchFromGit, parseUnifiedDiff } from "./diff.ts";
-import { parseNameStatus, parseNumstat } from "./name-status.ts";
-import { unquoteGitPath } from "./quote.ts";
+import {
+  filePatchFromGit,
+  parseUnifiedDiff,
+  parseNameStatus,
+  parseNumstat,
+  unquoteGitPath,
+} from "./diff.ts";
 
 const ESCAPE_BY_BYTE = new Map<number, string>([
   [0x07, "\\a"],

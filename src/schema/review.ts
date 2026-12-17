@@ -8,198 +8,138 @@ import {
   NOTES_MAX,
   QUESTIONS_MAX,
   REVIEW_SIZES,
+  SOURCE_KINDS,
   WINDOWS_RESERVED_GROUP_ID_PATTERN,
 } from "./types.ts";
 
 const SCHEMA_ID = "https://github.com/matemolnar8/comprehende/src/schema/review.schema.json";
 
-function objectError(iss: { code?: string }): string | undefined {
-  return iss.code === "invalid_type" ? "must be an object" : undefined;
-}
+const objectError = (issue: { code?: string }) =>
+  issue.code === "invalid_type" ? "must be an object" : undefined;
 
-function nonemptyString(description?: string) {
-  const schema = z
-    .string({ error: () => "must be a string" })
-    .min(1, { error: "must be a non-empty string" })
-    .refine((value) => value.trim() !== "", { error: "must be a non-empty string" });
-  return description === undefined ? schema : schema.meta({ description });
-}
+const strictObject = <T extends z.ZodRawShape>(shape: T) =>
+  z.strictObject(shape, { error: objectError });
 
-function anyString(description?: string) {
-  const schema = z.string({ error: () => "must be a string" });
-  return description === undefined ? schema : schema.meta({ description });
-}
+const withDescription = <T extends z.ZodType>(schema: T, description?: string) =>
+  description === undefined ? schema : schema.meta({ description });
 
-function stringList(description?: string) {
-  const schema = z.array(nonemptyString(), { error: "must be an array of strings" });
-  return description === undefined ? schema.optional() : schema.optional().meta({ description });
-}
+const nonEmptyString = (description?: string) =>
+  withDescription(
+    z
+      .string({ error: () => "must be a string" })
+      .min(1, { error: "must be a non-empty string" })
+      .refine((value) => value.trim() !== "", { error: "must be a non-empty string" }),
+    description,
+  );
+
+const stringList = (description?: string) =>
+  withDescription(
+    z.array(nonEmptyString(), { error: "must be an array of strings" }).optional(),
+    description,
+  );
+
+const lineNumber = (description: string) =>
+  z
+    .int({ error: "must be a positive integer" })
+    .min(1, { error: "must be a positive integer" })
+    .meta({ description });
+
+const lineSide = z
+  .enum(["old", "new"], { error: "must be old or new" })
+  .meta({ description: "old: base file line. new: head file line." });
 
 function addIssue(
   ctx: z.core.ParsePayload<unknown>,
   message: string,
   path: PropertyKey[] = [],
 ): void {
-  ctx.issues.push({
-    code: "custom",
-    message,
-    path,
-    input: ctx.value,
-  });
+  ctx.issues.push({ code: "custom", message, path, input: ctx.value });
 }
 
-const hunkRefStringSchema = nonemptyString(
-  "A git path (every live hunk of that file), a directory ending in / (every live hunk under it), or path@oldStart+newStart. A rename is old -> new@oldStart+newStart.",
+const hunkRefStringSchema = nonEmptyString(
+  "Git path, directory ending in /, or path@oldStart+newStart (old -> new@oldStart+newStart for renames).",
 ).check((ctx) => {
   if (parseHunkRefString(ctx.value) === undefined) {
     addIssue(ctx, "must be a path, dir/, or path@oldStart+newStart");
   }
 });
 
-const reviewSourceSchema = z.strictObject(
-  {
-    baseRef: nonemptyString(),
-    headRef: nonemptyString(),
-    range: nonemptyString().optional(),
-    baseSha: nonemptyString(
-      "Commit baseRef resolved to when this document was written. refresh diffs from it.",
-    ).optional(),
-    headSha: nonemptyString(
-      "Commit headRef resolved to when this document was written. refresh diffs from it.",
-    ).optional(),
-  },
-  { error: objectError },
-);
+const reviewSourceSchema = strictObject({
+  baseRef: nonEmptyString(),
+  headRef: nonEmptyString(),
+  range: nonEmptyString().optional(),
+  baseSha: nonEmptyString("Base commit SHA when written.").optional(),
+  headSha: nonEmptyString("Head commit SHA when written.").optional(),
+});
 
 const baseSourceFields = {
-  id: nonemptyString(),
-  label: nonemptyString(
-    "Short name shown in the UI. Examples: #24, alice on PR #32, Cursor session · Aug 12.",
-  ),
-  title: nonemptyString().optional(),
-  gist: nonemptyString(
-    "A short phrase, written by the skill, saying why this source matters. Omit when title says it.",
+  id: nonEmptyString(),
+  label: nonEmptyString("Short UI label (e.g. #24, alice on PR #32)."),
+  title: nonEmptyString().optional(),
+  gist: nonEmptyString(
+    "Short phrase on why this source matters; omit when title says it.",
   ).optional(),
-  part: nonemptyString(
-    "Short name of the independent story this source belongs to. Same name as the groups in that story.",
-  ).optional(),
+  part: nonEmptyString("Independent story name matching group part.").optional(),
 };
 
-const linkedSourceSchema = z.strictObject(
-  {
-    ...baseSourceFields,
-    kind: z.enum(["ticket", "pr", "commit"]),
-    url: nonemptyString("Omit for transcripts.").optional(),
-  },
-  { error: objectError },
-);
+const prCommentRequiredError = (issue: { input?: unknown }) =>
+  issue.input === undefined ? "is required on pr-comment sources" : "must be a string";
 
-const transcriptSourceSchema = z.strictObject(
-  {
-    ...baseSourceFields,
-    kind: z.literal("transcript"),
-  },
-  { error: objectError },
-);
+const linkedSourceSchema = strictObject({
+  ...baseSourceFields,
+  kind: z.enum(["ticket", "pr", "commit"]),
+  url: nonEmptyString("Omit for transcripts.").optional(),
+});
 
-const prCommentSourceSchema = z
-  .strictObject(
-    {
-      ...baseSourceFields,
-      kind: z.literal("pr-comment"),
-      url: nonemptyString("Omit for transcripts.").optional(),
-      author: z
-        .string({
-          error: (iss) =>
-            iss.input === undefined ? "is required on pr-comment sources" : "must be a string",
-        })
-        .min(1, { error: "must be a non-empty string" })
-        .refine((value) => value.trim() !== "", { error: "must be a non-empty string" })
-        .meta({ description: "pr-comment only." }),
-      body: z
-        .string({
-          error: (iss) =>
-            iss.input === undefined ? "is required on pr-comment sources" : "must be a string",
-        })
-        .meta({ description: "pr-comment only. The comment, faithful." }),
-      path: nonemptyString(
-        "pr-comment only. Git path. With side and line, pins the comment to live git.",
-      ).optional(),
-      side: z
-        .enum(["old", "new"], { error: "must be old or new" })
-        .meta({
-          description:
-            "pr-comment only. Uses the old and new sides of the diff, not the names a forge gives them.",
-        })
-        .optional(),
-      line: z
-        .int({ error: "must be a positive integer" })
-        .min(1, { error: "must be a positive integer" })
-        .meta({ description: "pr-comment only. 1-based line on that side." })
-        .optional(),
-    },
-    { error: objectError },
-  )
-  .check((ctx) => {
-    const { path, side, line } = ctx.value;
-    const pinCount = [path, side, line].filter((item) => item !== undefined).length;
-    if (pinCount > 0 && pinCount !== 3) {
-      addIssue(ctx, "line pin needs path, side, and line together");
-    }
-  });
+const transcriptSourceSchema = strictObject({
+  ...baseSourceFields,
+  kind: z.literal("transcript"),
+});
+
+const prCommentSourceSchema = strictObject({
+  ...baseSourceFields,
+  kind: z.literal("pr-comment"),
+  url: nonEmptyString("Omit for transcripts.").optional(),
+  author: z
+    .string({ error: prCommentRequiredError })
+    .min(1, { error: "must be a non-empty string" })
+    .refine((value) => value.trim() !== "", { error: "must be a non-empty string" })
+    .meta({ description: "pr-comment only." }),
+  body: z
+    .string({ error: prCommentRequiredError })
+    .meta({ description: "pr-comment only. Copied verbatim." }),
+  path: nonEmptyString("pr-comment only. Git path for line pin.").optional(),
+  side: lineSide.optional(),
+  line: lineNumber("pr-comment only. 1-based line on that side.").optional(),
+}).check((ctx) => {
+  const presentFields = [ctx.value.path, ctx.value.side, ctx.value.line].filter(
+    (value) => value !== undefined,
+  ).length;
+  if (presentFields > 0 && presentFields !== 3) {
+    addIssue(ctx, "line pin needs path, side, and line together");
+  }
+});
 
 export const sourceSchema = z
   .discriminatedUnion("kind", [linkedSourceSchema, transcriptSourceSchema, prCommentSourceSchema])
   .meta({ id: "source" });
 
-const attentionSchema = z.strictObject(
-  {
-    kind: z
-      .enum(ATTENTION_KINDS, { error: () => `must be one of ${ATTENTION_KINDS.join(", ")}` })
-      .meta({
-        description:
-          "contract: a compatibility or API promise. tradeoff: a cost accepted for a gain. product: a product or scope call. risk: a risk accepted.",
-      }),
-    note: nonemptyString(
-      "What the code at head does, where it matters, and the decision the reviewer makes.",
-    ),
-  },
-  { error: objectError },
-);
+const attentionSchema = strictObject({
+  kind: z
+    .enum(ATTENTION_KINDS, { error: () => `must be one of ${ATTENTION_KINDS.join(", ")}` })
+    .meta({ description: "contract, tradeoff, product, or risk." }),
+  note: nonEmptyString("What head does, where it matters, and the decision."),
+});
 
 const questionsError = `must be an array of at most ${QUESTIONS_MAX} non-empty strings`;
 
-const questionsSchema = z
-  .array(nonemptyString(), { error: questionsError })
-  .max(QUESTIONS_MAX, { error: questionsError })
-  .optional()
-  .meta({
-    description: `At most ${QUESTIONS_MAX} questions that ask why the change is this way, where the code and the sources leave the reason open. When a source answers one, the answer goes in why.`,
-  });
-
-function lineNumber(description: string) {
-  return z
-    .int({ error: "must be a positive integer" })
-    .min(1, { error: "must be a positive integer" })
-    .meta({ description });
-}
-
-const lineSideSchema = z
-  .enum(["old", "new"], { error: "must be old or new" })
-  .meta({ description: "old: a line of the base file. new: a line of the head file." });
-
-const focusShape = z.strictObject(
-  {
-    path: nonemptyString("Git path of a file this group covers."),
-    side: lineSideSchema,
-    start: lineNumber("First line, 1-based, on that side."),
-    end: lineNumber(`Last line, inclusive. At most ${FOCUS_MAX_LINES} lines from start.`),
-    caption: nonemptyString("One sentence: what these lines show."),
-  },
-  { error: objectError },
-);
-
-export const focusSchema = focusShape.check((ctx) => {
+export const focusSchema = strictObject({
+  path: nonEmptyString("Git path of a file this group covers."),
+  side: lineSide,
+  start: lineNumber("First line, 1-based."),
+  end: lineNumber(`Last line, inclusive. At most ${FOCUS_MAX_LINES} lines from start.`),
+  caption: nonEmptyString("One sentence: what these lines show."),
+}).check((ctx) => {
   const { start, end } = ctx.value;
   if (end < start) {
     addIssue(ctx, "must not be before start", ["end"]);
@@ -208,299 +148,218 @@ export const focusSchema = focusShape.check((ctx) => {
   }
 });
 
-export const noteSchema = z.strictObject(
-  {
-    path: nonemptyString("Git path of a file this group covers."),
-    side: lineSideSchema,
-    line: lineNumber("1-based line on that side, inside a hunk this group covers."),
-    body: nonemptyString("What the code alone does not say about this line."),
-  },
-  { error: objectError },
-);
+export const noteSchema = strictObject({
+  path: nonEmptyString("Git path of a file this group covers."),
+  side: lineSide,
+  line: lineNumber("1-based line inside a hunk this group covers."),
+  body: nonEmptyString("What the code alone does not say."),
+});
 
-const groupIdSchema = z
-  .string({ error: () => "must be a string" })
-  .regex(GROUP_ID_PATTERN, {
-    error: "must be a lowercase slug of letters, digits, and hyphens (for example, auth-fix)",
-  })
-  .refine((value) => !WINDOWS_RESERVED_GROUP_ID_PATTERN.test(value), {
-    error:
-      "must not be a Windows reserved device name (con, prn, aux, nul, com1-9, lpt1-9); use a descriptive lowercase slug",
-  })
-  .meta({
-    description:
-      "Lowercase slug of letters, digits, and hyphens (for example, auth-fix). Windows reserved device names are not allowed.",
-  });
-
-export const fileNotesSchema = z.record(nonemptyString(), nonemptyString(), {
+export const fileNotesSchema = z.record(nonEmptyString(), nonEmptyString(), {
   error: "must be an object of strings",
 });
 
-const groupSchema = z.strictObject(
-  {
-    id: groupIdSchema,
-    title: nonemptyString(),
-    why: nonemptyString(
-      "Why this group exists, when a source states a reason the document why and this summary do not.",
-    ).optional(),
-    summary: anyString("One easy sentence: what this group does and how its hunks relate."),
-    attention: attentionSchema.optional().meta({
-      description: "The one judgment call a reviewer makes in this group. Most groups have none.",
+const groupSchema = strictObject({
+  id: z
+    .string({ error: () => "must be a string" })
+    .regex(GROUP_ID_PATTERN, {
+      error: "must be a lowercase slug of letters, digits, and hyphens (for example, auth-fix)",
+    })
+    .refine((value) => !WINDOWS_RESERVED_GROUP_ID_PATTERN.test(value), {
+      error:
+        "must not be a Windows reserved device name (con, prn, aux, nul, com1-9, lpt1-9); use a descriptive lowercase slug",
+    })
+    .meta({ description: "Lowercase slug (no Windows reserved device names)." }),
+  title: nonEmptyString(),
+  why: nonEmptyString("Group-specific reason from a source.").optional(),
+  summary: z
+    .string({ error: () => "must be a string" })
+    .meta({ description: "What this group does." }),
+  attention: attentionSchema
+    .optional()
+    .meta({ description: "One reviewer judgment call; most groups have none." }),
+  questions: z
+    .array(nonEmptyString(), { error: questionsError })
+    .max(QUESTIONS_MAX, { error: questionsError })
+    .optional()
+    .meta({
+      description: `At most ${QUESTIONS_MAX} intent questions left open by code and sources.`,
     }),
-    questions: questionsSchema,
-    focus: z
-      .array(focusSchema, { error: "must be an array" })
-      .optional()
-      .meta({
-        description: `Ranges the UI opens a hunk to. Each sits inside one live hunk of this group and spans at most ${FOCUS_MAX_LINES} lines. The whole hunk is one click away.`,
-      }),
-    notes: z
-      .array(noteSchema, { error: "must be an array" })
-      .max(NOTES_MAX, { error: `must hold at most ${NOTES_MAX} notes` })
-      .optional()
-      .meta({ description: "Line-anchored notes the UI letters A, B, C." }),
-    fileNotes: fileNotesSchema.optional().meta({
-      description:
-        "Keyed by the git path of a file this group covers: what changed in that file, past what the summary says. One per file in a group of two or more.",
-    }),
-    dependsOn: stringList("Ids of earlier groups this one depends on. Same story only."),
-    part: nonemptyString(
-      "Short name of the independent story this group belongs to. Same name = same story. Different names could have been separate PRs.",
-    ).optional(),
-    sources: stringList(
-      "Ids of document sources this group names, even when the prose does not cite them inline.",
-    ),
-    suggestedOrder: z
-      .number({ error: "must be a finite number" })
-      .finite({ error: "must be a finite number" }),
-    hunkRefs: z.array(hunkRefStringSchema, { error: "must be an array" }).meta({
-      description:
-        "A path string covers every live hunk of that file. path@oldStart+newStart is one hunk. old -> new@oldStart+newStart is a renamed hunk.",
-    }),
-  },
-  { error: objectError },
-);
-
-const reviewPartSchema = z.strictObject(
-  {
-    name: nonemptyString("Short name of the independent story. Same string as group part."),
-    summary: nonemptyString("One sentence: what this independent story is."),
-  },
-  { error: objectError },
-);
-
-const reviewDocumentObject = z
-  .strictObject(
-    {
-      version: z.literal(1, { error: "must be 1" }),
-      size: z
-        .enum(REVIEW_SIZES, { error: () => `must be one of ${REVIEW_SIZES.join(", ")}` })
-        .meta({
-          description: "Human review burden of this change.",
-        }),
-      source: reviewSourceSchema,
-      previous: nonemptyString(
-        "File name of the review this one was refreshed from, in the same directory. refresh writes it; the UI compares the two.",
-      ).optional(),
-      title: nonemptyString(
-        "Short name of the whole change. Prefer a user-created title when it names this change.",
-      ),
-      summary: nonemptyString("Short what of the whole change. Name the stories."),
-      why: nonemptyString(
-        "Generated why for the whole change, from tickets, issues, a request description, or a transcript. Cite sources with [text](source:id).",
-      ).optional(),
-      sources: z.array(sourceSchema, { error: "must be an array" }).optional().meta({
-        description:
-          "Locators the skill read to write its prose. Ticket bodies, PR descriptions, and transcript text stay out. PR comment body is copied.",
-      }),
-      lookFor: stringList(
-        "Source verdicts: a source item done differently, not done, or not true at head, manual steps a source says the change needs, and instructions a source gives a reviewer. Cite the source.",
-      ),
-      parts: z.array(reviewPartSchema, { error: "must be an array" }).optional().meta({
-        description:
-          "One entry per independent story when groups use part. name matches group part. summary is that story's one-sentence what.",
-      }),
-      groups: z.array(groupSchema, { error: "must be an array" }),
-    },
-    { error: objectError },
-  )
-  .meta({
-    title: "Comprehende ReviewDocument",
-    description: "Interpretation only: title, groups, summaries, and hunk pointers.",
-  });
-
-// Older documents hold group findings in lookFor. Load them; validate asks for attention instead.
-const legacyGroupSchema = groupSchema.extend({ lookFor: stringList() });
-
-/** What a document may hold on disk and in api/review.json: legacy group lookFor round-trips. */
-const storedDocumentObject = reviewDocumentObject.extend({
-  groups: z.array(legacyGroupSchema, { error: "must be an array" }),
+  focus: z.array(focusSchema, { error: "must be an array" }).optional(),
+  notes: z
+    .array(noteSchema, { error: "must be an array" })
+    .max(NOTES_MAX, { error: `must hold at most ${NOTES_MAX} notes` })
+    .optional(),
+  fileNotes: fileNotesSchema.optional(),
+  dependsOn: stringList("Earlier group ids in the same story."),
+  part: nonEmptyString("Independent story name matching parts[].name.").optional(),
+  sources: stringList("Source ids used by this group."),
+  suggestedOrder: z
+    .number({ error: "must be a finite number" })
+    .finite({ error: "must be a finite number" }),
+  hunkRefs: z.array(hunkRefStringSchema, { error: "must be an array" }),
 });
 
-export const reviewDocumentSchema = storedDocumentObject
-  .check(documentRules)
-  .transform((document) => ({
-    ...document,
-    groups: document.groups.map(({ lookFor, ...group }) => ({
-      ...group,
-      ...(lookFor === undefined || lookFor.length === 0 ? {} : { legacyLookFor: lookFor }),
-      hunkRefs: group.hunkRefs.map(parseStoredHunkRef),
-    })),
-  }));
+const reviewPartSchema = strictObject({ name: nonEmptyString(), summary: nonEmptyString() });
 
-function documentRules(ctx: z.core.ParsePayload<z.infer<typeof storedDocumentObject>>): void {
-  const document = ctx.value;
-  const sources = document.sources;
-  collectDuplicateIds(
+const reviewDocumentObject = strictObject({
+  version: z.literal(1, { error: "must be 1" }),
+  size: z.enum(REVIEW_SIZES, { error: () => `must be one of ${REVIEW_SIZES.join(", ")}` }),
+  source: reviewSourceSchema,
+  previous: nonEmptyString("Sibling file name of the prior review written by refresh.").optional(),
+  title: nonEmptyString(),
+  summary: nonEmptyString(),
+  why: nonEmptyString().optional(),
+  sources: z.array(sourceSchema, { error: "must be an array" }).optional(),
+  lookFor: stringList("Source divergences, manual steps, and reviewer instructions."),
+  parts: z.array(reviewPartSchema, { error: "must be an array" }).optional(),
+  groups: z.array(groupSchema, { error: "must be an array" }),
+}).meta({
+  title: "Comprehende ReviewDocument",
+  description: "Interpretation only: title, groups, summaries, and hunk pointers.",
+});
+
+// Older documents hold group findings in lookFor. Load them; validate asks for attention instead.
+/** What a document may hold on disk and in api/review.json: legacy group lookFor round-trips. */
+const storedDocumentObject = reviewDocumentObject.extend({
+  groups: z.array(groupSchema.extend({ lookFor: stringList() }), { error: "must be an array" }),
+});
+
+function checkDuplicateIds(
+  ctx: z.core.ParsePayload<unknown>,
+  ids: readonly string[],
+  kind: "source" | "group",
+): void {
+  const seen = new Set<string>();
+  for (const id of ids) {
+    if (seen.has(id)) addIssue(ctx, `duplicate ${kind} id "${id}"`);
+    seen.add(id);
+  }
+}
+
+function checkDependencyCycles(
+  ctx: z.core.ParsePayload<unknown>,
+  depsByGroup: ReadonlyMap<string, readonly string[]>,
+): void {
+  const visitState = new Map<string, "visiting" | "done">();
+  const reportedCycles = new Set<string>();
+
+  const visit = (id: string, stack: string[]) => {
+    visitState.set(id, "visiting");
+    stack.push(id);
+
+    for (const dep of depsByGroup.get(id) ?? []) {
+      if (dep === id || !depsByGroup.has(dep)) continue;
+      if (visitState.get(dep) === "visiting") {
+        const cycle = [...stack.slice(stack.indexOf(dep)), dep];
+        const key = [...new Set(cycle)].sort().join("\0");
+        if (!reportedCycles.has(key)) {
+          reportedCycles.add(key);
+          addIssue(ctx, `groups id "${dep}" dependsOn cycle: ${cycle.join(" -> ")}`);
+        }
+      } else if (!visitState.has(dep)) {
+        visit(dep, stack);
+      }
+    }
+
+    stack.pop();
+    visitState.set(id, "done");
+  };
+
+  for (const id of depsByGroup.keys()) {
+    if (!visitState.has(id)) visit(id, []);
+  }
+}
+
+function validateDocumentRelations(
+  ctx: z.core.ParsePayload<z.infer<typeof storedDocumentObject>>,
+): void {
+  const doc = ctx.value;
+  checkDuplicateIds(
     ctx,
-    (sources ?? []).map((item) => item.id),
+    (doc.sources ?? []).map((source) => source.id),
     "source",
   );
-  collectDuplicateIds(
+  checkDuplicateIds(
     ctx,
-    document.groups.map((group) => group.id),
+    doc.groups.map((group) => group.id),
     "group",
   );
-  const knownGroups = new Set(document.groups.map((group) => group.id));
-  const knownSources = new Set((sources ?? []).map((source) => source.id));
-  const partById = new Map(document.groups.map((group) => [group.id, group.part]));
-  for (const group of document.groups) {
+
+  const knownGroups = new Set(doc.groups.map((group) => group.id));
+  const knownSources = new Set((doc.sources ?? []).map((source) => source.id));
+  const partByGroup = new Map(doc.groups.map((group) => [group.id, group.part]));
+  const formatPart = (part: string | undefined) => (part === undefined ? "no part" : `"${part}"`);
+
+  for (const group of doc.groups) {
     for (const dep of group.dependsOn ?? []) {
       if (dep === group.id) {
         addIssue(ctx, `groups id "${group.id}" depends on itself`);
       } else if (!knownGroups.has(dep)) {
         addIssue(ctx, `groups id "${group.id}" dependsOn unknown group "${dep}"`);
-      } else if (partById.get(dep) !== group.part) {
+      } else if (partByGroup.get(dep) !== group.part) {
         addIssue(
           ctx,
-          `groups id "${group.id}" dependsOn "${dep}" across parts (${partName(group.part)} vs ${partName(partById.get(dep))})`,
+          `groups id "${group.id}" dependsOn "${dep}" across parts (${formatPart(group.part)} vs ${formatPart(partByGroup.get(dep))})`,
         );
       }
     }
-    const seen = new Set<string>();
+
+    const seenSources = new Set<string>();
     for (const sourceId of group.sources ?? []) {
-      if (seen.has(sourceId)) {
+      if (seenSources.has(sourceId)) {
         addIssue(ctx, `groups id "${group.id}" lists source "${sourceId}" twice`);
       }
-      seen.add(sourceId);
+      seenSources.add(sourceId);
       if (!knownSources.has(sourceId)) {
         addIssue(ctx, `groups id "${group.id}" sources unknown id "${sourceId}"`);
       }
     }
   }
-  collectDependsOnCycles(ctx, document.groups);
-  for (const error of sourceCitationErrors({
-    ...document,
-    sources,
-    groups: document.groups.map(({ lookFor: _lookFor, ...group }) => ({
+
+  const depsByGroup = new Map<string, readonly string[]>();
+  for (const group of doc.groups) {
+    if (!depsByGroup.has(group.id)) depsByGroup.set(group.id, group.dependsOn ?? []);
+  }
+  checkDependencyCycles(ctx, depsByGroup);
+
+  const normalizedDoc: ReviewDocument = {
+    ...doc,
+    groups: doc.groups.map(({ lookFor: _lookFor, ...group }) => ({
       ...group,
       hunkRefs: group.hunkRefs.map(parseStoredHunkRef),
     })),
-  })) {
+  };
+  for (const error of sourceCitationErrors(normalizedDoc)) {
     addIssue(ctx, error);
   }
-  collectPartNameErrors(ctx, document);
-}
 
-function collectDependsOnCycles(
-  ctx: z.core.ParsePayload<z.infer<typeof storedDocumentObject>>,
-  groups: readonly z.infer<typeof legacyGroupSchema>[],
-): void {
-  const depsById = new Map<string, readonly string[]>();
-  for (const group of groups) {
-    if (!depsById.has(group.id)) {
-      depsById.set(group.id, group.dependsOn ?? []);
+  const usedParts = new Set(
+    doc.groups.flatMap((group) => (group.part !== undefined ? [group.part] : [])),
+  );
+  const listedParts = new Set<string>();
+  for (const part of doc.parts ?? []) {
+    if (listedParts.has(part.name)) addIssue(ctx, `duplicate parts name "${part.name}"`);
+    listedParts.add(part.name);
+    if (!usedParts.has(part.name)) {
+      addIssue(ctx, `parts name "${part.name}" is not used by any group`);
     }
   }
-  const state = new Map<string, "visiting" | "done">();
-  const reported = new Set<string>();
-  for (const start of depsById.keys()) {
-    if (state.has(start)) {
-      continue;
-    }
-    const frames: { id: string; next: number }[] = [{ id: start, next: 0 }];
-    const path: string[] = [start];
-    state.set(start, "visiting");
-    while (frames.length > 0) {
-      const top = frames[frames.length - 1]!;
-      const deps = depsById.get(top.id) ?? [];
-      if (top.next >= deps.length) {
-        frames.pop();
-        path.pop();
-        state.set(top.id, "done");
-        continue;
-      }
-      const dep = deps[top.next++]!;
-      if (dep === top.id || !depsById.has(dep)) {
-        continue;
-      }
-      const depState = state.get(dep);
-      if (depState === "visiting") {
-        const at = path.indexOf(dep);
-        const cycle = [...path.slice(at), dep];
-        const key = [...new Set(cycle)].sort().join("\0");
-        if (!reported.has(key)) {
-          reported.add(key);
-          addIssue(ctx, `groups id "${dep}" dependsOn cycle: ${cycle.join(" -> ")}`);
-        }
-        continue;
-      }
-      if (depState === undefined) {
-        state.set(dep, "visiting");
-        path.push(dep);
-        frames.push({ id: dep, next: 0 });
-      }
-    }
+  for (const name of usedParts) {
+    if (!listedParts.has(name)) addIssue(ctx, `part "${name}" has no matching parts[] entry`);
   }
 }
 
-function collectPartNameErrors(
-  ctx: z.core.ParsePayload<z.infer<typeof storedDocumentObject>>,
-  document: z.infer<typeof storedDocumentObject>,
-): void {
-  const used = new Set<string>();
-  for (const group of document.groups) {
-    if (group.part !== undefined) {
-      used.add(group.part);
-    }
-  }
-  const listed = document.parts ?? [];
-  const listedNames = new Set<string>();
-  for (const item of listed) {
-    if (listedNames.has(item.name)) {
-      addIssue(ctx, `duplicate parts name "${item.name}"`);
-    }
-    listedNames.add(item.name);
-  }
-  for (const name of used) {
-    if (!listedNames.has(name)) {
-      addIssue(ctx, `part "${name}" has no matching parts[] entry`);
-    }
-  }
-  for (const item of listed) {
-    if (!used.has(item.name)) {
-      addIssue(ctx, `parts name "${item.name}" is not used by any group`);
-    }
-  }
-}
-
-function partName(part: string | undefined): string {
-  return part === undefined ? "no part" : `"${part}"`;
-}
-
-function collectDuplicateIds(
-  ctx: z.core.ParsePayload<unknown>,
-  ids: string[],
-  kind: "source" | "group",
-): void {
-  const seen = new Set<string>();
-  for (const id of ids) {
-    if (seen.has(id)) {
-      addIssue(ctx, `duplicate ${kind} id "${id}"`);
-    }
-    seen.add(id);
-  }
-}
+export const reviewDocumentSchema = storedDocumentObject
+  .check(validateDocumentRelations)
+  .transform((doc) => ({
+    ...doc,
+    groups: doc.groups.map(({ lookFor, ...group }) => ({
+      ...group,
+      ...(lookFor?.length ? { legacyLookFor: lookFor } : {}),
+      hunkRefs: group.hunkRefs.map(parseStoredHunkRef),
+    })),
+  }));
 
 export type { HunkRef, ReviewHunkRef } from "./identity.ts";
 export type GroupSchemaKey = keyof z.input<typeof groupSchema>;
@@ -521,31 +380,247 @@ export type AttentionKind = Attention["kind"];
 export type Questions = NonNullable<ReviewGroup["questions"]>;
 
 /** One error per group that still holds the legacy lookFor. */
-export function legacyLookForErrors(document: ReviewDocument): string[] {
-  return document.groups
+export const legacyLookForErrors = (doc: ReviewDocument) =>
+  doc.groups
     .filter((group) => group.legacyLookFor !== undefined)
     .map(
       (group) =>
         `groups id "${group.id}" has lookFor; write its one judgment call as attention, or drop it`,
     );
-}
 
 export function reviewJsonSchema(): Record<string, unknown> {
-  const schema = z.toJSONSchema(reviewDocumentObject, {
+  const { $schema, ...rest } = z.toJSONSchema(reviewDocumentObject, {
     override(ctx) {
-      if (ctx.jsonSchema.maximum === Number.MAX_SAFE_INTEGER) {
-        delete ctx.jsonSchema.maximum;
-      }
+      if (ctx.jsonSchema.maximum === Number.MAX_SAFE_INTEGER) delete ctx.jsonSchema.maximum;
     },
   }) as Record<string, unknown>;
-  const { $schema, ...rest } = schema;
-  return {
-    $schema,
-    $id: SCHEMA_ID,
-    ...rest,
-  };
+  return { $schema, $id: SCHEMA_ID, ...rest };
 }
 
-export function reviewJsonSchemaText(): string {
-  return `${JSON.stringify(reviewJsonSchema(), null, 2)}\n`;
+export const reviewJsonSchemaText = () => `${JSON.stringify(reviewJsonSchema(), null, 2)}\n`;
+
+export type ParseFailure = { ok: false; errors: string[] };
+export type ParseSuccess = { ok: true; document: ReviewDocument };
+export type ParseResult = ParseSuccess | ParseFailure;
+
+export type PartialDraftTarget = {
+  title?: string;
+  summary?: string;
+  groups: readonly { id: string; summary?: string; why?: string }[];
+};
+
+export type PartialReviewForValidate = { document: ReviewDocument; draft: PartialDraftTarget };
+export type ValidateParseResult =
+  | ParseSuccess
+  | { ok: false; errors: string[]; partial?: PartialReviewForValidate };
+
+const COMMENT_KEYS = new Set(["author", "body", "path", "side", "line"]);
+
+/**
+ * Compile-time reminder for `extractPartialGroup`: adding a field to `groupSchema`
+ * fails typecheck here until you record whether partial extraction reads it or leaves it
+ * to full schema validation.
+ */
+const _PARTIAL_GROUP_FIELDS: Record<GroupSchemaKey, "extracted" | "schema-only"> = {
+  id: "extracted",
+  title: "extracted",
+  why: "extracted",
+  summary: "extracted",
+  suggestedOrder: "extracted",
+  hunkRefs: "extracted",
+  focus: "extracted",
+  notes: "extracted",
+  fileNotes: "extracted",
+  attention: "schema-only",
+  questions: "schema-only",
+  dependsOn: "schema-only",
+  part: "schema-only",
+  sources: "schema-only",
+};
+void _PARTIAL_GROUP_FIELDS;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const looseSource = z.object({
+  baseRef: z.string().refine((value) => value.trim() !== ""),
+  headRef: z.string().refine((value) => value.trim() !== ""),
+});
+
+const legacyLookFor = z.array(z.string().refine((value) => value.trim() !== ""));
+
+function parseJson(text: string): { ok: true; value: unknown } | ParseFailure {
+  try {
+    return { ok: true, value: JSON.parse(text) };
+  } catch (error) {
+    const suffix = error instanceof Error && error.message ? `: ${error.message}` : "";
+    return {
+      ok: false,
+      errors: [`review document is not valid JSON${suffix}`],
+    };
+  }
+}
+
+function formatIssuePath(path: readonly PropertyKey[]): string {
+  let result = "";
+  for (const segment of path) {
+    if (typeof segment === "number") {
+      result += `[${segment}]`;
+    } else if (result === "") {
+      result = String(segment);
+    } else {
+      result += `.${String(segment)}`;
+    }
+  }
+  return result;
+}
+
+function formatSchemaIssue(issue: z.core.$ZodIssue, input: Record<string, unknown>): string[] {
+  const path = issue.path;
+  const where = formatIssuePath(path);
+  const sourceIndex = path[0] === "sources" && typeof path[1] === "number" ? path[1] : undefined;
+
+  if (issue.code === "unrecognized_keys") {
+    const target = where || "document";
+    const sourceItem: unknown =
+      path.length === 2 && sourceIndex !== undefined && Array.isArray(input.sources)
+        ? input.sources[sourceIndex]
+        : undefined;
+    const sourceKind =
+      isRecord(sourceItem) && typeof sourceItem.kind === "string" ? sourceItem.kind : undefined;
+
+    return issue.keys.map((key) => {
+      if (sourceKind === "transcript" && key === "url") {
+        return `${target}.url must be omitted for transcripts`;
+      }
+      if (sourceKind && sourceKind !== "pr-comment" && COMMENT_KEYS.has(key)) {
+        return `${target}.${key} is only valid on pr-comment sources`;
+      }
+      return `${target} has unknown field "${key}" (review documents may not store patch text or file contents)`;
+    });
+  }
+
+  if (
+    sourceIndex !== undefined &&
+    (issue.code === "invalid_union" || (issue.code === "invalid_type" && path.length === 2))
+  ) {
+    const item: unknown = Array.isArray(input.sources) ? input.sources[sourceIndex] : undefined;
+    if (isRecord(item)) {
+      return [`sources[${sourceIndex}].kind must be one of ${SOURCE_KINDS.join(", ")}`];
+    }
+    return [`sources[${sourceIndex}] must be an object`];
+  }
+
+  return [where ? `${where} ${issue.message}` : issue.message];
+}
+
+export function parseReviewDocument(input: unknown): ParseResult {
+  if (!isRecord(input)) {
+    return { ok: false, errors: ["review document must be a JSON object"] };
+  }
+
+  const result = reviewDocumentSchema.safeParse(input);
+  if (result.success) return { ok: true, document: result.data };
+
+  const errors = result.error.issues.flatMap((issue) => formatSchemaIssue(issue, input));
+  return { ok: false, errors };
+}
+
+export function parseReviewJson(text: string): ParseResult {
+  const json = parseJson(text);
+  return json.ok ? parseReviewDocument(json.value) : json;
+}
+
+function extractPartialGroup(
+  raw: Record<string, unknown>,
+  index: number,
+): { group: ReviewGroup; draft: { id: string; summary?: string; why?: string } } {
+  const id = typeof raw.id === "string" && raw.id.trim() !== "" ? raw.id : `groups[${index}]`;
+  const hunkRefs = Array.isArray(raw.hunkRefs)
+    ? raw.hunkRefs.flatMap((item) =>
+        typeof item === "string" && parseHunkRefString(item) ? [parseStoredHunkRef(item)] : [],
+      )
+    : [];
+
+  const focusResult = z.array(focusSchema).safeParse(raw.focus);
+  const notesResult = z.array(noteSchema).safeParse(raw.notes);
+  const fileNotesResult = fileNotesSchema.safeParse(raw.fileNotes);
+  const legacyLookForResult = legacyLookFor.safeParse(raw.lookFor);
+
+  const group: ReviewGroup = {
+    id,
+    title: typeof raw.title === "string" ? raw.title : id,
+    summary: typeof raw.summary === "string" ? raw.summary : "",
+    suggestedOrder: typeof raw.suggestedOrder === "number" ? raw.suggestedOrder : index,
+    hunkRefs,
+    ...(focusResult.success ? { focus: focusResult.data } : {}),
+    ...(notesResult.success ? { notes: notesResult.data } : {}),
+    ...(fileNotesResult.success ? { fileNotes: fileNotesResult.data } : {}),
+    ...(legacyLookForResult.success && legacyLookForResult.data.length > 0
+      ? { legacyLookFor: legacyLookForResult.data }
+      : {}),
+  };
+
+  const draft = {
+    id,
+    ...(typeof raw.summary === "string" ? { summary: raw.summary } : {}),
+    ...(typeof raw.why === "string" ? { why: raw.why } : {}),
+  };
+
+  return { group, draft };
+}
+
+/**
+ * Like `parseReviewJson`, but on schema failure also extracts any readable `source`, `groups`,
+ * `sources`, and prose fields so `validate` can report schema and live-git errors in one pass.
+ */
+export function parseReviewJsonForValidate(text: string): ValidateParseResult {
+  const json = parseJson(text);
+  if (!json.ok) return json;
+
+  const parsed = parseReviewDocument(json.value);
+  if (parsed.ok) return parsed;
+
+  const input = json.value;
+  if (!isRecord(input) || !Array.isArray(input.groups) || !input.groups.every(isRecord)) {
+    return parsed;
+  }
+
+  const source = looseSource.safeParse(input.source);
+  if (!source.success) return parsed;
+
+  const sources = Array.isArray(input.sources)
+    ? input.sources.flatMap((item) => {
+        const parsedSource = sourceSchema.safeParse(item);
+        return parsedSource.success ? [parsedSource.data] : [];
+      })
+    : [];
+
+  const groups: ReviewGroup[] = [];
+  const draftGroups: { id: string; summary?: string; why?: string }[] = [];
+  for (const [index, raw] of input.groups.entries()) {
+    const extracted = extractPartialGroup(raw, index);
+    groups.push(extracted.group);
+    draftGroups.push(extracted.draft);
+  }
+
+  return {
+    ...parsed,
+    partial: {
+      document: {
+        version: 1,
+        size: "small",
+        source: source.data,
+        title: typeof input.title === "string" ? input.title : "",
+        summary: typeof input.summary === "string" ? input.summary : "",
+        ...(sources.length > 0 ? { sources } : {}),
+        groups,
+      },
+      draft: {
+        ...(typeof input.title === "string" ? { title: input.title } : {}),
+        ...(typeof input.summary === "string" ? { summary: input.summary } : {}),
+        groups: draftGroups,
+      },
+    },
+  };
 }

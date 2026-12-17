@@ -1,21 +1,12 @@
 import { markdownFileRows, markdownRows, type HunkLines, type MdRow } from "./markdown-diff.ts";
 
 export type MarkdownJob =
-  | {
-      kind: "diff";
-      old: string | undefined;
-      new: string | undefined;
-      hunks: readonly HunkLines[];
-    }
+  | { kind: "diff"; old: string | undefined; new: string | undefined; hunks: readonly HunkLines[] }
   | { kind: "file"; source: string };
-
 export type MarkdownRequest = { id: number; job: MarkdownJob };
-
-/** Null rows: the file could not be read as Markdown. */
 export type MarkdownReply = { id: number; rows: MdRow[] | null };
 
-addEventListener("message", (event: MessageEvent<MarkdownRequest>) => {
-  const { id, job } = event.data;
+addEventListener("message", ({ data: { id, job } }: MessageEvent<MarkdownRequest>) => {
   let rows: MdRow[] | null;
   try {
     rows =
@@ -26,6 +17,5 @@ addEventListener("message", (event: MessageEvent<MarkdownRequest>) => {
     console.error(cause);
     rows = null;
   }
-  const reply: MarkdownReply = { id, rows };
-  postMessage(reply);
+  postMessage({ id, rows } satisfies MarkdownReply);
 });

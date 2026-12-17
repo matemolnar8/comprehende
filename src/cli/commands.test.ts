@@ -18,14 +18,13 @@ import {
 import { run } from "./main.ts";
 import { git } from "../git/exec.ts";
 import { coverReview } from "../review/coverage.ts";
-import { skeletonPaths } from "../review/skeleton.ts";
-import { reviewFileBody } from "../review/write.ts";
+import { skeletonPaths } from "../review/draft.ts";
+import { reviewFileBody } from "../review/load.ts";
 import { formatStoredHunkRef } from "../schema/identity.ts";
 import { isLockfilePath } from "../schema/lockfile.ts";
 import type { ReviewDocument } from "../schema/types.ts";
 import { createExampleRepo, SECRET_ADD } from "../test/example-repo.ts";
-import { initEmptyRepo } from "../test/init-repo.ts";
-import { createLockfileRepo, LOCKFILE_SECRET } from "../test/lockfile-repo.ts";
+import { initEmptyRepo, createLockfileRepo, LOCKFILE_SECRET } from "../test/init-repo.ts";
 
 // The git log shim is a bash script on PATH. Windows spawns only git.exe, so those tests run on POSIX.
 const itWithGitLog = it.skipIf(process.platform === "win32");

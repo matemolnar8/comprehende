@@ -1,67 +1,160 @@
-import { padIndex, sizeLabel } from "../schema/types.ts";
-import type { Attention } from "../schema/types.ts";
 import { sourceUrl } from "../schema/source.ts";
-import { agentMdGroupHref } from "./paths.ts";
-import type { ApiResource } from "./paths.ts";
+import { padIndex, sizeLabel, type Attention, type Source } from "../schema/types.ts";
+import { agentMdGroupHref, type ApiResource } from "./paths.ts";
 import type { ApiReview } from "./types.ts";
 
 export const AGENT_MD_MEDIA_TYPE = "text/markdown; charset=utf-8";
-
 export type AgentMdResource = Extract<ApiResource, { kind: "agent-md" }>;
 
 export function agentClipboardPrompt(url: string, question?: string): string {
-  const prompt = `Answer the following questions by using ${url}`;
-  return question === undefined ? prompt : `${prompt}: ${question}`;
+  const suffix = question === undefined ? "" : `: ${question}`;
+  return `Answer the following questions by using ${url}${suffix}`;
 }
 
 export function agentMd(review: ApiReview, resource: AgentMdResource): string | null {
-  if (resource.target === "overview") {
-    return overviewAgentMd(review);
-  }
+  if (resource.target === "overview") return overviewAgentMd(review);
   return groupAgentMd(review, resource.group);
 }
 
+function listBlock(heading: string, items: readonly string[]): string | null {
+  if (items.length === 0) return null;
+  return [heading, ...items.map((item) => `- ${item}`)].join("\n");
+}
+
+function attentionBlock(attention: Attention | undefined): string | null {
+  if (!attention) return null;
+  return `Attention (${attention.kind}):\n${attention.note}`;
+}
+
+function dependsOnBlock(review: ApiReview, dependsOn: readonly string[]): string | null {
+  const lines = dependsOn.map((dependencyId) => {
+    const groupIndex = review.groups.findIndex((group) => group.id === dependencyId);
+    const group = review.groups[groupIndex];
+    if (!group) return dependencyId;
+    return `${padIndex(groupIndex + 1)} ${group.title} (\`${dependencyId}\`)`;
+  });
+  return listBlock("Depends on:", lines);
+}
+
+function formatSourceLine(source: Source): string {
+  const url = sourceUrl(source);
+  const gistPart = source.gist ? ` ${source.gist}` : "";
+  const urlPart = url ? `\n  ${url}` : "";
+  return `${source.kind} ${source.label}${gistPart}${urlPart}`;
+}
+
+function coverageWarningBlock(review: ApiReview): string | null {
+  const warnings: string[] = [];
+  if (review.coverage.unassignedCount > 0) {
+    warnings.push(
+      `Unassigned live hunks: ${review.coverage.unassignedCount}. They are in git and in no group.`,
+    );
+  }
+  if (review.coverage.staleCount > 0) {
+    warnings.push(
+      `Stale hunk refs: ${review.coverage.staleCount}. Live git wins. The pointer is flagged, not replaced.`,
+    );
+  }
+  return warnings.length > 0 ? warnings.join("\n") : null;
+}
+
+function stepsBlock(review: ApiReview, kind: "overview" | "group"): string {
+  const { baseSha, headSha } = review.resolved;
+  const isOverview = kind === "overview";
+
+  const step2 = isOverview
+    ? [
+        "2. Choose the relevant review concerns.",
+        "   Read Review concerns. Fetch a concern file only when that concern is relevant to the question.",
+        "   Done when every concern the question touches has its markdown loaded.",
+      ]
+    : [
+        "2. Load the hunks.",
+        "   A hunk ref is a pointer into the live git diff at the pinned SHAs.",
+        `   For each hunk ref, run \`git diff --find-renames ${baseSha} ${headSha} -- <path>\` and keep the hunk whose header matches the @@ range.`,
+        "   Done when every hunk ref has a matching live hunk.",
+      ];
+
+  const subject = isOverview ? "change" : "review concern";
+  const step3Lead = isOverview ? "Follow those files." : "Read those hunks.";
+
+  return [
+    "## Steps",
+    "",
+    `When no question follows this paste, explain this ${subject}.`,
+    "",
+    "1. Resolve the pinned SHAs.",
+    `   Run \`git rev-parse --verify ${baseSha}\` and \`git rev-parse --verify ${headSha}\` in this repository.`,
+    "   Done when both objects exist.",
+    "",
+    ...step2,
+    "",
+    "3. Answer from live git.",
+    `   ${step3Lead} Use the why and the what as interpretation. Live git wins when they disagree.`,
+    "   When you show code, quote the live git lines.",
+    "   Done when the answer quotes the live code.",
+  ].join("\n");
+}
+
 function overviewAgentMd(review: ApiReview): string {
+  const sources = (review.document.sources ?? []).map(formatSourceLine);
+
+  const concerns = review.groups.map((group, index) => {
+    const href = agentMdGroupHref(group.id);
+    return joinBlocks([
+      `### ${padIndex(index + 1)} ${group.title} (\`${group.id}\`)`,
+      group.summary,
+      attentionBlock(group.attention),
+      listBlock("Questions:", group.questions),
+      dependsOnBlock(review, group.dependsOn),
+      `[${href}](${href})`,
+    ]);
+  });
+
   return joinBlocks([
     "Answer questions about this git change.",
-    overviewSteps(review),
+    stepsBlock(review, "overview"),
     pinBlock(review, { commits: true }),
-    sourcesBlock(review),
-    coverageBlock(review),
-    joinBlocks(["The title:", review.document.title]),
-    review.document.why !== undefined ? joinBlocks(["The why:", review.document.why]) : null,
-    joinBlocks([`The what (${sizeLabel(review.document.size)}):`, review.document.summary]),
-    lookForBlock(review.document.lookFor ?? []),
-    reviewConcernsBlock(review),
+    listBlock("Sources:", sources),
+    coverageWarningBlock(review),
+    `The title:\n\n${review.document.title}`,
+    review.document.why !== undefined ? `The why:\n\n${review.document.why}` : null,
+    `The what (${sizeLabel(review.document.size)}):\n\n${review.document.summary}`,
+    listBlock("Things to check:", review.document.lookFor ?? []),
+    ["## Review concerns", ...concerns].join("\n\n"),
   ]);
 }
 
-function groupAgentMd(review: ApiReview, id: string): string | null {
-  const listed = review.groups.find((group) => group.id === id);
-  const documentGroup = review.document.groups.find((group) => group.id === id);
-  if (listed === undefined || documentGroup === undefined) {
-    return null;
-  }
-  const index = review.groups.findIndex((group) => group.id === id) + 1;
-  const total = review.groups.length;
-  const hunks = documentGroup.hunkRefs;
-  const heading = `Review concern ${padIndex(index)} of ${padIndex(total)}: ${listed.title} (\`${listed.id}\`)`;
+function groupAgentMd(review: ApiReview, groupId: string): string | null {
+  const groupIndex = review.groups.findIndex((group) => group.id === groupId);
+  const group = review.groups[groupIndex];
+  const docGroup = review.document.groups.find((entry) => entry.id === groupId);
+  if (group === undefined || docGroup === undefined) return null;
+
+  const hunkRefsBlock =
+    docGroup.hunkRefs.length === 0
+      ? "Hunk refs for this concern:\n(none)"
+      : listBlock("Hunk refs for this concern:", docGroup.hunkRefs);
+
+  const staleWarning =
+    group.staleCount > 0
+      ? `Stale hunk refs in this concern: ${group.staleCount}. Live git wins. The pointer is flagged, not replaced.`
+      : null;
+
   return joinBlocks([
     "Answer questions about this review concern.",
-    groupSteps(review),
+    stepsBlock(review, "group"),
     pinBlock(review, { commits: false }),
-    heading,
-    listed.part !== undefined ? `Part: ${listed.part}` : null,
-    listed.why !== undefined ? `The why:\n\n${listed.why}` : null,
+    `Review concern ${padIndex(groupIndex + 1)} of ${padIndex(review.groups.length)}: ${group.title} (\`${group.id}\`)`,
+    group.part !== undefined ? `Part: ${group.part}` : null,
+    group.why !== undefined ? `The why:\n\n${group.why}` : null,
     "The what:",
-    listed.summary,
-    attentionBlock(listed.attention),
-    questionsBlock(listed.questions),
-    dependsOnBlock(review, listed.dependsOn),
-    hunkList("Hunk refs for this concern:", hunks),
-    listed.staleCount > 0
-      ? `Stale hunk refs in this concern: ${listed.staleCount}. Live git wins. The pointer is flagged, not replaced.`
-      : null,
+    group.summary,
+    attentionBlock(group.attention),
+    listBlock("Questions:", group.questions),
+    dependsOnBlock(review, group.dependsOn),
+    hunkRefsBlock,
+    staleWarning,
   ]);
 }
 
@@ -71,165 +164,26 @@ export function pinBlock(
   options: { commits: boolean },
 ): string {
   const { baseSha, headSha, baseRef, headRef } = review.resolved;
-  const repo =
-    review.repo.origin !== null
-      ? `Repository: ${review.repo.name}\nOrigin: ${review.repo.origin}`
-      : `Repository: ${review.repo.name}`;
-  const commits =
-    options.commits && review.commits.length > 0
-      ? [
-          "Commits:",
-          ...review.commits.map((commit) => `- ${commit.shortSha} ${commit.subject}`),
-        ].join("\n")
-      : null;
+  const originLine = review.repo.origin !== null ? `\nOrigin: ${review.repo.origin}` : "";
+  const commitsBlock = options.commits
+    ? listBlock(
+        "Commits:",
+        review.commits.map((commit) => `${commit.shortSha} ${commit.subject}`),
+      )
+    : null;
+
   return joinBlocks([
     "## Pin",
-    repo,
+    `Repository: ${review.repo.name}${originLine}`,
     `base (merge-base)  ${baseSha}`,
     `head               ${headSha}`,
     `Named refs at pin: ${baseRef} ... ${headRef}`,
     "Read the diff:",
     `git diff --find-renames ${baseSha} ${headSha}`,
-    commits,
+    commitsBlock,
   ]);
 }
 
-function sourcesBlock(review: ApiReview): string | null {
-  const sources = review.document.sources ?? [];
-  if (sources.length === 0) {
-    return null;
-  }
-  const lines = sources.map((source) => {
-    const gist = source.gist !== undefined ? ` ${source.gist}` : "";
-    const rawUrl = sourceUrl(source);
-    const url = rawUrl !== undefined ? `\n  ${rawUrl}` : "";
-    return `- ${source.kind} ${source.label}${gist}${url}`;
-  });
-  return ["Sources:", ...lines].join("\n");
-}
-
-function coverageBlock(review: ApiReview): string | null {
-  const lines: string[] = [];
-  if (review.coverage.unassignedCount > 0) {
-    lines.push(
-      `Unassigned live hunks: ${review.coverage.unassignedCount}. They are in git and in no group.`,
-    );
-  }
-  if (review.coverage.staleCount > 0) {
-    lines.push(
-      `Stale hunk refs: ${review.coverage.staleCount}. Live git wins. The pointer is flagged, not replaced.`,
-    );
-  }
-  return lines.length === 0 ? null : lines.join("\n");
-}
-
-function reviewConcernsBlock(review: ApiReview): string {
-  const sections = review.groups.map((group, i) => {
-    const href = agentMdGroupHref(group.id);
-    return joinBlocks([
-      `### ${padIndex(i + 1)} ${group.title} (\`${group.id}\`)`,
-      group.summary,
-      attentionBlock(group.attention),
-      questionsBlock(group.questions),
-      dependsOnBlock(review, group.dependsOn),
-      `[${href}](${href})`,
-    ]);
-  });
-  return ["## Review concerns", ...sections].join("\n\n");
-}
-
-function lookForBlock(lookFor: string[]): string | null {
-  if (lookFor.length === 0) {
-    return null;
-  }
-  return ["Things to check:", ...lookFor.map((item) => `- ${item}`)].join("\n");
-}
-
-function attentionBlock(attention: Attention | undefined): string | null {
-  return attention === undefined ? null : `Attention (${attention.kind}):\n${attention.note}`;
-}
-
-function questionsBlock(questions: readonly string[]): string | null {
-  return questions.length === 0
-    ? null
-    : ["Questions:", ...questions.map((question) => `- ${question}`)].join("\n");
-}
-
-function dependsOnBlock(review: ApiReview, dependsOn: string[]): string | null {
-  if (dependsOn.length === 0) {
-    return null;
-  }
-  const lines = dependsOn.map((id) => {
-    const dep = review.groups.find((group) => group.id === id);
-    if (dep === undefined) {
-      return `- ${id}`;
-    }
-    const index = review.groups.findIndex((group) => group.id === id) + 1;
-    return `- ${padIndex(index)} ${dep.title} (\`${dep.id}\`)`;
-  });
-  return ["Depends on:", ...lines].join("\n");
-}
-
-function hunkList(heading: string, hunks: string[]): string {
-  if (hunks.length === 0) {
-    return `${heading}\n(none)`;
-  }
-  return [heading, ...hunks.map((hunk) => `- ${hunk}`)].join("\n");
-}
-
-function overviewSteps(review: ApiReview): string {
-  return [
-    "## Steps",
-    "",
-    "When no question follows this paste, explain this change.",
-    "",
-    ...resolveShaSteps(review),
-    "",
-    "2. Choose the relevant review concerns.",
-    "   Read Review concerns. Fetch a concern file only when that concern is relevant to the question.",
-    "   Done when every concern the question touches has its markdown loaded.",
-    "",
-    "3. Answer from live git.",
-    "   Follow those files. Use the why and the what as interpretation. Live git wins when they disagree.",
-    `   ${SHOW_CODE_RULE}`,
-    "   Done when the answer quotes the live code.",
-  ].join("\n");
-}
-
-function groupSteps(review: ApiReview): string {
-  const { baseSha, headSha } = review.resolved;
-  return [
-    "## Steps",
-    "",
-    "When no question follows this paste, explain this review concern.",
-    "",
-    ...resolveShaSteps(review),
-    "",
-    "2. Load the hunks.",
-    "   A hunk ref is a pointer into the live git diff at the pinned SHAs.",
-    `   For each hunk ref, run \`git diff --find-renames ${baseSha} ${headSha} -- <path>\` and keep the hunk whose header matches the @@ range.`,
-    "   Done when every hunk ref has a matching live hunk.",
-    "",
-    "3. Answer from live git.",
-    "   Read those hunks. Use the why and the what as interpretation. Live git wins when they disagree.",
-    `   ${SHOW_CODE_RULE}`,
-    "   Done when the answer quotes the live code.",
-  ].join("\n");
-}
-
-function resolveShaSteps(review: ApiReview): string[] {
-  const { baseSha, headSha } = review.resolved;
-  return [
-    "1. Resolve the pinned SHAs.",
-    `   Run \`git rev-parse --verify ${baseSha}\` and \`git rev-parse --verify ${headSha}\` in this repository.`,
-    "   Done when both objects exist.",
-  ];
-}
-
-const SHOW_CODE_RULE = "When you show code, quote the live git lines.";
-
 export function joinBlocks(parts: Array<string | null | undefined>): string {
-  return parts
-    .filter((part): part is string => part !== null && part !== undefined && part.length > 0)
-    .join("\n\n");
+  return parts.filter((part): part is string => Boolean(part)).join("\n\n");
 }

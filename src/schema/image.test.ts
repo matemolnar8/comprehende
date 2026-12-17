@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
-import { diffRgba } from "./image-diff.ts";
-import { isImagePath } from "./image.ts";
+import { diffRgba, isImagePath } from "./image.ts";
 
 describe("image helpers", () => {
   it("detects screenshot paths", () => {

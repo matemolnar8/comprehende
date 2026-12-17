@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
+import { Tip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/utils.ts";
 
 /** One choice out of a few: Unified or Split, File or Blame, Old or New. */
@@ -35,13 +35,5 @@ export function SegmentedItem(props: {
       {props.children}
     </button>
   );
-  if (props.hint === undefined) {
-    return button;
-  }
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>{button}</TooltipTrigger>
-      <TooltipContent>{props.hint}</TooltipContent>
-    </Tooltip>
-  );
+  return props.hint === undefined ? button : <Tip label={props.hint}>{button}</Tip>;
 }

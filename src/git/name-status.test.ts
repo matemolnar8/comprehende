@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
-import { parseNameStatus, parseNumstat } from "./name-status.ts";
+import { parseNameStatus, parseNumstat } from "./diff.ts";
 
 describe("parseNameStatus", () => {
   it("reads git --name-status -z including renames", () => {
