@@ -1,13 +1,26 @@
-import { useId, useState } from "react";
+import { useState } from "react";
 import { MessageSquareTextIcon, Trash2Icon } from "lucide-react";
 import type { ReviewMeta } from "../api.ts";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible.tsx";
 import { Segmented, SegmentedItem } from "@/components/ui/segmented.tsx";
 import {
   Sheet,
   SheetContent,
   SheetDescription,
+  SheetFooter,
   SheetHeader,
   SheetTitle,
   SheetTrigger,
@@ -35,7 +48,6 @@ export function CommentsSheet(props: { meta: ReviewMeta; triggerClassName?: stri
   const [open, setOpen] = useState(false);
   const [showPrompt, setShowPrompt] = useState(false);
   const [promptMode, setPromptMode] = useState<CommentsPromptMode>(readStoredCommentsPromptMode);
-  const promptId = useId();
   if (comments.length === 0 && !open) {
     return null;
   }
@@ -65,7 +77,7 @@ export function CommentsSheet(props: { meta: ReviewMeta; triggerClassName?: stri
         </TooltipTrigger>
         <TooltipContent>Your comments</TooltipContent>
       </Tooltip>
-      <SheetContent side="right" className="w-[min(28rem,92vw)] p-0">
+      <SheetContent side="right" className="w-[min(28rem,92vw)] gap-0 p-0 sm:max-w-none">
         <SheetHeader className="gap-0.5 border-b border-border pr-12">
           <SheetTitle>Your comments</SheetTitle>
           <SheetDescription>Send them to a coding agent as one prompt.</SheetDescription>
@@ -85,14 +97,16 @@ export function CommentsSheet(props: { meta: ReviewMeta; triggerClassName?: stri
                     commentLabel(comment.target)
                   )}
                 </span>
-                <button
+                <Button
                   type="button"
+                  size="icon-xs"
+                  variant="ghost"
                   aria-label={`Delete comment ${index + 1}`}
                   onClick={() => remove(comment.id)}
-                  className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+                  className="size-5 shrink-0 text-muted-foreground hover:text-foreground [&_svg:not([class*='size-'])]:size-3.5"
                 >
-                  <Trash2Icon aria-hidden className="size-3.5" />
-                </button>
+                  <Trash2Icon aria-hidden />
+                </Button>
               </div>
               <div className="space-y-1.5 border-l-2 border-foreground/45 pl-3">
                 <CommentBody body={comment.body} />
@@ -102,15 +116,13 @@ export function CommentsSheet(props: { meta: ReviewMeta; triggerClassName?: stri
         </ol>
         {comments.length > 0 ? (
           <>
-            <div className="border-t border-border px-4 py-2 text-xs">
+            <Collapsible
+              open={showPrompt}
+              onOpenChange={setShowPrompt}
+              className="border-t border-border px-4 py-2 text-xs"
+            >
               <div className="flex items-center justify-between gap-2">
-                <DisclosureToggle
-                  label="Prompt"
-                  open={showPrompt}
-                  controls={promptId}
-                  onToggle={() => setShowPrompt((value) => !value)}
-                  className="py-0.5 text-muted-foreground"
-                />
+                <DisclosureToggle label="Prompt" className="py-0.5 text-muted-foreground" />
                 <Segmented label="Prompt format" size="sm">
                   <SegmentedItem
                     active={promptMode === "full"}
@@ -128,30 +140,37 @@ export function CommentsSheet(props: { meta: ReviewMeta; triggerClassName?: stri
                   </SegmentedItem>
                 </Segmented>
               </div>
-              {showPrompt ? (
-                <pre
-                  id={promptId}
-                  className="mt-2 max-h-56 overflow-auto rounded-md bg-muted p-2 font-mono text-[11px] whitespace-pre-wrap"
-                >
+              <CollapsibleContent>
+                <pre className="mt-2 max-h-56 overflow-auto rounded-md bg-muted p-2 font-mono text-[11px] whitespace-pre-wrap">
                   {prompt}
                 </pre>
-              ) : null}
-            </div>
-            <div className="flex items-center justify-between gap-2 border-t border-border p-4">
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  if (window.confirm(`Delete all ${comments.length} comments?`)) {
-                    clear();
-                  }
-                }}
-              >
-                Delete all
-              </Button>
+              </CollapsibleContent>
+            </Collapsible>
+            <SheetFooter className="mt-0 flex-row items-center justify-between border-t border-border">
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button type="button" size="sm" variant="ghost">
+                    Delete all
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent size="sm">
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Delete all comments?</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      This removes all {comments.length}{" "}
+                      {comments.length === 1 ? "comment" : "comments"} from this review.
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+                    <AlertDialogAction variant="destructive" onClick={clear}>
+                      Delete all
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
               <AskAgent prompt={prompt} scope="comments" />
-            </div>
+            </SheetFooter>
           </>
         ) : null}
       </SheetContent>

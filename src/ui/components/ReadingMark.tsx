@@ -1,5 +1,5 @@
-import type { CSSProperties } from "react";
 import { CheckIcon } from "lucide-react";
+import { Progress } from "@/components/ui/progress.tsx";
 import { readingStatus } from "../lib/reading-progress.ts";
 import { cn } from "@/lib/utils.ts";
 
@@ -41,17 +41,14 @@ export function ReadingMark(props: {
 /** A thin meter for files viewed. The text next to it, or its parent's label, says what it counts. */
 export function ProgressBar(props: { value: number; done: boolean; className?: string }) {
   return (
-    <span
+    <Progress
       aria-hidden
-      className={cn("relative block h-1 overflow-hidden rounded-full bg-muted", props.className)}
-      style={{ "--progress": `${Math.min(1, Math.max(0, props.value)) * 100}%` } as CSSProperties}
-    >
-      <span
-        className={cn(
-          "absolute inset-y-0 left-0 w-(--progress) rounded-full transition-[width] duration-[var(--motion)] ease-[var(--motion-ease)]",
-          props.done ? "bg-add" : "bg-primary",
-        )}
-      />
-    </span>
+      value={Math.min(1, Math.max(0, props.value)) * 100}
+      className={cn(
+        "h-1 bg-muted",
+        props.done && "[&_[data-slot=progress-indicator]]:bg-add",
+        props.className,
+      )}
+    />
   );
 }

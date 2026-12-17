@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { PinIcon, type LucideIcon } from "lucide-react";
 import type { LetteredNote } from "../lib/focus.ts";
+import { Badge } from "@/components/ui/badge.tsx";
 import { cn } from "@/lib/utils.ts";
 import { InlineMd } from "./InlineMd.tsx";
 import { useTextComments } from "./YourComments.tsx";
@@ -8,12 +9,14 @@ import { useTextComments } from "./YourComments.tsx";
 /** A note's letter chip, on its pin and where a gap row names a note it hides. */
 export function NoteLetter(props: { letter: string }) {
   return (
-    <span
+    <Badge
+      variant="ref"
+      size="sm"
       aria-hidden
-      className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-[4px] bg-primary/15 px-1 text-xs leading-none font-semibold text-primary uppercase"
+      className="h-4 min-w-4 rounded-[4px] px-1 font-semibold uppercase"
     >
       {props.letter}
-    </span>
+    </Badge>
   );
 }
 

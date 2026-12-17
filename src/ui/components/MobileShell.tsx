@@ -74,7 +74,7 @@ export function MobileShell(props: {
         <div className="min-h-0 flex-1 [[data-motion=scene]_&]:[view-transition-name:review-scene]">
           {props.children}
         </div>
-        <SheetContent side="left" className="p-0">
+        <SheetContent side="left" className="gap-0 p-0">
           <SheetHeader className="gap-0.5 border-b border-border pr-12">
             <SheetTitle>Groups</SheetTitle>
             <SheetDescription asChild>

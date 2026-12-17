@@ -1,8 +1,13 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import type { Theme } from "../../schema/theme.ts";
 import { cn } from "@/lib/utils.ts";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible.tsx";
 import { Segmented, SegmentedItem } from "@/components/ui/segmented.tsx";
 import {
   Sheet,
@@ -91,7 +96,7 @@ export function CatalogueApp() {
   );
 
   return (
-    <TooltipProvider>
+    <TooltipProvider delayDuration={400}>
       <SourcesProvider value={sourcesHandle}>
         <AgentTargetProvider repo={{ name: "comprehende", origin: null, root: null }}>
           <ReviewCommentsProvider baseSha="catalogue-base" headSha="catalogue-head">
@@ -360,48 +365,39 @@ function EntryPreview(props: { id: CatalogueEntryId }) {
 
 function DisclosurePreview() {
   const [open, setOpen] = useState(false);
-  const panelId = useId();
   return (
-    <div>
+    <Collapsible open={open} onOpenChange={setOpen}>
       <DisclosureToggle
         label="Sources"
         count={3}
-        open={open}
-        controls={panelId}
-        onToggle={() => setOpen((value) => !value)}
         className="text-xs font-semibold text-foreground/70"
       />
-      {open ? (
-        <p id={panelId} className="m-0 mt-2 text-xs text-muted-foreground">
+      <CollapsibleContent>
+        <p className="m-0 mt-2 text-xs text-muted-foreground">
           Expanded disclosure content stays inline without moving the reader.
         </p>
-      ) : null}
-    </div>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
 function AttentionPreview() {
   const [open, setOpen] = useState(false);
-  const panelId = useId();
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <AttentionMark kind="risk" />
-        <AttentionToggle
-          kind="contract"
-          open={open}
-          controls={panelId}
-          onToggle={() => setOpen((value) => !value)}
-        />
-      </div>
-      {open ? (
-        <p
-          id={panelId}
-          className="m-0 rounded-md border border-warn/30 bg-warn/[0.06] px-3 py-2 text-xs text-foreground"
-        >
-          Inline Overview preview of the contract call.
-        </p>
-      ) : null}
+      <Collapsible open={open} onOpenChange={setOpen}>
+        <div className="flex flex-wrap items-center gap-3">
+          <AttentionMark kind="risk" />
+          <CollapsibleTrigger asChild>
+            <AttentionToggle kind="contract" open={open} />
+          </CollapsibleTrigger>
+        </div>
+        <CollapsibleContent>
+          <p className="m-0 mt-3 rounded-md border border-warn/30 bg-warn/[0.06] px-3 py-2 text-xs text-foreground">
+            Inline Overview preview of the contract call.
+          </p>
+        </CollapsibleContent>
+      </Collapsible>
       <AttentionAlert
         groupId="catalogue-demo"
         groupLabel="01 Demo"

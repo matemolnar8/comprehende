@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { ArrowRightIcon, InfoIcon } from "lucide-react";
 import { type ReviewMeta } from "../api.ts";
 import type { ApiDiffBucket } from "../../api/types.ts";
@@ -35,6 +35,11 @@ import { SourceList } from "./SourceList.tsx";
 import { GroupViewedToggle } from "./ViewedToggle.tsx";
 import { bucketShowsFileCount, DIFF_BUCKET_LABELS } from "../../schema/buckets.ts";
 import { buttonVariants } from "@/components/ui/button.tsx";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 
 function BucketStat(props: { item: ApiDiffBucket }) {
@@ -70,7 +75,7 @@ function SkippedFiles(props: { paths: string }) {
           <InfoIcon aria-hidden className="size-3.5" />
         </button>
       </TooltipTrigger>
-      <TooltipContent className="max-w-xs border border-border bg-popover px-3 py-2 text-xs leading-[1.45] text-popover-foreground shadow-card">
+      <TooltipContent className="max-w-xs">
         Skipped: <span className="font-mono">{props.paths}</span>
       </TooltipContent>
     </Tooltip>
@@ -376,7 +381,6 @@ function OverviewGroupRow(props: {
   const { group, orderIndex, needs, viewedPaths, onOpenGroup, onOpenAttention, onSetGroupViewed } =
     props;
   const [attentionOpen, setAttentionOpen] = useState(false);
-  const attentionPanelId = useId();
   const reading = readingStatus(group.files, viewedPaths);
   const done = reading !== null && reading.left === 0;
   const fileCount = group.files.length;
@@ -386,7 +390,11 @@ function OverviewGroupRow(props: {
         <span className="w-5 shrink-0 text-xs leading-5 font-medium tabular-nums text-muted-foreground">
           {padIndex(orderIndex)}
         </span>
-        <div className="min-w-0 flex-1">
+        <Collapsible
+          open={attentionOpen}
+          onOpenChange={setAttentionOpen}
+          className="min-w-0 flex-1"
+        >
           <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 max-[799px]:gap-y-1">
             <HashLink
               selection={{ kind: "group", id: group.id }}
@@ -399,12 +407,9 @@ function OverviewGroupRow(props: {
               {group.title}
             </HashLink>
             {group.attention !== undefined ? (
-              <AttentionToggle
-                kind={group.attention.kind}
-                open={attentionOpen}
-                controls={attentionPanelId}
-                onToggle={() => setAttentionOpen((open) => !open)}
-              />
+              <CollapsibleTrigger asChild>
+                <AttentionToggle kind={group.attention.kind} open={attentionOpen} />
+              </CollapsibleTrigger>
             ) : null}
             {fileCount > 0 ? (
               <span className="shrink-0 text-xs leading-5 text-muted-foreground tabular-nums">
@@ -430,15 +435,12 @@ function OverviewGroupRow(props: {
             </p>
           ) : null}
           {group.summary.trim() !== "" ? (
-            <p className="m-0 mt-0.5 line-clamp-2 max-w-[72ch] text-[13px] leading-[1.5] text-muted-foreground [&_a]:relative [&_a]:z-10 [&_[role=link]]:relative [&_[role=link]]:z-10 [&_[data-slot=tooltip-trigger]]:relative [&_[data-slot=tooltip-trigger]]:z-10">
+            <p className="m-0 mt-0.5 line-clamp-2 max-w-[72ch] text-[13px] leading-[1.5] text-muted-foreground [&_a]:relative [&_a]:z-10 [&_[role=link]]:relative [&_[role=link]]:z-10 [&_[data-slot=hover-card-trigger]]:relative [&_[data-slot=hover-card-trigger]]:z-10 [&_[data-slot=tooltip-trigger]]:relative [&_[data-slot=tooltip-trigger]]:z-10">
               <InlineMd text={group.summary} />
             </p>
           ) : null}
-          {group.attention !== undefined && attentionOpen ? (
-            <div
-              id={attentionPanelId}
-              className="relative z-10 mt-2 max-w-[72ch] rounded-md border border-warn/30 bg-warn/[0.06] px-3 py-2"
-            >
+          {group.attention !== undefined ? (
+            <CollapsibleContent className="relative z-10 mt-2 max-w-[72ch] rounded-md border border-warn/30 bg-warn/[0.06] px-3 py-2">
               <p className="m-0 text-[13px] leading-[1.5] text-foreground">
                 <InlineMd text={group.attention.note} />
               </p>
@@ -455,9 +457,9 @@ function OverviewGroupRow(props: {
                   <ArrowRightIcon aria-hidden className="size-3" />
                 </HashLink>
               </p>
-            </div>
+            </CollapsibleContent>
           ) : null}
-        </div>
+        </Collapsible>
       </div>
     </li>
   );

@@ -1,6 +1,7 @@
-import { useId, type ReactNode } from "react";
+import { useId, type ComponentProps, type ReactNode } from "react";
 import { ChevronDownIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge.tsx";
+import { CollapsibleTrigger } from "@/components/ui/collapsible.tsx";
 import { cn } from "@/lib/utils.ts";
 
 export const briefProse = "m-0 leading-[1.5] text-pretty text-foreground";
@@ -105,41 +106,41 @@ export function BriefField(props: {
 
 const motion = "duration-[var(--motion)] ease-[var(--motion-ease)]";
 
-/** The toggle of a collapsed section, such as Sources or the comment prompt. */
-export function DisclosureToggle(props: {
+/** The toggle of a collapsed section, such as Sources or the comment prompt. Must live inside `<Collapsible>`. */
+export function DisclosureToggle({
+  label,
+  count,
+  className,
+  ...props
+}: {
   label: string;
   count?: number;
-  open: boolean;
-  controls: string;
-  onToggle: () => void;
-  className?: string;
-}) {
+} & Omit<ComponentProps<"button">, "children">) {
   return (
-    <button
-      type="button"
-      className={cn(
-        "flex items-center gap-1 rounded-sm border-0 bg-transparent p-0 text-left text-inherit outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
-        motion,
-        props.className,
-      )}
-      aria-expanded={props.open}
-      aria-controls={props.open ? props.controls : undefined}
-      onClick={props.onToggle}
-    >
-      <ChevronDownIcon
-        aria-hidden
+    <CollapsibleTrigger asChild>
+      <button
+        type="button"
         className={cn(
-          "size-3.5 shrink-0 transition-transform",
+          "group/disc flex items-center gap-1 rounded-sm border-0 bg-transparent p-0 text-left text-inherit outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
           motion,
-          !props.open && "-rotate-90",
+          className,
         )}
-      />
-      <span>{props.label}</span>
-      {props.count !== undefined ? (
-        <Badge variant="neutral" size="sm" className="ml-0.5 tabular-nums">
-          {props.count}
-        </Badge>
-      ) : null}
-    </button>
+        {...props}
+      >
+        <ChevronDownIcon
+          aria-hidden
+          className={cn(
+            "size-3.5 shrink-0 transition-transform group-data-[state=closed]/disc:-rotate-90",
+            motion,
+          )}
+        />
+        <span>{label}</span>
+        {count !== undefined ? (
+          <Badge variant="neutral" size="sm" className="ml-0.5 tabular-nums">
+            {count}
+          </Badge>
+        ) : null}
+      </button>
+    </CollapsibleTrigger>
   );
 }

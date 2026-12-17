@@ -17,6 +17,7 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu.tsx";
 import { useMonoFont } from "@/lib/MonoFontProvider.tsx";
@@ -142,9 +143,9 @@ export function DisplayMenu(props: {
         {props.onRefresh !== undefined ? (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={props.onRefresh} className="pl-8 font-normal">
-              <span className="absolute left-2 flex size-4 items-center justify-center">
-                <RotateCwIcon aria-hidden />
+            <DropdownMenuItem inset onSelect={props.onRefresh}>
+              <span className="pointer-events-none absolute left-2 flex size-3.5 items-center justify-center">
+                <RotateCwIcon aria-hidden className="size-3.5" />
               </span>
               <ItemText shortcut="r">Refresh</ItemText>
             </DropdownMenuItem>
@@ -185,7 +186,9 @@ function ItemText(props: { children: ReactNode; shortcut?: string }) {
     <span className="flex flex-1 items-center gap-4">
       <span className="flex-1">{props.children}</span>
       {props.shortcut !== undefined ? (
-        <Kbd className="text-muted-foreground max-[800px]:hidden">{props.shortcut}</Kbd>
+        <DropdownMenuShortcut className="tracking-normal max-[800px]:hidden">
+          <Kbd>{props.shortcut}</Kbd>
+        </DropdownMenuShortcut>
       ) : null}
     </span>
   );

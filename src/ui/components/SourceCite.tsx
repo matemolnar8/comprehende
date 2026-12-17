@@ -3,7 +3,8 @@ import { isLinePinned, sourceUrl } from "../../schema/source.ts";
 import type { Source } from "../../schema/types.ts";
 import { ArrowUpRightIcon } from "lucide-react";
 import { cn } from "../lib/utils.ts";
-import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip.tsx";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 import { SOURCE_KIND_ICON, SOURCE_KIND_LABEL } from "../lib/source-display.ts";
 
 export function SourceCite(props: {
@@ -37,8 +38,8 @@ export function SourceCite(props: {
   };
 
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
+    <HoverCard openDelay={300} closeDelay={150}>
+      <HoverCardTrigger asChild>
         <span
           role={cite === undefined ? undefined : "link"}
           tabIndex={0}
@@ -52,9 +53,13 @@ export function SourceCite(props: {
         >
           <Icon aria-hidden className="mr-0.5 inline-block size-3.5 align-[-0.15em]" />
           {children}
+          <span className="sr-only">
+            {" "}
+            ({SOURCE_KIND_LABEL[source.kind]}: {source.label})
+          </span>
         </span>
-      </TooltipTrigger>
-      <TooltipContent className="max-w-sm space-y-1 border border-border bg-popover px-3 py-2 text-popover-foreground shadow-card">
+      </HoverCardTrigger>
+      <HoverCardContent className="w-auto max-w-sm space-y-1 px-3 py-2 text-xs shadow-card">
         <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
           <Icon aria-hidden className="size-3.5" />
           {SOURCE_KIND_LABEL[source.kind]}
@@ -75,8 +80,8 @@ export function SourceCite(props: {
             <ArrowUpRightIcon className="size-3" />
           </a>
         ) : null}
-      </TooltipContent>
-    </Tooltip>
+      </HoverCardContent>
+    </HoverCard>
   );
 }
 

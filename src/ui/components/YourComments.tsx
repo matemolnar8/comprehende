@@ -10,12 +10,13 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
 import { Segmented, SegmentedItem } from "@/components/ui/segmented.tsx";
+import { Textarea } from "@/components/ui/textarea.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/utils.ts";
 import { useReviewComments } from "../lib/ReviewCommentsProvider.tsx";
 import type { CommentTarget, ReviewComment, TextTarget } from "../lib/review-comments.ts";
 import { CommentBody } from "./CommentPin.tsx";
-import { Kbd } from "./Kbd.tsx";
+import { Kbd, KbdGroup } from "./Kbd.tsx";
 import { PinCard, PinKicker } from "./NotePin.tsx";
 
 const MARKS = [
@@ -24,7 +25,7 @@ const MARKS = [
   { label: "Link", icon: LinkIcon, before: "[", after: "](url)" },
 ] as const;
 
-const SAVE_KEYS = /Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘↵" : "Ctrl ↵";
+const IS_APPLE = /Mac|iPhone|iPad/.test(navigator.userAgent);
 
 /** A small Markdown box: write or preview, three marks, Ctrl or Cmd + Enter saves, Escape cancels. */
 export function CommentComposer(props: {
@@ -117,26 +118,36 @@ export function CommentComposer(props: {
         </div>
       ) : (
         // iOS Safari zooms into a focused field under 16px, so only a mouse gets the smaller text.
-        <textarea
+        <Textarea
           ref={area}
           aria-label="Comment"
           placeholder="Write a comment. Markdown works."
           value={body}
           onChange={(event) => setBody(event.target.value)}
           rows={3}
-          className="block min-h-20 w-full resize-y bg-transparent px-3 py-2 text-base outline-none placeholder:text-muted-foreground pointer-fine:text-[13px]"
+          className="max-h-64 min-h-20 resize-y rounded-none border-0 bg-transparent px-3 py-2 text-base shadow-none focus-visible:ring-0 md:text-base pointer-fine:text-[13px] dark:bg-transparent"
         />
       )}
-      <div className="flex items-center justify-end gap-2 border-t border-border px-2 py-1.5">
-        <span className="mr-auto hidden items-center gap-1 text-xs text-muted-foreground pointer-fine:flex">
-          <Kbd>{SAVE_KEYS}</Kbd> to save
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 border-t border-border px-2 py-1.5">
+        <span className="hidden items-center gap-1 text-xs whitespace-nowrap text-muted-foreground pointer-fine:flex">
+          {IS_APPLE ? (
+            <Kbd>⌘↵</Kbd>
+          ) : (
+            <KbdGroup>
+              <Kbd>Ctrl</Kbd>
+              <Kbd>↵</Kbd>
+            </KbdGroup>
+          )}{" "}
+          to save
         </span>
-        <Button type="button" size="sm" variant="ghost" onClick={props.onCancel}>
-          Cancel
-        </Button>
-        <Button type="button" size="sm" disabled={empty} onClick={save}>
-          {props.initial === undefined ? "Add comment" : "Save"}
-        </Button>
+        <span className="ml-auto flex items-center gap-2">
+          <Button type="button" size="sm" variant="ghost" onClick={props.onCancel}>
+            Cancel
+          </Button>
+          <Button type="button" size="sm" disabled={empty} onClick={save}>
+            {props.initial === undefined ? "Add comment" : "Save"}
+          </Button>
+        </span>
       </div>
     </div>
   );
@@ -273,17 +284,19 @@ function IconAction(props: {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <button
+        <Button
           type="button"
+          size="icon-xs"
+          variant="ghost"
           aria-label={props.label}
           onClick={props.onClick}
           className={cn(
-            "inline-flex size-5 items-center justify-center rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
+            "size-5 text-muted-foreground hover:text-foreground [&_svg:not([class*='size-'])]:size-3.5",
             props.className,
           )}
         >
-          <Icon aria-hidden className="size-3.5" />
-        </button>
+          <Icon aria-hidden />
+        </Button>
       </TooltipTrigger>
       <TooltipContent>{props.hint ?? props.label}</TooltipContent>
     </Tooltip>

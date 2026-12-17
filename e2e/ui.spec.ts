@@ -241,6 +241,46 @@ test("comments prompt switches between full and comments-only and sticks across 
   await sheet.getByRole("button", { name: "Prompt", exact: true }).click();
   await expect(preview).not.toContainText("I reviewed this git change");
   await expect(preview).toContainText("Keep the fallback path covered.");
+
+  // Delete all uses a themed AlertDialog rather than window.confirm.
+  await sheet.getByRole("button", { name: "Delete all", exact: true }).click();
+  const confirmDialog = page.getByRole("alertdialog", { name: "Delete all comments?" });
+  await expect(confirmDialog).toBeVisible();
+  await confirmDialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(confirmDialog).toBeHidden();
+  await expect(sheet.getByText("Keep the fallback path covered.", { exact: true })).toBeVisible();
+
+  await sheet.getByRole("button", { name: "Delete all", exact: true }).click();
+  await expect(confirmDialog).toBeVisible();
+  await confirmDialog.getByRole("button", { name: "Delete all", exact: true }).click();
+  await expect(confirmDialog).toBeHidden();
+  await expect(sheet.getByText("No comments.")).toBeVisible();
+});
+
+test("comment composer controls stay within the composer box in a narrow brief", async ({
+  page,
+}) => {
+  await open(page, group(MIXED_GROUP_APP));
+  await page.getByRole("button", { name: /^Comment on .*· Contract$/ }).click();
+  const composer = page.locator("[data-composer]");
+  await expect(composer).toBeVisible();
+  const overflow = await composer.evaluate((box) => {
+    const bounds = box.getBoundingClientRect();
+    const out: string[] = [];
+    for (const el of box.querySelectorAll<HTMLElement>("kbd, button")) {
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) {
+        continue;
+      }
+      if (rect.left < bounds.left - 1 || rect.right > bounds.right + 1) {
+        out.push(
+          `${el.tagName}:${el.textContent?.trim() ?? ""} (${Math.round(rect.left)}..${Math.round(rect.right)} outside ${Math.round(bounds.left)}..${Math.round(bounds.right)})`,
+        );
+      }
+    }
+    return out;
+  });
+  expect(overflow).toEqual([]);
 });
 
 test("overview previews attention inline and jumps straight to the group attention", async ({

@@ -496,7 +496,7 @@ export function App() {
   );
 
   return (
-    <TooltipProvider>
+    <TooltipProvider delayDuration={400}>
       <SourcesProvider value={sourcesHandle}>
         <AgentTargetProvider repo={meta.repo}>
           <ReviewCommentsProvider baseSha={meta.resolved.baseSha} headSha={meta.resolved.headSha}>

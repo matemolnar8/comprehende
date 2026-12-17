@@ -1,6 +1,8 @@
 /**
  * Typed manifest of Comprehende's shared UI building blocks.
- * Agents: inspect this file before creating any new UI primitive.
+ * Agents: inspect this file AND `src/ui/components/ui/` (shadcn primitives: alert-dialog, badge,
+ * button, button-group, collapsible, dropdown-menu, hover-card, kbd, progress, resizable,
+ * segmented, separator, sheet, textarea, toggle, tooltip) before creating any new UI primitive.
  * Rules here codify the UI invariants in `.cursor/BUGBOT.md`.
  */
 
@@ -38,7 +40,8 @@ export const CATALOGUE_ENTRIES = [
     name: "DisclosureToggle",
     category: "controls",
     sourcePath: "src/ui/components/Kicker.tsx",
-    summary: "Low-chrome rotating chevron trigger with optional neutral count badge.",
+    summary:
+      "Low-chrome rotating chevron CollapsibleTrigger with optional neutral count badge (must live inside `<Collapsible>`).",
     whenToUse: [
       "Collapsed-by-default secondary lists such as Sources or the comment prompt preview.",
       "Inline sections that reveal detail without navigating away.",
@@ -115,14 +118,14 @@ export const CATALOGUE_ENTRIES = [
     name: "Tooltip",
     category: "feedback",
     sourcePath: "src/ui/components/ui/tooltip.tsx",
-    summary: "Floating Radix tooltip with border/shadow and optional keyboard shortcut hint.",
+    summary: "Floating Radix tooltip with arrow caret and optional keyboard shortcut hint.",
     whenToUse: [
       "Short clarifications, keyboard shortcut hints (`<Kbd>`), and icon-only button labels.",
-      "Every floating layer must keep a visible border or shadow over underlying content.",
+      "Every floating layer must stay clearly separated over underlying content.",
     ],
     whenNotToUse: [
       "Do not hide essential touch-screen text solely inside a Tooltip; phones have no hover.",
-      "Do not put interactive links or forms inside a Tooltip; use a popover or Sheet instead.",
+      "Do not put interactive links or forms inside a Tooltip; use HoverCard, a popover, or Sheet instead.",
     ],
   },
   {
