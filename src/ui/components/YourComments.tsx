@@ -1,64 +1,96 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import {
   BoldIcon,
   CodeIcon,
   LinkIcon,
   MessageSquarePlusIcon,
+  MessageSquareTextIcon,
   PencilIcon,
   Trash2Icon,
   UserPenIcon,
 } from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog.tsx";
+import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible.tsx";
+import { Kbd, KbdGroup } from "@/components/ui/kbd.tsx";
 import { Segmented, SegmentedItem } from "@/components/ui/segmented.tsx";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet.tsx";
 import { Textarea } from "@/components/ui/textarea.tsx";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
+import { Tip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/utils.ts";
-import { useReviewComments } from "../lib/ReviewCommentsProvider.tsx";
-import type { CommentTarget, ReviewComment, TextTarget } from "../lib/review-comments.ts";
-import { CommentBody } from "./CommentPin.tsx";
-import { Kbd, KbdGroup } from "./Kbd.tsx";
-import { PinCard, PinKicker } from "./NotePin.tsx";
+import {
+  commentLabel,
+  commentsPrompt,
+  readStoredCommentsPromptMode,
+  useReviewComments,
+  writeStoredCommentsPromptMode,
+  type CommentsPromptMode,
+  type CommentTarget,
+  type ReviewComment,
+  type TextTarget,
+} from "../lib/review-comments.ts";
+import { useReview } from "../lib/review-ctx.tsx";
+import { AskAgent } from "./AskAgent.tsx";
+import { DisclosureToggle, labelText } from "./Kicker.tsx";
+import { CommentBody, PinCard, PinKicker } from "./NotePin.tsx";
 
 const MARKS = [
-  { label: "Bold", icon: BoldIcon, before: "**", after: "**" },
-  { label: "Code", icon: CodeIcon, before: "`", after: "`" },
-  { label: "Link", icon: LinkIcon, before: "[", after: "](url)" },
+  ["Bold", BoldIcon, "**", "**"],
+  ["Code", CodeIcon, "`", "`"],
+  ["Link", LinkIcon, "[", "](url)"],
 ] as const;
-
 const IS_APPLE = /Mac|iPhone|iPad/.test(navigator.userAgent);
 
 /** A small Markdown box: write or preview, three marks, Ctrl or Cmd + Enter saves, Escape cancels. */
-export function CommentComposer(props: {
+export function CommentComposer({
+  initial,
+  onSave,
+  onCancel,
+}: {
   initial?: string;
   onSave: (body: string) => void;
   onCancel: () => void;
 }) {
-  const [body, setBody] = useState(props.initial ?? "");
+  const [body, setBody] = useState(initial ?? "");
   const [preview, setPreview] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
+
   // Focus again a frame later: a diff moves its annotation rows after they mount, and a moved node
   // loses focus. The first focus keeps the keys typed before that frame.
   useEffect(() => {
     area.current?.focus();
     const id = requestAnimationFrame(() => {
-      if (area.current !== null && document.activeElement !== area.current) {
-        area.current.focus();
-      }
+      if (area.current !== null && document.activeElement !== area.current) area.current.focus();
     });
     return () => cancelAnimationFrame(id);
   }, [preview]);
+
   const empty = body.trim() === "";
   const save = () => {
-    if (!empty) {
-      props.onSave(body.trim());
-    }
+    if (!empty) onSave(body.trim());
   };
-
   const mark = (before: string, after: string) => {
     const node = area.current;
-    if (node === null) {
-      return;
-    }
+    if (!node) return;
     const { selectionStart: start, selectionEnd: end } = node;
     setBody(`${body.slice(0, start)}${before}${body.slice(start, end)}${after}${body.slice(end)}`);
     requestAnimationFrame(() => {
@@ -66,7 +98,6 @@ export function CommentComposer(props: {
       node.setSelectionRange(start + before.length, end + before.length);
     });
   };
-
   // On the whole box, so the keys also work in Preview, where the textarea is gone.
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
@@ -75,7 +106,7 @@ export function CommentComposer(props: {
     } else if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      props.onCancel();
+      onCancel();
     }
   };
 
@@ -95,7 +126,7 @@ export function CommentComposer(props: {
           </SegmentedItem>
         </Segmented>
         <span className="ml-auto flex">
-          {MARKS.map(({ label, icon: Icon, before, after }) => (
+          {MARKS.map(([label, Icon, before, after]) => (
             <Button
               key={label}
               type="button"
@@ -141,11 +172,11 @@ export function CommentComposer(props: {
           to save
         </span>
         <span className="ml-auto flex items-center gap-2">
-          <Button type="button" size="sm" variant="ghost" onClick={props.onCancel}>
+          <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
             Cancel
           </Button>
           <Button type="button" size="sm" disabled={empty} onClick={save}>
-            {props.initial === undefined ? "Add comment" : "Save"}
+            {initial === undefined ? "Add comment" : "Save"}
           </Button>
         </span>
       </div>
@@ -154,10 +185,9 @@ export function CommentComposer(props: {
 }
 
 /** One of the user's comments, with edit and delete. */
-export function YourComment(props: { comment: ReviewComment }) {
+export function YourComment({ comment }: { comment: ReviewComment }) {
   const { edit, remove } = useReviewComments();
   const [editing, setEditing] = useState(false);
-  const { comment } = props;
   if (editing) {
     return (
       <CommentComposer
@@ -198,7 +228,13 @@ export function YourComment(props: { comment: ReviewComment }) {
 }
 
 /** The user's comments on one target, then a composer while `composing`. */
-export function CommentThread(props: {
+export function CommentThread({
+  target,
+  comments,
+  composing,
+  onDone,
+  className,
+}: {
   target: CommentTarget;
   comments: readonly ReviewComment[];
   composing: boolean;
@@ -206,21 +242,19 @@ export function CommentThread(props: {
   className?: string;
 }) {
   const { add } = useReviewComments();
-  if (props.comments.length === 0 && !props.composing) {
-    return null;
-  }
+  if (comments.length === 0 && !composing) return null;
   return (
-    <div className={cn("flex flex-col gap-1", props.className)}>
-      {props.comments.map((comment) => (
+    <div className={cn("flex flex-col gap-1", className)}>
+      {comments.map((comment) => (
         <YourComment key={comment.id} comment={comment} />
       ))}
-      {props.composing ? (
+      {composing ? (
         <CommentComposer
           onSave={(body) => {
-            add(props.target, body);
-            props.onDone();
+            add(target, body);
+            onDone();
           }}
-          onCancel={props.onDone}
+          onCancel={onDone}
         />
       ) : null}
     </div>
@@ -257,48 +291,196 @@ export function useTextComments(target: TextTarget) {
   };
 }
 
-export function AddCommentButton(props: {
+export const AddCommentButton = (props: {
   label: string;
   onClick: () => void;
   className?: string;
-}) {
-  return (
-    <IconAction
-      label={props.label}
-      hint="Add a comment"
-      onClick={props.onClick}
-      icon={MessageSquarePlusIcon}
-      className={props.className}
-    />
-  );
-}
+}) => <IconAction {...props} hint="Add a comment" icon={MessageSquarePlusIcon} />;
 
-function IconAction(props: {
+const IconAction = ({
+  label,
+  hint,
+  onClick,
+  icon: Icon,
+  className,
+}: {
   label: string;
   hint?: string;
   onClick: () => void;
   icon: typeof PencilIcon;
   className?: string;
-}) {
-  const Icon = props.icon;
+}) => (
+  <Tip label={hint ?? label}>
+    <Button
+      type="button"
+      size="icon-xs"
+      variant="ghost"
+      aria-label={label}
+      onClick={onClick}
+      className={cn(
+        "size-5 text-muted-foreground hover:text-foreground [&_svg:not([class*='size-'])]:size-3.5",
+        className,
+      )}
+    >
+      <Icon aria-hidden />
+    </Button>
+  </Tip>
+);
+
+/**
+ * The user's comments in one list, sent to a coding agent as one prompt. The button shows once
+ * there is a comment; an open sheet stays open when the last one is deleted.
+ */
+export function CommentsSheet({ triggerClassName }: { triggerClassName?: string }) {
+  const { meta } = useReview();
+  const { comments, remove, clear } = useReviewComments();
+  const [open, setOpen] = useState(false);
+  const [showPrompt, setShowPrompt] = useState(false);
+  const [promptMode, setPromptMode] = useState<CommentsPromptMode>(readStoredCommentsPromptMode);
+  if (comments.length === 0 && !open) return null;
+
+  const setMode = (next: CommentsPromptMode) => {
+    setPromptMode(next);
+    writeStoredCommentsPromptMode(next);
+  };
+  const prompt = commentsPrompt(meta, comments, promptMode);
+
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          type="button"
-          size="icon-xs"
-          variant="ghost"
-          aria-label={props.label}
-          onClick={props.onClick}
-          className={cn(
-            "size-5 text-muted-foreground hover:text-foreground [&_svg:not([class*='size-'])]:size-3.5",
-            props.className,
-          )}
-        >
-          <Icon aria-hidden />
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent>{props.hint ?? props.label}</TooltipContent>
-    </Tooltip>
+    <Sheet open={open} onOpenChange={setOpen}>
+      <Tip label="Your comments">
+        <SheetTrigger asChild>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className={cn("text-muted-foreground", triggerClassName)}
+            aria-label={`Your comments: ${comments.length}`}
+          >
+            <MessageSquareTextIcon />
+            <Badge variant="neutral" size="sm" className="tabular-nums">
+              {comments.length}
+            </Badge>
+          </Button>
+        </SheetTrigger>
+      </Tip>
+      <SheetContent side="right" className="w-[min(28rem,92vw)] gap-0 p-0 sm:max-w-none">
+        <SheetHeader className="gap-0.5 border-b border-border pr-12">
+          <SheetTitle>Your comments</SheetTitle>
+          <SheetDescription>Send them to a coding agent as one prompt.</SheetDescription>
+        </SheetHeader>
+        {comments.length === 0 ? (
+          <p className="flex-1 p-4 text-[13px] text-muted-foreground">No comments.</p>
+        ) : null}
+        <ol className="m-0 min-h-0 flex-1 list-none space-y-4 overflow-y-auto p-4 empty:hidden">
+          {comments.map((comment, index) => (
+            <li key={comment.id} className="text-[13px] leading-relaxed">
+              <div className="mb-1 flex items-start gap-2">
+                <span className={cn("min-w-0 flex-1 break-words", labelText)}>
+                  {index + 1}.{" "}
+                  {comment.target.kind === "lines" ? (
+                    <code className="font-mono">{commentLabel(comment.target)}</code>
+                  ) : (
+                    commentLabel(comment.target)
+                  )}
+                </span>
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label={`Delete comment ${index + 1}`}
+                  onClick={() => remove(comment.id)}
+                  className="size-5 shrink-0 text-muted-foreground hover:text-foreground [&_svg:not([class*='size-'])]:size-3.5"
+                >
+                  <Trash2Icon aria-hidden />
+                </Button>
+              </div>
+              <div className="space-y-1.5 border-l-2 border-foreground/45 pl-3">
+                <CommentBody body={comment.body} />
+              </div>
+            </li>
+          ))}
+        </ol>
+        {comments.length > 0 ? (
+          <>
+            <Collapsible
+              open={showPrompt}
+              onOpenChange={setShowPrompt}
+              className="border-t border-border px-4 py-2 text-xs"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <DisclosureToggle label="Prompt" className="py-0.5 text-muted-foreground" />
+                <Segmented label="Prompt format" size="sm">
+                  <SegmentedItem
+                    active={promptMode === "full"}
+                    onClick={() => setMode("full")}
+                    hint="Include instructions and git pin"
+                  >
+                    Full
+                  </SegmentedItem>
+                  <SegmentedItem
+                    active={promptMode === "comments"}
+                    onClick={() => setMode("comments")}
+                    hint="Only the comments and where each was made"
+                  >
+                    Comments only
+                  </SegmentedItem>
+                </Segmented>
+              </div>
+              <CollapsibleContent>
+                <pre className="mt-2 max-h-56 overflow-auto rounded-md bg-muted p-2 font-mono text-[11px] whitespace-pre-wrap">
+                  {prompt}
+                </pre>
+              </CollapsibleContent>
+            </Collapsible>
+            <SheetFooter className="mt-0 flex-row items-center justify-between border-t border-border">
+              <ConfirmDialog
+                trigger={
+                  <Button type="button" size="sm" variant="ghost">
+                    Delete all
+                  </Button>
+                }
+                title="Delete all comments?"
+                description={`This removes all ${comments.length} ${comments.length === 1 ? "comment" : "comments"} from this review.`}
+                actionLabel="Delete all"
+                onConfirm={clear}
+              />
+              <AskAgent prompt={prompt} scope="comments" />
+            </SheetFooter>
+          </>
+        ) : null}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function ConfirmDialog({
+  trigger,
+  title,
+  description,
+  actionLabel,
+  onConfirm,
+}: {
+  trigger: ReactNode;
+  title: string;
+  description: ReactNode;
+  actionLabel: string;
+  onConfirm: () => void;
+}) {
+  return (
+    <AlertDialog>
+      <AlertDialogTrigger asChild>{trigger}</AlertDialogTrigger>
+      <AlertDialogContent size="sm">
+        <AlertDialogHeader>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogDescription>{description}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction variant="destructive" onClick={onConfirm}>
+            {actionLabel}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

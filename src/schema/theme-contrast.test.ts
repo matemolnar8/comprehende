@@ -14,7 +14,7 @@ import {
   parseCssColor,
   relativeLuminance,
   type SrgbColor,
-} from "./theme-contrast.ts";
+} from "./theme.ts";
 
 function assertSrgbClose(
   actual: SrgbColor | undefined,

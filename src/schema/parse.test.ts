@@ -2,9 +2,13 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it } from "vite-plus/test";
-import { parseReviewDocument, parseReviewJson, parseReviewJsonForValidate } from "./parse.ts";
-import { legacyLookForErrors } from "./review.ts";
-import { reviewFileBody, storedDocument } from "../review/write.ts";
+import {
+  parseReviewDocument,
+  parseReviewJson,
+  parseReviewJsonForValidate,
+  legacyLookForErrors,
+} from "./review.ts";
+import { reviewFileBody, storedDocument } from "../review/load.ts";
 import { skillPaths } from "./skill-paths.ts";
 import { findPackageRoot } from "../package-root.ts";
 import { addedSymbols } from "./hunk-meta.ts";

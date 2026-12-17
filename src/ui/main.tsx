@@ -10,22 +10,14 @@ import "@fontsource/iosevka/500.css";
 import "@fontsource-variable/bricolage-grotesque/opsz.css";
 import { App } from "./App.tsx";
 import { PierreDiffPool } from "./PierreDiff.tsx";
-import { ThemeProvider } from "./lib/ThemeProvider.tsx";
-import { MonoFontProvider } from "./lib/MonoFontProvider.tsx";
 import "./styles.css";
 
 const root = document.getElementById("root");
-if (root === null) {
-  throw new Error("missing #root");
-}
+if (root === null) throw new Error("missing #root");
 createRoot(root).render(
   <StrictMode>
-    <ThemeProvider>
-      <MonoFontProvider>
-        <PierreDiffPool>
-          <App />
-        </PierreDiffPool>
-      </MonoFontProvider>
-    </ThemeProvider>
+    <PierreDiffPool>
+      <App />
+    </PierreDiffPool>
   </StrictMode>,
 );

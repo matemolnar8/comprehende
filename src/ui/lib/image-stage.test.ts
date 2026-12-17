@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
-import { crispScale, fitImageStage, fitTwoColumnStage, stageScaleLabel } from "./image-stage.ts";
+import { crispScale, fitImageStage, fitTwoColumnStage, stageScaleLabel } from "./image-loader.ts";
 
 describe("crispScale", () => {
   it("is true only for whole steps above 1×", () => {

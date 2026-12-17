@@ -7,7 +7,7 @@ import { rmSync } from "node:fs";
 import { cmdIndex, cmdValidate } from "../cli/commands.ts";
 import { reviewFileBody, writeCoveringDocument } from "../test/covering-document.ts";
 import { createExampleRepo } from "../test/example-repo.ts";
-import { commentPinErrors, staleCommentPins } from "./pins.ts";
+import { commentPinErrors, staleCommentPins } from "./coverage.ts";
 
 const roots: string[] = [];
 

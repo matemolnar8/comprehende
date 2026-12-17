@@ -1,30 +1,87 @@
-import { imageMediaType } from "../schema/image.ts";
-import { GitError, MAX_BUFFER, gitBuffer, gitBufferWithInput } from "./exec.ts";
-import { parseLfsPointer, readLfsObject } from "./lfs.ts";
-import { assertSafePath, assertSafeRef } from "./repo.ts";
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { imageMediaType, LFS_POINTER_VERSION } from "../schema/image.ts";
+import { git, gitBuffer, gitBufferWithInput, GitError, gitOk, MAX_BUFFER } from "./exec.ts";
+import { assertSafePath, assertSafeRef, gitCommonDir } from "./repo.ts";
 
-export type BlobSpec = {
-  ref: string;
-  path: string;
-};
-
+export type BlobSpec = { ref: string; path: string };
+export type LfsPointer = { oid: string; size: number };
 export type ImageBlob =
   | { ok: true; bytes: Buffer; mediaType: string; lfs: boolean }
   | { ok: false; oid: string };
 
-const BATCH_CHECK_HEADER = /^(blob|tree|commit|tag) (\d+)$/;
-const BATCH_HEADER = /^([0-9a-f]{40}|[0-9a-f]{64}) (blob|tree|commit|tag) (\d+)$/;
-const SUBMODULE_HEADER = /^([0-9a-f]{40}|[0-9a-f]{64}) submodule$/;
-const LINE_BREAK = /[\r\n]/;
+const BATCH_CHECK_RE = /^(blob|tree|commit|tag) (\d+)$/;
+const BATCH_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64}) (blob|tree|commit|tag) (\d+)$/;
+const SUBMODULE_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64}) submodule$/;
+/** Generators put their marker at the top; a license header can push it down a few lines. */
+const HEADER_LINES = 20;
+/** Loose so git narrows cheaply in POSIX regex; `hasGeneratedMarker` decides. */
+const GIT_PATTERN = "generated|do not (edit|modify)";
+const GENERATED_MARKER =
+  /@generated|do not (edit|modify)|auto[- ]?generated|automatically generated|file (is|was) generated|^\W*(code )?generated (by|file)\b/i;
 
-export function blobCacheKey(ref: string, path: string): string {
-  return `${ref}\0${path}`;
-}
+export const blobCacheKey = (ref: string, path: string) => `${ref}\0${path}`;
+/** A line that states the file is generated, as codegen tools write it. A mention in prose is not one. */
+export const hasGeneratedMarker = (line: string) => GENERATED_MARKER.test(line);
 
 export async function readBlob(cwd: string, ref: string, path: string): Promise<Buffer> {
   assertSafeRef(ref);
   assertSafePath(path);
   return gitBuffer(cwd, ["cat-file", "blob", `${ref}:${path}`]);
+}
+
+export async function showFile(cwd: string, ref: string, path: string): Promise<string> {
+  const bytes = await readBlob(cwd, ref, path);
+  return bytes.toString("utf8");
+}
+
+export async function fileExistsAt(cwd: string, ref: string, path: string): Promise<boolean> {
+  assertSafeRef(ref);
+  assertSafePath(path);
+  return gitOk(cwd, ["cat-file", "-e", `${ref}:${path}`]);
+}
+
+export function parseLfsPointer(bytes: Uint8Array): LfsPointer | undefined {
+  if (bytes.length === 0 || bytes.length > 1024 || bytes.includes(0)) return undefined;
+  const text = new TextDecoder("utf8").decode(bytes);
+  if (!text.startsWith(`${LFS_POINTER_VERSION}\n`)) return undefined;
+  const oid = /^oid sha256:([a-f0-9]{64})$/m.exec(text)?.[1];
+  const size = /^size (\d+)$/m.exec(text)?.[1];
+  if (!oid || !size) return undefined;
+  return { oid, size: Number(size) };
+}
+
+export const lfsObjectPath = (commonDir: string, oid: string) =>
+  join(commonDir, "lfs", "objects", oid.slice(0, 2), oid.slice(2, 4), oid);
+
+export async function readLfsObject(
+  cwd: string,
+  pointer: LfsPointer,
+  commonDir?: string | (() => Promise<string>),
+): Promise<Buffer | undefined> {
+  const common =
+    typeof commonDir === "function" ? await commonDir() : (commonDir ?? (await gitCommonDir(cwd)));
+  const stored = lfsObjectPath(common, pointer.oid);
+  return existsSync(stored) ? readFile(stored) : undefined;
+}
+
+export async function resolveImageBlob(
+  cwd: string,
+  path: string,
+  blob: Buffer,
+  commonDir?: string | (() => Promise<string>),
+): Promise<ImageBlob> {
+  const pointer = parseLfsPointer(blob);
+  if (!pointer) return { ok: true, bytes: blob, mediaType: imageMediaType(path), lfs: false };
+
+  const object = await readLfsObject(cwd, pointer, commonDir);
+  if (!object) return { ok: false, oid: pointer.oid };
+  return { ok: true, bytes: object, mediaType: imageMediaType(path), lfs: true };
+}
+
+export async function readImageBlob(cwd: string, ref: string, path: string): Promise<ImageBlob> {
+  return resolveImageBlob(cwd, path, await readBlob(cwd, ref, path));
 }
 
 /**
@@ -35,56 +92,46 @@ export async function readBlob(cwd: string, ref: string, path: string): Promise<
 export async function readBlobs(
   cwd: string,
   specs: readonly BlobSpec[],
-  maxBytes: number = MAX_BUFFER,
+  maxBytes = MAX_BUFFER,
 ): Promise<(Buffer | undefined)[]> {
   for (const spec of specs) {
     assertSafeRef(spec.ref);
     assertSafePath(spec.path);
   }
-  if (specs.length === 0) {
-    return [];
-  }
+  if (specs.length === 0) return [];
 
-  const uniqueBatch: { key: string; query: string }[] = [];
-  const uniqueFallback: { key: string; spec: BlobSpec }[] = [];
+  const batch: { key: string; query: string }[] = [];
+  const fallback: { key: string; spec: BlobSpec }[] = [];
   const seen = new Set<string>();
-  const keys: string[] = [];
-
-  for (const spec of specs) {
+  const keys = specs.map((spec) => {
     const key = blobCacheKey(spec.ref, spec.path);
-    keys.push(key);
-    if (seen.has(key)) {
-      continue;
+    if (!seen.has(key)) {
+      seen.add(key);
+      if (/[\r\n]/.test(spec.ref) || /[\r\n]/.test(spec.path)) {
+        fallback.push({ key, spec });
+      } else {
+        batch.push({ key, query: `${spec.ref}:${spec.path}` });
+      }
     }
-    seen.add(key);
-    if (LINE_BREAK.test(spec.ref) || LINE_BREAK.test(spec.path)) {
-      uniqueFallback.push({ key, spec });
-    } else {
-      uniqueBatch.push({ key, query: `${spec.ref}:${spec.path}` });
-    }
-  }
+    return key;
+  });
 
   const byKey = new Map<string, Buffer | undefined>();
 
-  if (uniqueBatch.length > 0) {
-    const checkInput = Buffer.from(
-      `${uniqueBatch.map((entry) => entry.query).join("\n")}\n`,
-      "utf8",
-    );
-    const checkOut = await gitBufferWithInput(
+  if (batch.length > 0) {
+    const queries = batch.map((entry) => entry.query);
+    const checkOutput = await gitBufferWithInput(
       cwd,
       ["cat-file", "--batch-check=%(objecttype) %(objectsize)"],
-      checkInput,
+      Buffer.from(`${queries.join("\n")}\n`, "utf8"),
     );
-    const sizes = parseCatFileBatchCheck(
-      checkOut,
-      uniqueBatch.map((entry) => entry.query),
-      maxBytes,
-    );
+    const sizes = parseCatFileBatchCheck(checkOutput, queries, maxBytes);
 
     const toRead: { key: string; query: string; size: number }[] = [];
-    for (const [index, entry] of uniqueBatch.entries()) {
-      const size = sizes[index];
+    for (let i = 0; i < batch.length; i++) {
+      const entry = batch[i];
+      const size = sizes[i];
+      if (!entry) continue;
       if (size === undefined) {
         byKey.set(entry.key, undefined);
       } else {
@@ -92,207 +139,194 @@ export async function readBlobs(
       }
     }
 
-    const chunkLimit = Math.floor(maxBytes / 2);
-    for (const chunk of partitionBlobChunks(toRead, chunkLimit)) {
-      const batchInput = Buffer.from(`${chunk.map((entry) => entry.query).join("\n")}\n`, "utf8");
-      const batchOut = await gitBufferWithInput(cwd, ["cat-file", "--batch"], batchInput);
-      const parsed = parseCatFileBatch(
-        batchOut,
-        chunk.map((entry) => entry.query),
-        maxBytes,
+    for (const chunk of partitionBlobChunks(toRead, Math.floor(maxBytes / 2))) {
+      const chunkQueries = chunk.map((entry) => entry.query);
+      const batchOutput = await gitBufferWithInput(
+        cwd,
+        ["cat-file", "--batch"],
+        Buffer.from(`${chunkQueries.join("\n")}\n`, "utf8"),
       );
-      for (const [index, entry] of chunk.entries()) {
-        byKey.set(entry.key, parsed[index]);
-      }
+      const parsed = parseCatFile(batchOutput, chunkQueries, true, maxBytes);
+      chunk.forEach((entry, index) => byKey.set(entry.key, parsed[index]));
     }
   }
 
-  for (const { key, spec } of uniqueFallback) {
+  for (const { key, spec } of fallback) {
     try {
       const blob = await readBlob(cwd, spec.ref, spec.path);
       byKey.set(key, blob.length <= maxBytes ? blob : undefined);
     } catch (error) {
-      if (error instanceof GitError) {
-        byKey.set(key, undefined);
-      } else {
-        throw error;
-      }
+      if (error instanceof GitError) byKey.set(key, undefined);
+      else throw error;
     }
   }
 
   return keys.map((key) => byKey.get(key));
 }
 
-export function parseCatFileBatchCheck(
+export const parseCatFileBatchCheck = (
   stdout: Buffer,
   queries: readonly string[],
-  maxBytes: number = MAX_BUFFER,
-): (number | undefined)[] {
-  const sizes: (number | undefined)[] = [];
+  maxBytes = MAX_BUFFER,
+) => parseCatFile(stdout, queries, false, maxBytes);
+
+function parseCatFile(
+  stdout: Buffer,
+  queries: readonly string[],
+  withBody: true,
+  maxBytes: number,
+): (Buffer | undefined)[];
+function parseCatFile(
+  stdout: Buffer,
+  queries: readonly string[],
+  withBody: false,
+  maxBytes: number,
+): (number | undefined)[];
+function parseCatFile(
+  stdout: Buffer,
+  queries: readonly string[],
+  withBody: boolean,
+  maxBytes: number,
+): (Buffer | number | undefined)[] {
+  const flag = withBody ? "--batch" : "--batch-check";
+  const headerPattern = withBody ? BATCH_RE : BATCH_CHECK_RE;
+  function fail(message: string): never {
+    throw new GitError(message, ["cat-file", flag], "", null);
+  }
+
+  const results: (Buffer | number | undefined)[] = [];
   let offset = 0;
 
   for (const query of queries) {
-    const lineEnd = stdout.indexOf(0x0a, offset);
-    if (lineEnd === -1) {
-      throw new GitError(
-        `unexpected end of git cat-file --batch-check output while reading ${query}`,
-        ["cat-file", "--batch-check"],
-        "",
-        null,
-      );
+    const newlineIndex = stdout.indexOf(0x0a, offset);
+    if (newlineIndex === -1) {
+      fail(`unexpected end of git cat-file ${flag} output while reading ${query}`);
     }
-    const header = stdout.subarray(offset, lineEnd).toString("utf8");
-    offset = lineEnd + 1;
+    const header = stdout.subarray(offset, newlineIndex).toString("utf8");
+    offset = newlineIndex + 1;
 
     if (
       header === `${query} missing` ||
       header === `${query} ambiguous` ||
-      SUBMODULE_HEADER.test(header)
-    ) {
-      sizes.push(undefined);
-      continue;
-    }
-
-    const match = BATCH_CHECK_HEADER.exec(header);
-    if (match === null || match[1] === undefined || match[2] === undefined) {
-      throw new GitError(
-        `unexpected git cat-file --batch-check header for ${query}: ${header}`,
-        ["cat-file", "--batch-check"],
-        "",
-        null,
-      );
-    }
-
-    const type = match[1];
-    const size = Number(match[2]);
-    sizes.push(
-      type === "blob" && Number.isSafeInteger(size) && size <= maxBytes ? size : undefined,
-    );
-  }
-
-  if (offset !== stdout.length) {
-    throw new GitError(
-      `unexpected trailing bytes in git cat-file --batch-check output (${stdout.length - offset} bytes)`,
-      ["cat-file", "--batch-check"],
-      "",
-      null,
-    );
-  }
-
-  return sizes;
-}
-
-export function partitionBlobChunks<T extends { size: number }>(
-  entries: readonly T[],
-  chunkLimit: number = Math.floor(MAX_BUFFER / 2),
-): T[][] {
-  const chunks: T[][] = [];
-  let current: T[] = [];
-  let currentBytes = 0;
-
-  for (const entry of entries) {
-    if (current.length > 0 && currentBytes + entry.size > chunkLimit) {
-      chunks.push(current);
-      current = [];
-      currentBytes = 0;
-    }
-    current.push(entry);
-    currentBytes += entry.size;
-  }
-
-  if (current.length > 0) {
-    chunks.push(current);
-  }
-  return chunks;
-}
-
-function parseCatFileBatch(
-  stdout: Buffer,
-  queries: readonly string[],
-  maxBytes: number = MAX_BUFFER,
-): (Buffer | undefined)[] {
-  const results: (Buffer | undefined)[] = [];
-  let offset = 0;
-
-  for (const query of queries) {
-    const lineEnd = stdout.indexOf(0x0a, offset);
-    if (lineEnd === -1) {
-      throw new GitError(
-        `unexpected end of git cat-file --batch output while reading ${query}`,
-        ["cat-file", "--batch"],
-        "",
-        null,
-      );
-    }
-    const header = stdout.subarray(offset, lineEnd).toString("utf8");
-    offset = lineEnd + 1;
-
-    if (
-      header === `${query} missing` ||
-      header === `${query} ambiguous` ||
-      SUBMODULE_HEADER.test(header)
+      SUBMODULE_RE.test(header)
     ) {
       results.push(undefined);
       continue;
     }
 
-    const match = BATCH_HEADER.exec(header);
-    if (match === null || match[2] === undefined || match[3] === undefined) {
-      throw new GitError(
-        `unexpected git cat-file --batch header for ${query}: ${header}`,
-        ["cat-file", "--batch"],
-        "",
-        null,
-      );
+    const match = headerPattern.exec(header);
+    if (!match || !match[1] || !match[2]) {
+      fail(`unexpected git cat-file ${flag} header for ${query}: ${header}`);
     }
 
-    const type = match[2];
-    const size = Number(match[3]);
+    const size = Number(match[2]);
+    const valid = match[1] === "blob" && Number.isSafeInteger(size) && size <= maxBytes;
+    if (!withBody) {
+      results.push(valid ? size : undefined);
+      continue;
+    }
+
     if (offset + size + 1 > stdout.length || stdout[offset + size] !== 0x0a) {
-      throw new GitError(
-        `truncated git cat-file --batch payload for ${query}`,
-        ["cat-file", "--batch"],
-        "",
-        null,
-      );
+      fail(`truncated git cat-file --batch payload for ${query}`);
     }
-
-    results.push(
-      type === "blob" && size <= maxBytes ? stdout.subarray(offset, offset + size) : undefined,
-    );
+    results.push(valid ? stdout.subarray(offset, offset + size) : undefined);
     offset += size + 1;
   }
 
   if (offset !== stdout.length) {
-    throw new GitError(
-      `unexpected trailing bytes in git cat-file --batch output (${stdout.length - offset} bytes)`,
-      ["cat-file", "--batch"],
-      "",
-      null,
+    fail(
+      `unexpected trailing bytes in git cat-file ${flag} output (${stdout.length - offset} bytes)`,
     );
   }
 
   return results;
 }
 
-export async function resolveImageBlob(
-  cwd: string,
-  path: string,
-  blob: Buffer,
-  commonDir?: string | (() => Promise<string>),
-): Promise<ImageBlob> {
-  const pointer = parseLfsPointer(blob);
-  if (pointer === undefined) {
-    return { ok: true, bytes: blob, mediaType: imageMediaType(path), lfs: false };
+export function partitionBlobChunks<T extends { size: number }>(
+  entries: readonly T[],
+  chunkLimit = Math.floor(MAX_BUFFER / 2),
+): T[][] {
+  const chunks: T[][] = [];
+  let current: T[] = [];
+  let bytes = 0;
+
+  for (const entry of entries) {
+    if (current.length > 0 && bytes + entry.size > chunkLimit) {
+      chunks.push(current);
+      current = [];
+      bytes = 0;
+    }
+    current.push(entry);
+    bytes += entry.size;
   }
-  const object = await readLfsObject(cwd, pointer, commonDir);
-  if (object === undefined) {
-    return { ok: false, oid: pointer.oid };
-  }
-  return { ok: true, bytes: object, mediaType: imageMediaType(path), lfs: true };
+  if (current.length > 0) chunks.push(current);
+
+  return chunks;
 }
 
-export async function readImageBlob(cwd: string, ref: string, path: string): Promise<ImageBlob> {
-  const blob = await readBlob(cwd, ref, path);
-  return resolveImageBlob(cwd, path, blob);
+/** Paths whose blob at `ref` carries a generated marker in its first lines or `linguist-generated` in `.gitattributes`. */
+export async function generatedPaths(
+  cwd: string,
+  ref: string,
+  paths: readonly string[],
+): Promise<Set<string>> {
+  assertSafeRef(ref);
+  for (const path of paths) assertSafePath(path);
+  if (paths.length === 0) return new Set();
+
+  const [grepOutput, attrOutput] = await Promise.all([
+    git(
+      cwd,
+      [
+        "--literal-pathspecs",
+        "grep",
+        "-z",
+        "-n",
+        "-i",
+        "-I",
+        "-E",
+        "-e",
+        GIT_PATTERN,
+        ref,
+        "--",
+        ...paths,
+      ],
+      { allowFail: true },
+    ),
+    // Read `linguist-generated` attributes at `ref` in one batched `git check-attr` call.
+    // Git <2.40 lacks `--source`; fall back cleanly to no attribute matches.
+    gitBufferWithInput(
+      cwd,
+      ["check-attr", `--source=${ref}`, "--stdin", "-z", "linguist-generated"],
+      Buffer.from(`${paths.join("\0")}\0`, "utf8"),
+    ).catch((error: unknown) => {
+      if (
+        error instanceof GitError &&
+        /(?:unknown|unrecognized) option.*source/i.test(error.stderr)
+      ) {
+        return Buffer.alloc(0);
+      }
+      throw error;
+    }),
+  ]);
+
+  const generated = new Set<string>();
+  for (const record of grepOutput.split("\n")) {
+    const [refPath, line, text] = record.split("\0");
+    if (refPath && line && text && Number(line) <= HEADER_LINES && hasGeneratedMarker(text)) {
+      generated.add(refPath.slice(ref.length + 1));
+    }
+  }
+
+  const fields = attrOutput.toString("utf8").split("\0");
+  for (let i = 0; i + 2 < fields.length; i += 3) {
+    const path = fields[i];
+    const attribute = fields[i + 1];
+    const value = fields[i + 2]?.toLowerCase();
+    if (!path || attribute !== "linguist-generated") continue;
+    if (value === "set" || value === "true") generated.add(path);
+    else if (value === "unset" || value === "false") generated.delete(path);
+  }
+
+  return generated;
 }

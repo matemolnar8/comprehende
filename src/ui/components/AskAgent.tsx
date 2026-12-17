@@ -10,17 +10,15 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu.tsx";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
-import { cn } from "@/lib/utils.ts";
-import { useAgentTarget } from "../lib/AgentTargetProvider.tsx";
-import { AGENT_TARGET_IDS, AGENT_TARGETS, agentLink } from "../lib/agent-targets.ts";
+import { Tip } from "@/components/ui/tooltip.tsx";
+import {
+  AGENT_TARGET_IDS,
+  AGENT_TARGETS,
+  agentLink,
+  useAgentTarget,
+} from "../lib/agent-targets.ts";
 import { copyText } from "../lib/copy-text.ts";
-
-const COPIED_MS = 1600;
-
-const COPIED = "Copied";
-
-const ASK_LABEL = "Ask agent";
+import { cn } from "../lib/utils.ts";
 
 const ASK_ABOUT = {
   overview: "about this review",
@@ -28,40 +26,31 @@ const ASK_ABOUT = {
   question: "about this question",
   comments: "with your comments",
 } as const;
-
-/** A question row already says what the ask is about, so its label stays short. */
 const LABELS: Record<keyof typeof ASK_ABOUT, string> = {
-  overview: ASK_LABEL,
-  group: ASK_LABEL,
+  overview: "Ask agent",
+  group: "Ask agent",
   question: "Ask",
   comments: "Send to agent",
 };
 
-export function AskAgent(props: { prompt: string; scope: keyof typeof ASK_ABOUT }) {
+export function AskAgent({ prompt, scope }: { prompt: string; scope: keyof typeof ASK_ABOUT }) {
   const { target, setTarget, repo } = useAgentTarget();
   const [copied, setCopied] = useState(false);
-  const about = ASK_ABOUT[props.scope];
-  const question = props.scope === "question";
-  const link = agentLink(target, props.prompt, repo);
+  const about = ASK_ABOUT[scope];
+  const question = scope === "question";
+  const link = agentLink(target, prompt, repo);
   const hint =
     link === null
       ? `Copy a prompt ${about} for your coding agent`
       : `Open a prompt ${about} in ${AGENT_TARGETS[target].label}`;
 
+  useEffect(() => setCopied(false), [prompt, target]);
   useEffect(() => {
-    setCopied(false);
-  }, [props.prompt, target]);
-
-  useEffect(() => {
-    if (!copied) {
-      return;
-    }
-    const id = window.setTimeout(() => setCopied(false), COPIED_MS);
+    if (!copied) return;
+    const id = window.setTimeout(() => setCopied(false), 1600);
     return () => window.clearTimeout(id);
   }, [copied]);
 
-  // Outlined so it reads as a button, but not filled, so it does not outweigh the title.
-  const variant = "outline";
   const tone = cn(
     "bg-card text-foreground data-[state=open]:bg-accent [&_svg]:text-muted-foreground",
     question && "-my-1 h-7 px-2 has-[>svg]:px-2",
@@ -69,52 +58,47 @@ export function AskAgent(props: { prompt: string; scope: keyof typeof ASK_ABOUT 
   const content = (
     <>
       <SparkleIcon aria-hidden className="size-3.5" />
-      <span>{copied ? COPIED : LABELS[props.scope]}</span>
+      <span>{copied ? "Copied" : LABELS[scope]}</span>
     </>
   );
   const main = {
     size: "sm",
-    variant,
+    variant: "outline",
     className: tone,
-    // The short question label leans on its row; a screen reader hears the full one.
-    "aria-label": copied ? COPIED : `${question ? ASK_LABEL : LABELS[props.scope]} ${about}`,
+    "aria-label": copied ? "Copied" : `${question ? "Ask agent" : LABELS[scope]} ${about}`,
   } as const;
 
   return (
     <ButtonGroup className="shrink-0" data-cta="ask">
-      <Tooltip>
-        <TooltipTrigger asChild>
-          {link === null ? (
-            <Button
-              {...main}
-              type="button"
-              aria-live="polite"
-              onClick={() => {
-                setCopied(true);
-                void copyText(props.prompt).catch((cause: unknown) => {
-                  setCopied(false);
-                  console.error(cause);
-                });
-              }}
-            >
-              {content}
-            </Button>
-          ) : (
-            <Button {...main} asChild>
-              <a href={link}>{content}</a>
-            </Button>
-          )}
-        </TooltipTrigger>
-        <TooltipContent>{copied ? COPIED : hint}</TooltipContent>
-      </Tooltip>
-      {/* A question ask uses the target chosen on the main Ask agent menu, so it has no menu. */}
+      <Tip label={copied ? "Copied" : hint}>
+        {link === null ? (
+          <Button
+            {...main}
+            type="button"
+            aria-live="polite"
+            onClick={() => {
+              setCopied(true);
+              void copyText(prompt).catch((cause: unknown) => {
+                setCopied(false);
+                console.error(cause);
+              });
+            }}
+          >
+            {content}
+          </Button>
+        ) : (
+          <Button {...main} asChild>
+            <a href={link}>{content}</a>
+          </Button>
+        )}
+      </Tip>
       {question ? null : (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
               type="button"
               size="sm"
-              variant={variant}
+              variant="outline"
               className={cn("px-1.5 has-[>svg]:px-1.5", tone)}
               aria-label="Choose where to ask"
             >
@@ -127,9 +111,7 @@ export function AskAgent(props: { prompt: string; scope: keyof typeof ASK_ABOUT 
               value={target}
               onValueChange={(value) => {
                 const next = AGENT_TARGET_IDS.find((id) => id === value);
-                if (next !== undefined) {
-                  setTarget(next);
-                }
+                if (next !== undefined) setTarget(next);
               }}
             >
               {AGENT_TARGET_IDS.map((id) => (

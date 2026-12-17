@@ -12,7 +12,7 @@ import { apiHref } from "../api/paths.ts";
 import type { ApiBlame } from "../api/types.ts";
 import { createExampleRepo, SECRET_ADD, SECRET_DEL } from "../test/example-repo.ts";
 import { git } from "../git/exec.ts";
-import { showFile } from "../git/show.ts";
+import { showFile } from "../git/blob.ts";
 
 const roots: string[] = [];
 const servers: { close: (cb: (error?: Error) => void) => void }[] = [];

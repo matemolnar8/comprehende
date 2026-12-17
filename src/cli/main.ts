@@ -1,8 +1,21 @@
 #!/usr/bin/env node
 
 import { spawn } from "node:child_process";
+import type { Server } from "node:http";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { openReview, pinReviewSource, reviewProblems, type ReviewContext } from "../api/live.ts";
+import { exportStaticSite } from "../api/snapshot.ts";
+import { loadThemes, THEME_FILE } from "../api/theme.ts";
+import { assertWorkTree, readRepoIdentity } from "../git/repo.ts";
+import { readPackageVersion } from "../package-root.ts";
+import { resolveDataPath } from "../review/load.ts";
+import {
+  checkThemeContrast,
+  formatContrastFailure,
+  formatUncheckedContrastPair,
+} from "../schema/theme.ts";
+import { startServer } from "../server/http.ts";
 import { commandUsage, parseArgv, USAGE } from "./args.ts";
 import {
   cmdDigest,
@@ -14,28 +27,63 @@ import {
   resolveOutPath,
   sourceDrift,
 } from "./commands.ts";
-import { resolveDataPath } from "../review/load.ts";
-import { exportStaticSite } from "../api/snapshot.ts";
-import { openReview, pinReviewSource, reviewProblems } from "../api/live.ts";
-import { loadThemes, THEME_FILE, type LoadedTheme } from "../api/theme.ts";
-import {
-  checkThemeContrast,
-  formatContrastFailure,
-  formatUncheckedContrastPair,
-} from "../schema/theme-contrast.ts";
-import { assertWorkTree, readRepoIdentity } from "../git/repo.ts";
-import { readPackageVersion } from "../package-root.ts";
-import { startServer } from "../server/http.ts";
-import type { ReviewDocument } from "../schema/types.ts";
 
-export type RunOptions = {
-  cwd?: string;
-};
+export type RunOptions = { cwd?: string };
+
+function reportReviewWarnings(
+  ctx: ReviewContext,
+  live: { baseSha: string; headSha: string },
+  dataPath: string,
+  note: string,
+): void {
+  const drift = sourceDrift(ctx.document.source, live, dataPath);
+  if (drift) console.error(drift);
+
+  const problems = reviewProblems(ctx);
+  if (problems.length > 0) {
+    console.error(`coverage issues (${note}):\n${problems.join("\n\n")}`);
+  }
+}
+
+function waitForShutdown(server: Server): Promise<void> {
+  return new Promise((resolve) => {
+    const stop = () => {
+      server.close(() => resolve());
+    };
+    process.on("SIGINT", stop);
+    process.on("SIGTERM", stop);
+    server.on("close", () => resolve());
+  });
+}
+
+async function runThemeCheck(cwd: string): Promise<void> {
+  const home = homedir();
+  const { root } = await readRepoIdentity(cwd);
+  const loaded = await loadThemes(root, home);
+
+  if (loaded.length === 0) {
+    console.log(`no theme  looked for ${join(root, THEME_FILE)} and ${join(home, THEME_FILE)}`);
+    return;
+  }
+
+  for (const entry of loaded) {
+    console.log(`ok  ${entry.source}  ${entry.path}`);
+    const contrast = checkThemeContrast(entry.theme);
+    if (contrast.failures.length === 0 && contrast.unchecked.length === 0) continue;
+
+    const lines = [
+      ...contrast.failures.map((failure) => `  ${formatContrastFailure(failure)}`),
+      ...contrast.unchecked.map((pair) => `  ${formatUncheckedContrastPair(pair)}`),
+    ];
+    console.error(`contrast warning  ${entry.source}  ${entry.path}\n${lines.join("\n")}`);
+  }
+}
 
 export async function run(argv: string[], options?: RunOptions): Promise<number> {
   const request = parseArgv(argv, options?.cwd);
+
   if (request.kind === "help") {
-    console.log(request.command === undefined ? USAGE : commandUsage(request.command));
+    console.log(request.command ? commandUsage(request.command) : USAGE);
     return 0;
   }
   if (request.kind === "version") {
@@ -49,21 +97,24 @@ export async function run(argv: string[], options?: RunOptions): Promise<number>
 
   try {
     await assertWorkTree(request.cwd);
+
     switch (request.command) {
       case "review": {
         const dataPath = resolveDataPath(request.data, request.cwd);
         const { index } = await cmdReview(request.cwd, dataPath, request.base, request.head);
-        const paths = new Set(index.hunks.map((hunk) => hunk.path)).size;
+        const pathCount = new Set(index.hunks.map((hunk) => hunk.path)).size;
+
         console.log(dataPath);
-        console.error(`wrote skeleton  ${paths} paths  ${index.hunks.length} hunks  stub prose`);
-        if (index.skipped.length > 0) {
-          console.error(`skipped ${index.skipped.length}`);
-        }
+        console.error(
+          `wrote skeleton  ${pathCount} paths  ${index.hunks.length} hunks  stub prose`,
+        );
+        if (index.skipped.length > 0) console.error(`skipped ${index.skipped.length}`);
         console.error(
           `Fill title, summary, groups, attention, and lookFor. Then:\n  comprehende validate --data ${dataPath}\n  comprehende serve --data ${dataPath}\n  comprehende export --data ${dataPath} --out <dir>`,
         );
         return 0;
       }
+
       case "validate": {
         const dataPath = resolveDataPath(request.data, request.cwd);
         const { document, assignedHunks } = await cmdValidate(request.cwd, dataPath);
@@ -72,47 +123,71 @@ export async function run(argv: string[], options?: RunOptions): Promise<number>
         );
         return 0;
       }
+
       case "serve": {
         const dataPath = resolveDataPath(request.data, request.cwd);
         const pin = await pinReviewSource(request.cwd, dataPath);
         const ctx = await openReview(request.cwd, dataPath, pin);
-        warnDrift(ctx.document, pin, dataPath);
-        warnReview(ctx, "serve continues; git wins, unassigned/stale are visible");
+
+        reportReviewWarnings(
+          ctx,
+          pin,
+          dataPath,
+          "serve continues; git wins, unassigned/stale are visible",
+        );
+
         const running = await startServer({ cwd: request.cwd, dataPath, port: request.port, pin });
-        const url = serveUrl(running.url, ctx.previous !== undefined);
+        const url = ctx.previous ? `${running.url}/#changes` : running.url;
+
         console.log(url);
         if (request.port !== 0 && running.port !== request.port) {
           console.error(`port ${request.port} is in use; serving on ${running.port}`);
         }
         console.error(`serving ${dataPath}  cwd=${request.cwd}  localhost only`);
-        noteThemes(ctx.themes);
-        if (request.open) {
-          openUrl(url);
+        for (const themeEntry of ctx.themes) {
+          console.error(`theme ${themeEntry.source}  ${themeEntry.path}`);
         }
-        await waitForClose(running.server);
+        if (request.open) openUrl(url);
+
+        await waitForShutdown(running.server);
         return 0;
       }
+
       case "export": {
         const dataPath = resolveDataPath(request.data, request.cwd);
-        const outDir = resolveOutPath(request.out, request.cwd);
-        const result = await exportStaticSite({ cwd: request.cwd, dataPath, outDir });
-        warnDrift(result.ctx.document, result.ctx.resolved, dataPath);
-        warnReview(result.ctx, "exported anyway; git wins, unassigned/stale are visible");
+        const result = await exportStaticSite({
+          cwd: request.cwd,
+          dataPath,
+          outDir: resolveOutPath(request.out, request.cwd),
+        });
+
+        reportReviewWarnings(
+          result.ctx,
+          result.ctx.resolved,
+          dataPath,
+          "exported anyway; git wins, unassigned/stale are visible",
+        );
+
         console.log(result.outDir);
         console.error(
           `exported ${dataPath}  ${result.apiFiles.length} api files  no git in the folder`,
         );
-        noteThemes(result.ctx.themes);
+        for (const themeEntry of result.ctx.themes) {
+          console.error(`theme ${themeEntry.source}  ${themeEntry.path}`);
+        }
         return 0;
       }
+
       case "digest": {
         console.log(await cmdDigest(request.cwd, request.base, request.head));
         return 0;
       }
+
       case "show": {
         console.log(await cmdShow(request.cwd, request.base, request.head, request.show));
         return 0;
       }
+
       case "refresh": {
         const dataPath = resolveDataPath(request.data, request.cwd);
         const { document, report, changed } = await cmdRefresh(
@@ -129,29 +204,12 @@ export async function run(argv: string[], options?: RunOptions): Promise<number>
         }
         return 0;
       }
+
       case "theme": {
-        const home = homedir();
-        const { root } = await readRepoIdentity(request.cwd);
-        const loaded = await loadThemes(root, home);
-        if (loaded.length === 0) {
-          console.log(
-            `no theme  looked for ${join(root, THEME_FILE)} and ${join(home, THEME_FILE)}`,
-          );
-          return 0;
-        }
-        for (const entry of loaded) {
-          console.log(`ok  ${entry.source}  ${entry.path}`);
-          const report = checkThemeContrast(entry.theme);
-          if (report.failures.length > 0 || report.unchecked.length > 0) {
-            const lines = [
-              ...report.failures.map((failure) => `  ${formatContrastFailure(failure)}`),
-              ...report.unchecked.map((pair) => `  ${formatUncheckedContrastPair(pair)}`),
-            ];
-            console.error(`contrast warning  ${entry.source}  ${entry.path}\n${lines.join("\n")}`);
-          }
-        }
+        await runThemeCheck(request.cwd);
         return 0;
       }
+
       case "pregroup": {
         const dataPath = resolveDataPath(request.data, request.cwd);
         const { document, digest } = await cmdPregroup(
@@ -161,17 +219,11 @@ export async function run(argv: string[], options?: RunOptions): Promise<number>
           request.head,
           { digest: request.digest },
         );
-        if (digest !== undefined) {
-          console.log(digest);
-          console.error(
-            `wrote draft  ${dataPath}  ${document.groups.length} groups  stub prose\nAccept, split, and write the prose. Then:\n  comprehende validate --data ${dataPath}`,
-          );
-        } else {
-          console.log(dataPath);
-          console.error(
-            `wrote draft  ${document.groups.length} groups  stub prose\nAccept, split, and write the prose. Then:\n  comprehende validate --data ${dataPath}`,
-          );
-        }
+        console.log(digest ?? dataPath);
+        const pathPrefix = digest !== undefined ? `${dataPath}  ` : "";
+        console.error(
+          `wrote draft  ${pathPrefix}${document.groups.length} groups  stub prose\nAccept, split, and write the prose. Then:\n  comprehende validate --data ${dataPath}`,
+        );
         return 0;
       }
     }
@@ -181,59 +233,22 @@ export async function run(argv: string[], options?: RunOptions): Promise<number>
   }
 }
 
-function serveUrl(baseUrl: string, hasPrevious: boolean): string {
-  return hasPrevious ? `${baseUrl}/#changes` : baseUrl;
-}
-
-function warnDrift(
-  document: ReviewDocument,
-  live: { baseSha: string; headSha: string },
-  dataPath: string,
-): void {
-  const drift = sourceDrift(document.source, live, dataPath);
-  if (drift !== undefined) {
-    console.error(drift);
-  }
-}
-
-function warnReview(ctx: Parameters<typeof reviewProblems>[0], note: string): void {
-  const problems = reviewProblems(ctx);
-  if (problems.length > 0) {
-    console.error(`coverage issues (${note}):\n${problems.join("\n\n")}`);
-  }
-}
-
-function noteThemes(themes: LoadedTheme[]): void {
-  for (const theme of themes) {
-    console.error(`theme ${theme.source}  ${theme.path}`);
-  }
-}
-
-function waitForClose(server: {
-  close: (cb: (error?: Error) => void) => void;
-  on: (event: string, cb: () => void) => void;
-}): Promise<void> {
-  return new Promise((resolve) => {
-    const shutdown = (): void => {
-      server.close(() => resolve());
-    };
-    process.on("SIGINT", shutdown);
-    process.on("SIGTERM", shutdown);
-    server.on("close", () => resolve());
-  });
+function browserCommand(url: string): { command: string; args: string[] } {
+  if (process.platform === "darwin") return { command: "open", args: [url] };
+  if (process.platform === "win32") return { command: "cmd", args: ["/c", "start", "", url] };
+  return { command: "xdg-open", args: [url] };
 }
 
 function openUrl(url: string): void {
-  const command =
-    process.platform === "darwin" ? "open" : process.platform === "win32" ? "cmd" : "xdg-open";
-  const args = process.platform === "win32" ? ["/c", "start", "", url] : [url];
+  const { command, args } = browserCommand(url);
   const opener = spawn(command, args, { stdio: "ignore", detached: true });
-  const fail = (): void => console.error(`could not open a browser (${command}); open ${url}`);
-  opener.on("error", fail);
+  const reportFailure = () => {
+    console.error(`could not open a browser (${command}); open ${url}`);
+  };
+
+  opener.on("error", reportFailure);
   opener.on("exit", (code) => {
-    if (code !== 0) {
-      fail();
-    }
+    if (code !== 0) reportFailure();
   });
   opener.unref();
 }

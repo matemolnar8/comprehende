@@ -1,4 +1,3 @@
-import type { LinePinnedSource, SourceKind } from "../../schema/types.ts";
 import {
   BotIcon,
   CircleDotIcon,
@@ -7,6 +6,7 @@ import {
   MessageSquareIcon,
   type LucideIcon,
 } from "lucide-react";
+import type { LinePinnedSource, SourceKind } from "../../schema/types.ts";
 
 export const SOURCE_KIND_LABEL: Record<SourceKind, string> = {
   ticket: "Ticket",
@@ -31,10 +31,7 @@ export function visibleFileComments(
   show: boolean,
   staleIds: ReadonlySet<string>,
 ): FileComment[] {
-  if (!show) {
-    return [];
-  }
-  return comments.map((source) => ({ ...source, stale: staleIds.has(source.id) }));
+  return show ? comments.map((comment) => ({ ...comment, stale: staleIds.has(comment.id) })) : [];
 }
 
 export function commentsByLine(comments: readonly FileComment[]): Map<string, FileComment[]> {

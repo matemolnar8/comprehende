@@ -9,12 +9,8 @@ export const RAIL_NARROW_QUERY = "(max-width: 1099px)";
 /** `null` when the reader has not chosen. `"1"` is collapsed, `"0"` is open. */
 export function readStoredRailCollapsed(): boolean | null {
   const raw = readKey(localStorage, RAIL_COLLAPSED_KEY);
-  if (raw === "1") {
-    return true;
-  }
-  if (raw === "0") {
-    return false;
-  }
+  if (raw === "1") return true;
+  if (raw === "0") return false;
   return null;
 }
 
@@ -25,25 +21,13 @@ export function initialRailCollapsed(
   narrowRail: boolean,
 ): boolean {
   const rail = new URLSearchParams(search).get("rail");
-  if (rail === "collapsed") {
-    return true;
-  }
-  if (rail === "open") {
-    return false;
-  }
-  if (stored !== null) {
-    return stored;
-  }
-  return narrowRail;
+  if (rail === "collapsed") return true;
+  if (rail === "open") return false;
+  return stored ?? narrowRail;
 }
 
 export function writeStoredRailCollapsed(collapsed: boolean): void {
   writeKey(localStorage, RAIL_COLLAPSED_KEY, collapsed ? "1" : "0");
-}
-
-/** File path helpers for display. */
-export function fileBasename(path: string): string {
-  return basename(path);
 }
 
 /** `undefined` for a root-level file. */
@@ -74,9 +58,7 @@ type Span = { top: number; bottom: number };
  * Scrolling down stops on the first of `rowTops` that shows the row, so no row is cut at the top.
  */
 export function scrollDeltaToShow(view: Span, row: Span, rowTops: readonly number[] = []): number {
-  if (row.top < view.top) {
-    return row.top - view.top;
-  }
+  if (row.top < view.top) return row.top - view.top;
   if (row.bottom > view.bottom) {
     const least = row.bottom - view.bottom;
     const stop = rowTops.map((top) => top - view.top).find((delta) => delta >= least) ?? least;

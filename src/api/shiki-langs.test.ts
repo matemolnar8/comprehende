@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, describe, it } from "vite-plus/test";
-import { rmSync } from "node:fs";
 import {
   chunksToKeep,
   highlightLangFromPath,

@@ -8,7 +8,7 @@ import { afterAll, describe, it } from "vite-plus/test";
 import { initEmptyRepo } from "../test/init-repo.ts";
 import { readDiff } from "./diff.ts";
 import { git } from "./exec.ts";
-import { generatedPaths, hasGeneratedMarker } from "./generated.ts";
+import { generatedPaths, hasGeneratedMarker } from "./blob.ts";
 
 const itPosix = it.skipIf(process.platform === "win32");
 

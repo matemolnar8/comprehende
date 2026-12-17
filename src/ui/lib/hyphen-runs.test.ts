@@ -1,4 +1,4 @@
-import { hyphenRuns } from "./hyphen-runs.ts";
+import { hyphenRuns } from "./inline-md.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
 

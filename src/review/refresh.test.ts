@@ -11,7 +11,7 @@ import { apiFsRel } from "../api/paths.ts";
 import { exportStaticSite } from "../api/snapshot.ts";
 import type { ApiReview } from "../api/types.ts";
 import { git } from "../git/exec.ts";
-import { parseReviewJson } from "../schema/parse.ts";
+import { parseReviewJson } from "../schema/review.ts";
 import { shortSha, type DiffFile, type LiveHunk, type ReviewDocument } from "../schema/types.ts";
 import {
   MIXED_GROUP_APP,

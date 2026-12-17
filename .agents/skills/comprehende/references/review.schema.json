@@ -15,8 +15,7 @@
         "medium",
         "large",
         "very-large"
-      ],
-      "description": "Human review burden of this change."
+      ]
     },
     "source": {
       "type": "object",
@@ -36,12 +35,12 @@
         "baseSha": {
           "type": "string",
           "minLength": 1,
-          "description": "Commit baseRef resolved to when this document was written. refresh diffs from it."
+          "description": "Base commit SHA when written."
         },
         "headSha": {
           "type": "string",
           "minLength": 1,
-          "description": "Commit headRef resolved to when this document was written. refresh diffs from it."
+          "description": "Head commit SHA when written."
         }
       },
       "required": [
@@ -53,32 +52,28 @@
     "previous": {
       "type": "string",
       "minLength": 1,
-      "description": "File name of the review this one was refreshed from, in the same directory. refresh writes it; the UI compares the two."
+      "description": "Sibling file name of the prior review written by refresh."
     },
     "title": {
       "type": "string",
-      "minLength": 1,
-      "description": "Short name of the whole change. Prefer a user-created title when it names this change."
+      "minLength": 1
     },
     "summary": {
       "type": "string",
-      "minLength": 1,
-      "description": "Short what of the whole change. Name the stories."
+      "minLength": 1
     },
     "why": {
       "type": "string",
-      "minLength": 1,
-      "description": "Generated why for the whole change, from tickets, issues, a request description, or a transcript. Cite sources with [text](source:id)."
+      "minLength": 1
     },
     "sources": {
-      "description": "Locators the skill read to write its prose. Ticket bodies, PR descriptions, and transcript text stay out. PR comment body is copied.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/source"
       }
     },
     "lookFor": {
-      "description": "Source verdicts: a source item done differently, not done, or not true at head, manual steps a source says the change needs, and instructions a source gives a reviewer. Cite the source.",
+      "description": "Source divergences, manual steps, and reviewer instructions.",
       "type": "array",
       "items": {
         "type": "string",
@@ -86,20 +81,17 @@
       }
     },
     "parts": {
-      "description": "One entry per independent story when groups use part. name matches group part. summary is that story's one-sentence what.",
       "type": "array",
       "items": {
         "type": "object",
         "properties": {
           "name": {
             "type": "string",
-            "minLength": 1,
-            "description": "Short name of the independent story. Same string as group part."
+            "minLength": 1
           },
           "summary": {
             "type": "string",
-            "minLength": 1,
-            "description": "One sentence: what this independent story is."
+            "minLength": 1
           }
         },
         "required": [
@@ -117,7 +109,7 @@
           "id": {
             "type": "string",
             "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
-            "description": "Lowercase slug of letters, digits, and hyphens (for example, auth-fix). Windows reserved device names are not allowed."
+            "description": "Lowercase slug (no Windows reserved device names)."
           },
           "title": {
             "type": "string",
@@ -126,14 +118,14 @@
           "why": {
             "type": "string",
             "minLength": 1,
-            "description": "Why this group exists, when a source states a reason the document why and this summary do not."
+            "description": "Group-specific reason from a source."
           },
           "summary": {
             "type": "string",
-            "description": "One easy sentence: what this group does and how its hunks relate."
+            "description": "What this group does."
           },
           "attention": {
-            "description": "The one judgment call a reviewer makes in this group. Most groups have none.",
+            "description": "One reviewer judgment call; most groups have none.",
             "type": "object",
             "properties": {
               "kind": {
@@ -144,12 +136,12 @@
                   "product",
                   "risk"
                 ],
-                "description": "contract: a compatibility or API promise. tradeoff: a cost accepted for a gain. product: a product or scope call. risk: a risk accepted."
+                "description": "contract, tradeoff, product, or risk."
               },
               "note": {
                 "type": "string",
                 "minLength": 1,
-                "description": "What the code at head does, where it matters, and the decision the reviewer makes."
+                "description": "What head does, where it matters, and the decision."
               }
             },
             "required": [
@@ -159,7 +151,7 @@
             "additionalProperties": false
           },
           "questions": {
-            "description": "At most 2 questions that ask why the change is this way, where the code and the sources leave the reason open. When a source answers one, the answer goes in why.",
+            "description": "At most 2 intent questions left open by code and sources.",
             "maxItems": 2,
             "type": "array",
             "items": {
@@ -168,7 +160,6 @@
             }
           },
           "focus": {
-            "description": "Ranges the UI opens a hunk to. Each sits inside one live hunk of this group and spans at most 25 lines. The whole hunk is one click away.",
             "type": "array",
             "items": {
               "type": "object",
@@ -184,12 +175,12 @@
                     "old",
                     "new"
                   ],
-                  "description": "old: a line of the base file. new: a line of the head file."
+                  "description": "old: base file line. new: head file line."
                 },
                 "start": {
                   "type": "integer",
                   "minimum": 1,
-                  "description": "First line, 1-based, on that side."
+                  "description": "First line, 1-based."
                 },
                 "end": {
                   "type": "integer",
@@ -213,7 +204,6 @@
             }
           },
           "notes": {
-            "description": "Line-anchored notes the UI letters A, B, C.",
             "maxItems": 3,
             "type": "array",
             "items": {
@@ -230,17 +220,17 @@
                     "old",
                     "new"
                   ],
-                  "description": "old: a line of the base file. new: a line of the head file."
+                  "description": "old: base file line. new: head file line."
                 },
                 "line": {
                   "type": "integer",
                   "minimum": 1,
-                  "description": "1-based line on that side, inside a hunk this group covers."
+                  "description": "1-based line inside a hunk this group covers."
                 },
                 "body": {
                   "type": "string",
                   "minLength": 1,
-                  "description": "What the code alone does not say about this line."
+                  "description": "What the code alone does not say."
                 }
               },
               "required": [
@@ -253,7 +243,6 @@
             }
           },
           "fileNotes": {
-            "description": "Keyed by the git path of a file this group covers: what changed in that file, past what the summary says. One per file in a group of two or more.",
             "type": "object",
             "propertyNames": {
               "type": "string",
@@ -265,7 +254,7 @@
             }
           },
           "dependsOn": {
-            "description": "Ids of earlier groups this one depends on. Same story only.",
+            "description": "Earlier group ids in the same story.",
             "type": "array",
             "items": {
               "type": "string",
@@ -275,10 +264,10 @@
           "part": {
             "type": "string",
             "minLength": 1,
-            "description": "Short name of the independent story this group belongs to. Same name = same story. Different names could have been separate PRs."
+            "description": "Independent story name matching parts[].name."
           },
           "sources": {
-            "description": "Ids of document sources this group names, even when the prose does not cite them inline.",
+            "description": "Source ids used by this group.",
             "type": "array",
             "items": {
               "type": "string",
@@ -293,9 +282,8 @@
             "items": {
               "type": "string",
               "minLength": 1,
-              "description": "A git path (every live hunk of that file), a directory ending in / (every live hunk under it), or path@oldStart+newStart. A rename is old -> new@oldStart+newStart."
-            },
-            "description": "A path string covers every live hunk of that file. path@oldStart+newStart is one hunk. old -> new@oldStart+newStart is a renamed hunk."
+              "description": "Git path, directory ending in /, or path@oldStart+newStart (old -> new@oldStart+newStart for renames)."
+            }
           }
         },
         "required": [
@@ -333,7 +321,7 @@
             "label": {
               "type": "string",
               "minLength": 1,
-              "description": "Short name shown in the UI. Examples: #24, alice on PR #32, Cursor session · Aug 12."
+              "description": "Short UI label (e.g. #24, alice on PR #32)."
             },
             "title": {
               "type": "string",
@@ -342,12 +330,12 @@
             "gist": {
               "type": "string",
               "minLength": 1,
-              "description": "A short phrase, written by the skill, saying why this source matters. Omit when title says it."
+              "description": "Short phrase on why this source matters; omit when title says it."
             },
             "part": {
               "type": "string",
               "minLength": 1,
-              "description": "Short name of the independent story this source belongs to. Same name as the groups in that story."
+              "description": "Independent story name matching group part."
             },
             "kind": {
               "type": "string",
@@ -380,7 +368,7 @@
             "label": {
               "type": "string",
               "minLength": 1,
-              "description": "Short name shown in the UI. Examples: #24, alice on PR #32, Cursor session · Aug 12."
+              "description": "Short UI label (e.g. #24, alice on PR #32)."
             },
             "title": {
               "type": "string",
@@ -389,12 +377,12 @@
             "gist": {
               "type": "string",
               "minLength": 1,
-              "description": "A short phrase, written by the skill, saying why this source matters. Omit when title says it."
+              "description": "Short phrase on why this source matters; omit when title says it."
             },
             "part": {
               "type": "string",
               "minLength": 1,
-              "description": "Short name of the independent story this source belongs to. Same name as the groups in that story."
+              "description": "Independent story name matching group part."
             },
             "kind": {
               "type": "string",
@@ -418,7 +406,7 @@
             "label": {
               "type": "string",
               "minLength": 1,
-              "description": "Short name shown in the UI. Examples: #24, alice on PR #32, Cursor session · Aug 12."
+              "description": "Short UI label (e.g. #24, alice on PR #32)."
             },
             "title": {
               "type": "string",
@@ -427,12 +415,12 @@
             "gist": {
               "type": "string",
               "minLength": 1,
-              "description": "A short phrase, written by the skill, saying why this source matters. Omit when title says it."
+              "description": "Short phrase on why this source matters; omit when title says it."
             },
             "part": {
               "type": "string",
               "minLength": 1,
-              "description": "Short name of the independent story this source belongs to. Same name as the groups in that story."
+              "description": "Independent story name matching group part."
             },
             "kind": {
               "type": "string",
@@ -450,12 +438,12 @@
             },
             "body": {
               "type": "string",
-              "description": "pr-comment only. The comment, faithful."
+              "description": "pr-comment only. Copied verbatim."
             },
             "path": {
               "type": "string",
               "minLength": 1,
-              "description": "pr-comment only. Git path. With side and line, pins the comment to live git."
+              "description": "pr-comment only. Git path for line pin."
             },
             "side": {
               "type": "string",
@@ -463,7 +451,7 @@
                 "old",
                 "new"
               ],
-              "description": "pr-comment only. Uses the old and new sides of the diff, not the names a forge gives them."
+              "description": "old: base file line. new: head file line."
             },
             "line": {
               "type": "integer",

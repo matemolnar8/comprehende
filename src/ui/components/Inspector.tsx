@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { fetchBlame, fetchFile, resourceHref } from "../api.ts";
+import { ArrowLeftIcon } from "lucide-react";
 import { isMarkdownPath } from "../../api/markdown.ts";
-import type { ApiBlameLine, FileSide } from "../../api/types.ts";
+import type { ApiBlameLine } from "../../api/types.ts";
+import { groupBlameRuns } from "../../schema/hunk-meta.ts";
 import { isImagePath } from "../../schema/image.ts";
-import { groupBlameRuns } from "../../schema/blame-runs.ts";
+import { fetchBlame, fetchFile, resourceHref } from "../api.ts";
 import {
   BlameStamp,
   InReviewBadge,
@@ -11,43 +12,36 @@ import {
   blameGutterCss,
   type FileAnnotation,
 } from "../PierreDiff.tsx";
-import { useMarkdownView } from "../lib/markdown-view.ts";
-import { waitCopy } from "../lib/wait.ts";
 import { Button } from "@/components/ui/button.tsx";
+import { Kbd } from "@/components/ui/kbd.tsx";
 import { Segmented, SegmentedItem } from "@/components/ui/segmented.tsx";
 import { Separator } from "@/components/ui/separator.tsx";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
-import { ArrowLeftIcon } from "lucide-react";
-import { Kbd } from "./Kbd.tsx";
+import { Tip } from "@/components/ui/tooltip.tsx";
+import { useReview } from "../lib/review-ctx.tsx";
+import { useMarkdownView } from "../lib/theme.ts";
+import { waitCopy } from "../lib/wait.ts";
 import { MarkdownFile, MarkdownViewControl, useMarkdownFileRows } from "./MarkdownDiff.tsx";
 import { WaitMark } from "./WaitMark.tsx";
 
-export type InspectorState = {
-  path: string;
-  mode: "file" | "blame";
-  side: FileSide;
-};
-
-export function Inspector(props: {
-  inspector: InspectorState;
-  wrap: boolean;
-  setInspector: (inspector: InspectorState) => void;
-  onClose: () => void;
-  /** Full SHAs of the commits under review. Blame marks the lines they last changed. */
-  rangeShas?: ReadonlySet<string>;
-}) {
-  const { inspector, wrap, setInspector, onClose, rangeShas } = props;
-  const image = isImagePath(inspector.path);
-  const [content, setContent] = useState<string>("");
+export function Inspector() {
+  const { meta, inspector, wrap, setInspector, onCloseInspector: onClose } = useReview();
+  const rangeShas = useMemo(
+    () => new Set(meta.commits.map((commit) => commit.sha)),
+    [meta.commits],
+  );
+  const [content, setContent] = useState("");
   // The path on the side shown. A renamed file has another path at base.
-  const [contentPath, setContentPath] = useState(inspector.path);
+  const [contentPath, setContentPath] = useState(inspector?.path ?? "");
   const [blame, setBlame] = useState<ApiBlameLine[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [gutterWidth, setGutterWidth] = useState(0);
-  const markdown = !image && inspector.mode === "file" && isMarkdownPath(inspector.path);
+  const image = inspector !== null && isImagePath(inspector.path);
+  const markdown =
+    inspector !== null && !image && inspector.mode === "file" && isMarkdownPath(inspector.path);
   const markdownView = useMarkdownView();
-  const shown = !image && inspector.mode === "file" && error === null && !loading;
+  const shown =
+    inspector !== null && !image && inspector.mode === "file" && error === null && !loading;
   // Null when the file cannot be read as Markdown: its source still shows.
   const markdownRows = useMarkdownFileRows(
     markdown && markdownView === "rendered" && shown ? content : undefined,
@@ -60,9 +54,7 @@ export function Inspector(props: {
   // Each stamp heads the run below it: it sits after the last line of the run before.
   // The first run has no line above it, so its stamp sits over the file.
   const blameStamps = useMemo(() => {
-    if (blame === null) {
-      return undefined;
-    }
+    if (blame === null) return undefined;
     const runs: FileAnnotation[] = groupBlameRuns(blame).map((run) => ({
       lineNumber: run.lineNumber - 1,
       metadata: {
@@ -72,19 +64,22 @@ export function Inspector(props: {
         summary: run.summary,
         lines: run.lines,
         start: run.lineNumber,
-        inRange: rangeShas?.has(run.sha) === true,
+        inRange: rangeShas.has(run.sha),
       },
     }));
     const [first, ...rest] = runs;
-    if (first === undefined) {
-      return undefined;
-    }
-    const gutterCss = blameGutterCss(runs.map((run) => run.metadata));
-    const anyInRange = runs.some((run) => run.metadata.inRange);
-    return { first: first.metadata, rest, gutterCss, anyInRange };
+    return first === undefined
+      ? undefined
+      : {
+          first: first.metadata,
+          rest,
+          gutterCss: blameGutterCss(runs.map((run) => run.metadata)),
+          anyInRange: runs.some((run) => run.metadata.inRange),
+        };
   }, [blame, rangeShas]);
 
   useEffect(() => {
+    if (inspector === null) return;
     let cancelled = false;
     setError(null);
     setLoading(true);
@@ -94,56 +89,53 @@ export function Inspector(props: {
       setLoading(false);
       return;
     }
-    if (inspector.mode === "file") {
-      void fetchFile(inspector.path, inspector.side)
-        .then((payload) => {
-          if (!cancelled) {
-            setContent(payload.content);
-            setContentPath(payload.path);
-            setLoading(false);
-          }
-        })
-        .catch((cause: unknown) => {
-          if (!cancelled) {
-            setError(cause instanceof Error ? cause.message : String(cause));
-            setLoading(false);
-          }
-        });
-    } else {
-      void fetchBlame(inspector.path, inspector.side)
-        .then((payload) => {
-          if (!cancelled) {
-            setBlame(payload.lines);
-            setLoading(false);
-          }
-        })
-        .catch((cause: unknown) => {
-          if (!cancelled) {
-            setError(cause instanceof Error ? cause.message : String(cause));
-            setLoading(false);
-          }
-        });
-    }
+    const req =
+      inspector.mode === "file"
+        ? fetchFile(inspector.path, inspector.side).then((payload) => {
+            if (!cancelled) {
+              setContent(payload.content);
+              setContentPath(payload.path);
+            }
+          })
+        : fetchBlame(inspector.path, inspector.side).then((payload) => {
+            if (!cancelled) setBlame(payload.lines);
+          });
+    void req
+      .catch((cause: unknown) => {
+        if (!cancelled) setError(cause instanceof Error ? cause.message : String(cause));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
     return () => {
       cancelled = true;
     };
   }, [image, inspector]);
 
+  if (inspector === null) return null;
+  const sep = (
+    <Separator
+      orientation="vertical"
+      className="data-[orientation=vertical]:h-5 max-[800px]:mb-1.5"
+    />
+  );
+
   return (
     <div className="review-inspector flex h-full min-h-0 flex-col" aria-busy={loading}>
       <div className="flex flex-wrap items-center gap-3 px-4 pt-3 pb-3 min-[800px]:px-8 min-[800px]:pt-6 min-[800px]:pb-4">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button type="button" size="sm" variant="outline" onClick={onClose}>
-              <ArrowLeftIcon />
-              Back
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent className="flex items-center gap-2">
-            Back to the diff
-            <Kbd>esc</Kbd>
-          </TooltipContent>
-        </Tooltip>
+        <Tip
+          label={
+            <>
+              Back to the diff <Kbd>esc</Kbd>
+            </>
+          }
+          className="flex items-center gap-2"
+        >
+          <Button type="button" size="sm" variant="outline" onClick={onClose}>
+            <ArrowLeftIcon />
+            Back
+          </Button>
+        </Tip>
         <strong className="min-w-0 truncate font-mono text-sm font-medium">{inspector.path}</strong>
         <div className="ml-auto flex items-center gap-3 max-[800px]:items-end">
           <Control caption="Version">
@@ -166,10 +158,7 @@ export function Inspector(props: {
           </Control>
           {image ? null : (
             <>
-              <Separator
-                orientation="vertical"
-                className="data-[orientation=vertical]:h-5 max-[800px]:mb-1.5"
-              />
+              {sep}
               <Control caption="Mode">
                 <Segmented label="Mode">
                   <SegmentedItem
@@ -192,10 +181,7 @@ export function Inspector(props: {
           )}
           {markdown ? (
             <>
-              <Separator
-                orientation="vertical"
-                className="data-[orientation=vertical]:h-5 max-[800px]:mb-1.5"
-              />
+              {sep}
               <Control caption="View">
                 <MarkdownViewControl />
               </Control>
@@ -221,18 +207,15 @@ export function Inspector(props: {
       {shown ? (
         <div className="min-h-0 flex-1 overflow-auto px-4 pb-8 min-[800px]:px-8">
           <div className="overflow-hidden rounded-lg border border-border">
-            {!rendered ? (
-              <PierreFile path={inspector.path} contents={content} wrap={wrap} />
-            ) : markdownRows === undefined ? (
-              <WaitMark label={waitCopy.file} />
-            ) : (
-              <MarkdownFile
-                path={contentPath}
-                side={inspector.side}
-                rows={markdownRows}
-                wrap={wrap}
-              />
-            )}
+            <InspectorFileBody
+              rendered={rendered}
+              markdownRows={markdownRows}
+              path={inspector.path}
+              contentPath={contentPath}
+              side={inspector.side}
+              contents={content}
+              wrap={wrap}
+            />
           </div>
         </div>
       ) : null}
@@ -263,14 +246,38 @@ export function Inspector(props: {
   );
 }
 
-/** A caption next to its control. Under 800px the caption stacks above it. */
-function Control(props: { caption: string; children: ReactNode }) {
-  return (
-    <div className="flex items-center gap-2 max-[800px]:flex-col max-[800px]:items-start max-[800px]:gap-1">
-      <span aria-hidden className="text-xs text-muted-foreground">
-        {props.caption}
-      </span>
-      {props.children}
-    </div>
-  );
+function InspectorFileBody({
+  rendered,
+  markdownRows,
+  path,
+  contentPath,
+  side,
+  contents,
+  wrap,
+}: {
+  rendered: boolean;
+  markdownRows: ReturnType<typeof useMarkdownFileRows>;
+  path: string;
+  contentPath: string;
+  side: "old" | "new";
+  contents: string;
+  wrap: boolean;
+}) {
+  if (!rendered) {
+    return <PierreFile path={path} contents={contents} wrap={wrap} />;
+  }
+  if (markdownRows === undefined || markdownRows === null) {
+    return <WaitMark label={waitCopy.file} />;
+  }
+  return <MarkdownFile path={contentPath} side={side} rows={markdownRows} wrap={wrap} />;
 }
+
+/** A caption next to its control. Under 800px the caption stacks above it. */
+const Control = ({ caption, children }: { caption: string; children: ReactNode }) => (
+  <div className="flex items-center gap-2 max-[800px]:flex-col max-[800px]:items-start max-[800px]:gap-1">
+    <span aria-hidden className="text-xs text-muted-foreground">
+      {caption}
+    </span>
+    {children}
+  </div>
+);

@@ -52,8 +52,8 @@ async function run(): Promise<void> {
   const packedDependencies: unknown = isRecord(packedPkg) ? packedPkg.dependencies : undefined;
   assert.deepEqual(
     Object.keys(packedDependencies ?? {}).sort(),
-    ["zod"],
-    "packed tarball may depend on zod only",
+    ["culori", "zod"],
+    "packed tarball may depend on culori and zod only",
   );
 
   const installDir = await mkdtemp(join(tmpdir(), "comprehende-install-"));

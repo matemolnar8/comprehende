@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterAll, describe, it } from "vite-plus/test";
 import { rmSync } from "node:fs";
 import { cmdIndex, cmdValidate } from "../cli/commands.ts";
-import { parseReviewJson } from "../schema/parse.ts";
+import { parseReviewJson } from "../schema/review.ts";
 import {
   MIXED_GROUP_APP,
   MIXED_GROUP_APP_TEST,

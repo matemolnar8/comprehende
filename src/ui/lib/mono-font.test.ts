@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
-import { parseMonoFont } from "./mono-font.ts";
+import { parseMonoFont } from "./theme.ts";
 
 describe("mono font preference", () => {
   it("treats missing or unknown values as plex", () => {

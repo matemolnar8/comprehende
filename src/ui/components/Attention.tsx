@@ -8,13 +8,12 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { Attention, AttentionKind } from "../../schema/types.ts";
-import { cn } from "@/lib/utils.ts";
-import { attentionKey } from "../lib/claims.ts";
-import { useClaimFocus } from "../lib/use-claim-focus.ts";
+import { attentionKey, useClaimFocus } from "../lib/claims.ts";
+import { cn } from "../lib/utils.ts";
 import { InlineMd } from "./InlineMd.tsx";
-import { useTextComments } from "./YourComments.tsx";
-import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip.tsx";
 import { blockGap, briefProse, labelText } from "./Kicker.tsx";
+import { Tip } from "./ui/tooltip.tsx";
+import { useTextComments } from "./YourComments.tsx";
 
 export const ATTENTION_TITLES: Record<AttentionKind, string> = {
   contract: "A contract to check",
@@ -22,14 +21,12 @@ export const ATTENTION_TITLES: Record<AttentionKind, string> = {
   product: "A product call",
   risk: "A risk to judge",
 };
-
 const ATTENTION_SHORT: Record<AttentionKind, string> = {
   contract: "Contract",
   tradeoff: "Tradeoff",
   product: "Product call",
   risk: "Risk",
 };
-
 const ATTENTION_ICONS: Record<AttentionKind, LucideIcon> = {
   contract: FileSignatureIcon,
   tradeoff: ScaleIcon,
@@ -37,18 +34,21 @@ const ATTENTION_ICONS: Record<AttentionKind, LucideIcon> = {
   risk: TriangleAlertIcon,
 };
 
-export function AttentionAlert(props: {
+export function AttentionAlert({
+  groupId,
+  groupLabel,
+  attention,
+  focusKey,
+}: {
   groupId: string;
-  /** "03 Title": names the group in a comment on this attention. */
   groupLabel: string;
   attention: Attention;
   focusKey?: string;
 }) {
-  const { groupId, attention, focusKey } = props;
   const comments = useTextComments({
     kind: "text",
     key: `group:${groupId}:attention`,
-    label: `${props.groupLabel} · ${ATTENTION_SHORT[attention.kind]}`,
+    label: `${groupLabel} · ${ATTENTION_SHORT[attention.kind]}`,
     quote: attention.note,
   });
   const key = attentionKey(groupId);
@@ -82,70 +82,59 @@ export function AttentionAlert(props: {
   );
 }
 
-/** The attention glyph and its kind as a word in the sidebar. */
-export function AttentionMark(props: { kind: AttentionKind; side?: "top" | "right" }) {
-  const title = ATTENTION_TITLES[props.kind];
-  const Icon = ATTENTION_ICONS[props.kind];
+export function AttentionMark({ kind, side }: { kind: AttentionKind; side?: "top" | "right" }) {
+  const title = ATTENTION_TITLES[kind];
+  const Icon = ATTENTION_ICONS[kind];
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span
-          role="img"
-          aria-label={title}
-          className="flex h-5 shrink-0 items-center gap-1 text-xs font-medium text-warn"
-        >
-          <Icon aria-hidden className="size-3.5" />
-          {ATTENTION_SHORT[props.kind]}
-        </span>
-      </TooltipTrigger>
-      <TooltipContent side={props.side}>{title}</TooltipContent>
-    </Tooltip>
+    <Tip label={title} side={side}>
+      <span
+        role="img"
+        aria-label={title}
+        className="flex h-5 shrink-0 items-center gap-1 text-xs font-medium text-warn"
+      >
+        <Icon aria-hidden className="size-3.5" />
+        {ATTENTION_SHORT[kind]}
+      </span>
+    </Tip>
   );
 }
 
-/** Interactive attention mark for Overview rows: toggles a collapsed-by-default inline preview. */
 export function AttentionToggle({
   kind,
   open,
   className,
   ...props
-}: {
-  kind: AttentionKind;
-  open: boolean;
-} & Omit<ComponentProps<"button">, "children">) {
+}: { kind: AttentionKind; open: boolean } & Omit<ComponentProps<"button">, "children">) {
   const title = ATTENTION_TITLES[kind];
   const Icon = ATTENTION_ICONS[kind];
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <button
-          type="button"
-          aria-label={title}
+    <Tip label={open ? `Hide ${title.toLowerCase()}` : `${title} — preview`}>
+      <button
+        type="button"
+        aria-label={title}
+        className={cn(
+          "group/att relative z-10 inline-flex h-5 shrink-0 items-center border-0 bg-transparent p-0 text-xs font-medium text-warn outline-none focus-visible:ring-2 focus-visible:ring-ring/50 max-[799px]:min-h-11",
+          className,
+        )}
+        {...props}
+      >
+        <span
           className={cn(
-            "group/att relative z-10 inline-flex h-5 shrink-0 items-center border-0 bg-transparent p-0 text-xs font-medium text-warn outline-none focus-visible:ring-2 focus-visible:ring-ring/50 max-[799px]:min-h-11",
-            className,
+            "inline-flex items-center gap-1 rounded-sm px-1 py-0.5 transition-colors duration-[var(--motion)] ease-[var(--motion-ease)] group-hover/att:bg-warn/10",
+            open && "bg-warn/10",
           )}
-          {...props}
         >
-          <span
+          <Icon aria-hidden className="size-3.5 shrink-0" />
+          <span>{ATTENTION_SHORT[kind]}</span>
+          <ChevronDownIcon
+            aria-hidden
             className={cn(
-              "inline-flex items-center gap-1 rounded-sm px-1 py-0.5 transition-colors duration-[var(--motion)] ease-[var(--motion-ease)] group-hover/att:bg-warn/10",
-              open && "bg-warn/10",
+              "size-3 shrink-0 opacity-70 transition-transform duration-[var(--motion)] ease-[var(--motion-ease)]",
+              !open && "-rotate-90",
             )}
-          >
-            <Icon aria-hidden className="size-3.5 shrink-0" />
-            <span>{ATTENTION_SHORT[kind]}</span>
-            <ChevronDownIcon
-              aria-hidden
-              className={cn(
-                "size-3 shrink-0 opacity-70 transition-transform duration-[var(--motion)] ease-[var(--motion-ease)]",
-                !open && "-rotate-90",
-              )}
-            />
-          </span>
-        </button>
-      </TooltipTrigger>
-      <TooltipContent>{open ? `Hide ${title.toLowerCase()}` : `${title} — preview`}</TooltipContent>
-    </Tooltip>
+          />
+        </span>
+      </button>
+    </Tip>
   );
 }

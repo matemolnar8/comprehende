@@ -1,6 +1,4 @@
-import { basename } from "../../schema/types.ts";
-import type { Relocation } from "../../schema/types.ts";
-import type { DiffLine } from "../../schema/types.ts";
+import { basename, type DiffLine, type Relocation } from "../../schema/types.ts";
 
 export type RelocationWord = "Copied" | "Moved" | "Renamed";
 
@@ -9,18 +7,13 @@ export function relocationWord(file: {
   oldPath?: string;
   relocation?: Relocation;
 }): RelocationWord | undefined {
-  const relocation = file.relocation;
-  if (relocation === undefined) {
-    return undefined;
-  }
-  if (relocation.kind === "copy") {
-    return "Copied";
-  }
-  const oldPath = file.oldPath;
-  if (oldPath !== undefined && oldPath !== file.path && basename(oldPath) === basename(file.path)) {
-    return "Moved";
-  }
-  return "Renamed";
+  if (file.relocation === undefined) return undefined;
+  if (file.relocation.kind === "copy") return "Copied";
+  return file.oldPath !== undefined &&
+    file.oldPath !== file.path &&
+    basename(file.oldPath) === basename(file.path)
+    ? "Moved"
+    : "Renamed";
 }
 
 /** A rename or copy with no added or removed lines. The header is the whole change. */
@@ -47,36 +40,51 @@ export type MovedMark = {
   peerLine: number;
 };
 
+/** "Lines 2–6 moved to" and the peer path, which the chip sets in mono. A move inside the file names only the line. */
+export type MovedLabel = { text: string; path?: string };
+
+function diffLineSide(line: DiffLine): { side: "old" | "new"; lineNumber: number } | undefined {
+  if (line.kind === "add" && line.newNumber !== null) {
+    return { side: "new", lineNumber: line.newNumber };
+  }
+  if (line.kind === "del" && line.oldNumber !== null) {
+    return { side: "old", lineNumber: line.oldNumber };
+  }
+  return undefined;
+}
+
 /** One mark per contiguous moved block. */
 export function movedMarks(hunks: readonly { lines: readonly DiffLine[] }[]): MovedMark[] {
   const marks: MovedMark[] = [];
   for (const hunk of hunks) {
     let open: MovedMark | undefined;
     hunk.lines.forEach((line, index) => {
-      const side = line.kind === "add" ? "new" : line.kind === "del" ? "old" : undefined;
-      const lineNo = side === "new" ? line.newNumber : side === "old" ? line.oldNumber : null;
-      if (line.moved === undefined || side === undefined || lineNo === null) {
+      const positioned = diffLineSide(line);
+      if (line.moved === undefined || positioned === undefined) {
         open = undefined;
         return;
       }
+      const { side, lineNumber } = positioned;
       if (
         open !== undefined &&
         open.side === side &&
         open.peerPath === line.moved.path &&
-        lineNo === open.end + 1 &&
+        lineNumber === open.end + 1 &&
         line.moved.line === open.peerLine + (open.end - open.line) + 1
       ) {
-        open.end = lineNo;
+        open.end = lineNumber;
         return;
       }
       const before = hunk.lines[index - 1];
-      const anchor =
-        before === undefined ? null : side === "new" ? before.newNumber : before.oldNumber;
+      let anchor: number | null = null;
+      if (before !== undefined) {
+        anchor = side === "new" ? before.newNumber : before.oldNumber;
+      }
       open = {
         side,
-        line: lineNo,
-        end: lineNo,
-        anchor: anchor ?? lineNo,
+        line: lineNumber,
+        end: lineNumber,
+        anchor: anchor ?? lineNumber,
         peerPath: line.moved.path,
         peerLine: line.moved.line,
       };
@@ -85,9 +93,6 @@ export function movedMarks(hunks: readonly { lines: readonly DiffLine[] }[]): Mo
   }
   return marks;
 }
-
-/** "Lines 2–6 moved to" and the peer path, which the chip sets in mono. A move inside the file names only the line. */
-export type MovedLabel = { text: string; path?: string };
 
 export function movedMarkLabel(filePath: string, mark: MovedMark): MovedLabel {
   const lines = mark.line === mark.end ? `Line ${mark.line}` : `Lines ${mark.line}–${mark.end}`;

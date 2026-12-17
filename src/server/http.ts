@@ -1,16 +1,10 @@
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { createReadStream, existsSync, statSync } from "node:fs";
-import { open, readdir, type FileHandle } from "node:fs/promises";
+import { open, readdir } from "node:fs/promises";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, relative, sep } from "node:path";
-import { ApiError } from "../api/error.ts";
-import {
-  openReview,
-  pinReviewSource,
-  renderResource,
-  snapshotJson,
-  type Snapshot,
-} from "../api/live.ts";
+import { openReview, pinReviewSource, renderResource, snapshotJson } from "../api/live.ts";
 import { isSafePath, parseApiPath } from "../api/paths.ts";
+import { ApiError } from "../api/types.ts";
 import { GitError } from "../git/exec.ts";
 import { resolveInsideRoot, type PinnedRange } from "../git/repo.ts";
 import { findPackageRoot } from "../package-root.ts";
@@ -23,12 +17,13 @@ export type ServeOptions = {
   pin?: PinnedRange;
 };
 
-const LOOPBACK_HOST = "127.0.0.1";
-const LOOPBACK_ORIGIN = `http://${LOOPBACK_HOST}`;
-/** How many ports from the requested one serve tries before it gives up. */
-const PORT_ATTEMPTS = 20;
+export type RunningServer = { server: Server; port: number; url: string };
 
-const MIME: Record<string, string> = {
+const LOOPBACK = "127.0.0.1";
+/** How many ports from the requested one serve tries before it gives up. */
+const MAX_PORT_ATTEMPTS = 20;
+
+const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
@@ -47,22 +42,131 @@ const MIME: Record<string, string> = {
   ".ico": "image/x-icon",
 };
 
-export type RunningServer = {
-  server: Server;
-  port: number;
-  url: string;
-};
-
-/** Starts on `opts.port`, or on the next free port when it is taken. `port: 0` picks any free port. */
-export async function startServer(opts: ServeOptions): Promise<RunningServer> {
-  const uiRoot = opts.uiRoot ?? join(findPackageRoot(), "dist/ui");
-  const ui = { root: uiRoot, startup: await readUi(uiRoot) };
-  const pin = opts.pin ?? (await pinReviewSource(opts.cwd, opts.dataPath));
-  const bound: ServeOptions = { ...opts, pin };
-  const server = createServer((req, res) => {
-    void handle(req, res, bound, ui);
+function sendBytes(
+  res: ServerResponse,
+  status: number,
+  contentType: string,
+  body: Buffer | string,
+  cacheControl: string,
+): void {
+  res.writeHead(status, {
+    "content-type": contentType,
+    "cache-control": cacheControl,
+    "content-length": typeof body === "string" ? Buffer.byteLength(body) : body.byteLength,
   });
-  return listen(server, opts.port);
+  res.end(body);
+}
+
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  sendBytes(res, status, "application/json; charset=utf-8", snapshotJson(body), "no-store");
+}
+
+/**
+ * Returns undefined for a file that is missing, empty, or grew while we read it:
+ * a build truncates each file before it writes it.
+ */
+async function readWholeFile(absolutePath: string): Promise<Buffer | undefined> {
+  let handle;
+  try {
+    handle = await open(absolutePath);
+    const body = await handle.readFile();
+    const { size } = await handle.stat();
+    return body.length > 0 && body.length === size ? body : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    await handle?.close();
+  }
+}
+
+/** Skips what a running build removes or is still writing, so `serve` can start mid-build. */
+async function readUiAssets(root: string): Promise<Map<string, Buffer>> {
+  const assets = new Map<string, Buffer>();
+  let entries;
+  try {
+    entries = await readdir(root, { recursive: true, withFileTypes: true });
+  } catch {
+    return assets;
+  }
+
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    const absolutePath = join(entry.parentPath, entry.name);
+    const body = await readWholeFile(absolutePath);
+    if (body) assets.set(relative(root, absolutePath).split(sep).join("/"), body);
+  }
+  return assets;
+}
+
+function listenOnce(server: Server, port: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const onError = (error: Error) => {
+      server.off("listening", onListening);
+      reject(error);
+    };
+    const onListening = () => {
+      server.off("error", onError);
+      resolve();
+    };
+    server.once("error", onError);
+    server.once("listening", onListening);
+    server.listen(port, LOOPBACK);
+  });
+}
+
+function isAddressInUse(error: unknown): boolean {
+  return error instanceof Error && "code" in error && error.code === "EADDRINUSE";
+}
+
+async function bindLoopbackPort(server: Server, port: number): Promise<number> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await listenOnce(server, port + attempt);
+      break;
+    } catch (error) {
+      const canRetry = port !== 0 && attempt + 1 < MAX_PORT_ATTEMPTS && isAddressInUse(error);
+      if (!canRetry) throw error;
+    }
+  }
+
+  const address = server.address();
+  if (!address || typeof address === "string") {
+    throw new Error(`server failed to bind ${LOOPBACK}`);
+  }
+  return address.port;
+}
+
+async function startGetServer(
+  tag: string,
+  port: number,
+  handler: (url: URL, res: ServerResponse) => Promise<void>,
+): Promise<RunningServer> {
+  const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+    void (async () => {
+      try {
+        if (req.method !== "GET") {
+          sendJson(res, 405, { error: "method not allowed" });
+          return;
+        }
+        await handler(new URL(req.url ?? "/", `http://${LOOPBACK}`), res);
+      } catch (error) {
+        const status = error instanceof ApiError ? error.status : 500;
+        const message = error instanceof Error ? error.message : String(error);
+        if (status >= 500) {
+          console.error(
+            `[${tag}] ${req.method ?? "GET"} ${req.url ?? "/"} -> ${status}: ${message}`,
+          );
+        }
+        sendJson(res, status, {
+          error: message,
+          ...(error instanceof GitError ? { stderr: error.stderr } : {}),
+        });
+      }
+    })();
+  });
+
+  const boundPort = await bindLoopbackPort(server, port);
+  return { server, port: boundPort, url: `http://${LOOPBACK}:${boundPort}` };
 }
 
 /**
@@ -72,163 +176,28 @@ export async function startServer(opts: ServeOptions): Promise<RunningServer> {
  * one: the build window and a page that still asks for old chunks both keep
  * working.
  */
-type Ui = { root: string; startup: ReadonlyMap<string, Buffer> };
-
-/** Skips what a running build removes or is still writing, so `serve` can start mid-build. */
-async function readUi(root: string): Promise<Map<string, Buffer>> {
-  const files = new Map<string, Buffer>();
-  let entries;
-  try {
-    entries = await readdir(root, { recursive: true, withFileTypes: true });
-  } catch {
-    return files;
-  }
-  for (const entry of entries) {
-    if (entry.isFile()) {
-      const abs = join(entry.parentPath, entry.name);
-      const body = await readWhole(abs);
-      if (body !== undefined) {
-        files.set(relative(root, abs).split(sep).join("/"), body);
-      }
-    }
-  }
-  return files;
-}
-
-/**
- * Returns undefined for a file that is missing, empty, or grew while we read it:
- * a build truncates each file before it writes it.
- */
-async function readWhole(abs: string): Promise<Buffer | undefined> {
-  let file: FileHandle | undefined;
-  try {
-    file = await open(abs);
-    const body = await file.readFile();
-    return body.length > 0 && body.length === (await file.stat()).size ? body : undefined;
-  } catch {
-    return undefined;
-  } finally {
-    await file?.close();
-  }
-}
-
-async function listen(server: Server, port: number): Promise<RunningServer> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      await new Promise<void>((resolveListen, reject) => {
-        const onError = (error: Error): void => {
-          server.off("listening", onListening);
-          reject(error);
-        };
-        const onListening = (): void => {
-          server.off("error", onError);
-          resolveListen();
-        };
-        server.once("error", onError);
-        server.once("listening", onListening);
-        server.listen(port + attempt, LOOPBACK_HOST);
-      });
-      break;
-    } catch (error) {
-      if (port === 0 || attempt + 1 >= PORT_ATTEMPTS || !isAddressInUse(error)) {
-        throw error;
-      }
-    }
-  }
-  const address = server.address();
-  if (address === null || typeof address === "string") {
-    throw new Error(`server failed to bind ${LOOPBACK_HOST}`);
-  }
-  return { server, port: address.port, url: `${LOOPBACK_ORIGIN}:${address.port}` };
-}
-
-function isAddressInUse(error: unknown): boolean {
-  return error instanceof Error && "code" in error && error.code === "EADDRINUSE";
-}
-
-async function handle(
-  req: IncomingMessage,
+async function serveUi(
+  url: URL,
   res: ServerResponse,
-  opts: ServeOptions,
-  ui: Ui,
+  uiRoot: string,
+  startupAssets: ReadonlyMap<string, Buffer>,
 ): Promise<void> {
-  try {
-    const url = new URL(req.url ?? "/", LOOPBACK_ORIGIN);
-    if (req.method !== "GET") {
-      json(res, 405, { error: "method not allowed" });
-      return;
-    }
-    if (url.pathname === "/api/health") {
-      json(res, 200, { ok: true });
-      return;
-    }
-    const resource = parseApiPath(url.pathname);
-    if (resource !== undefined) {
-      const ctx = await openReview(opts.cwd, opts.dataPath, opts.pin);
-      sendSnapshot(res, 200, await renderResource(ctx, resource));
-      return;
-    }
-    await serveUi(res, ui, url.pathname);
-  } catch (error) {
-    const status = error instanceof ApiError ? error.status : 500;
-    const message = error instanceof Error ? error.message : String(error);
-    if (status >= 500) {
-      console.error(`[serve] ${req.method ?? "GET"} ${req.url ?? "/"} -> ${status}: ${message}`);
-    }
-    const extra = error instanceof GitError ? { stderr: error.stderr } : {};
-    json(res, status, { error: message, ...extra });
-  }
-}
+  const relativePath = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\/+/, "");
+  const cachedAsset = url.pathname.startsWith("/assets/")
+    ? startupAssets.get(relativePath)
+    : undefined;
 
-function sendSnapshot(res: ServerResponse, status: number, snapshot: Snapshot): void {
-  if (snapshot.encoding === "json") {
-    json(res, status, snapshot.body);
-    return;
+  let diskAsset: Buffer | undefined;
+  if (!cachedAsset) {
+    if (!isSafePath(relativePath)) throw new ApiError(400, "invalid path");
+    try {
+      diskAsset = await readWholeFile(resolveInsideRoot(uiRoot, relativePath));
+    } catch {}
   }
-  const body = Buffer.from(snapshot.body);
-  res.writeHead(status, {
-    "content-type": snapshot.mediaType,
-    "cache-control": "no-store",
-    "content-length": body.byteLength,
-  });
-  res.end(body);
-}
 
-function json(res: ServerResponse, status: number, body: unknown): void {
-  const payload = snapshotJson(body);
-  res.writeHead(status, {
-    "content-type": "application/json; charset=utf-8",
-    "cache-control": "no-store",
-    "content-length": Buffer.byteLength(payload),
-  });
-  res.end(payload);
-}
-
-async function serveFileFromRoot(res: ServerResponse, root: string, path: string): Promise<void> {
-  if (!isSafePath(path)) {
-    throw new ApiError(400, "invalid path");
-  }
-  let abs: string;
-  try {
-    abs = resolveInsideRoot(root, path);
-  } catch {
-    throw new ApiError(400, "invalid path");
-  }
-  if (!existsSync(abs) || !statSync(abs).isFile()) {
-    throw new ApiError(404, "not found");
-  }
-  res.writeHead(200, { "content-type": MIME[extname(abs)] ?? "application/octet-stream" });
-  createReadStream(abs).pipe(res);
-}
-
-async function serveUi(res: ServerResponse, ui: Ui, pathname: string): Promise<void> {
-  const path = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-  // A hashed name changes with its content, so the start-up copy is right for every name it
-  // holds, and safe to cache forever. A disk read can still race a write, so it gets no-store.
-  const startupAsset = pathname.startsWith("/assets/") ? ui.startup.get(path) : undefined;
-  const body = startupAsset ?? (await readUiFile(ui.root, path)) ?? ui.startup.get(path);
-  if (body === undefined) {
-    if (ui.startup.size === 0 && !existsSync(ui.root)) {
+  const body = cachedAsset ?? diskAsset ?? startupAssets.get(relativePath);
+  if (!body) {
+    if (startupAssets.size === 0 && !existsSync(uiRoot)) {
       throw new ApiError(
         503,
         "UI is missing from this install. Reinstall comprehende from npm, or from a git checkout run `pnpm build`.",
@@ -236,55 +205,64 @@ async function serveUi(res: ServerResponse, ui: Ui, pathname: string): Promise<v
     }
     throw new ApiError(404, "not found");
   }
-  res.writeHead(200, {
-    "content-type": MIME[extname(path)] ?? "application/octet-stream",
-    "cache-control":
-      startupAsset === undefined ? "no-store" : "public, max-age=31536000, immutable",
-    "content-length": body.byteLength,
-  });
-  res.end(body);
+
+  const contentType = MIME_TYPES[extname(relativePath)] ?? "application/octet-stream";
+  // A hashed name changes with its content, so the start-up copy is right for every name it
+  // holds, and safe to cache forever. A disk read can still race a write, so it gets no-store.
+  const cacheControl = cachedAsset ? "public, max-age=31536000, immutable" : "no-store";
+  sendBytes(res, 200, contentType, body, cacheControl);
 }
 
-async function readUiFile(root: string, path: string): Promise<Buffer | undefined> {
-  if (!isSafePath(path)) {
-    throw new ApiError(400, "invalid path");
-  }
-  let abs: string;
-  try {
-    abs = resolveInsideRoot(root, path);
-  } catch {
-    return undefined;
-  }
-  return readWhole(abs);
+/** Starts on `opts.port`, or on the next free port when it is taken. `port: 0` picks any free port. */
+export async function startServer(options: ServeOptions): Promise<RunningServer> {
+  const uiRoot = options.uiRoot ?? join(findPackageRoot(), "dist/ui");
+  const [startupAssets, pin] = await Promise.all([
+    readUiAssets(uiRoot),
+    options.pin ?? pinReviewSource(options.cwd, options.dataPath),
+  ]);
+
+  return startGetServer("serve", options.port, async (url, res) => {
+    if (url.pathname === "/api/health") {
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    const resource = parseApiPath(url.pathname);
+    if (resource) {
+      const ctx = await openReview(options.cwd, options.dataPath, pin);
+      const snapshot = await renderResource(ctx, resource);
+      if (snapshot.encoding === "json") {
+        sendJson(res, 200, snapshot.body);
+      } else {
+        sendBytes(res, 200, snapshot.mediaType, Buffer.from(snapshot.body), "no-store");
+      }
+      return;
+    }
+
+    await serveUi(url, res, uiRoot, startupAssets);
+  });
 }
 
 /** Static file server for an exported site. No git. Used by tests to prove the folder is self-contained. */
-export async function startStaticSite(root: string, port = 0): Promise<RunningServer> {
-  const server = createServer((req, res) => {
-    void (async () => {
-      try {
-        if (req.method !== "GET") {
-          json(res, 405, { error: "method not allowed" });
-          return;
-        }
-        const url = new URL(req.url ?? "/", LOOPBACK_ORIGIN);
-        const relative =
-          url.pathname === "/"
-            ? "index.html"
-            : decodeURIComponent(url.pathname.replace(/^\/+/, ""));
-        await serveFileFromRoot(res, root, relative);
-      } catch (error) {
-        const status = error instanceof ApiError ? error.status : 500;
-        const message = error instanceof Error ? error.message : String(error);
-        if (status >= 500) {
-          console.error(
-            `[static] ${req.method ?? "GET"} ${req.url ?? "/"} -> ${status}: ${message}`,
-          );
-        }
-        json(res, status, { error: message });
-      }
-    })();
-  });
+export function startStaticSite(root: string, port = 0): Promise<RunningServer> {
+  return startGetServer("static", port, async (url, res) => {
+    const relativePath =
+      url.pathname === "/" ? "index.html" : decodeURIComponent(url.pathname.replace(/^\/+/, ""));
+    if (!isSafePath(relativePath)) throw new ApiError(400, "invalid path");
 
-  return listen(server, port);
+    let absolutePath: string;
+    try {
+      absolutePath = resolveInsideRoot(root, relativePath);
+    } catch {
+      throw new ApiError(400, "invalid path");
+    }
+
+    if (!existsSync(absolutePath) || !statSync(absolutePath).isFile()) {
+      throw new ApiError(404, "not found");
+    }
+
+    const contentType = MIME_TYPES[extname(absolutePath)] ?? "application/octet-stream";
+    res.writeHead(200, { "content-type": contentType });
+    createReadStream(absolutePath).pipe(res);
+  });
 }

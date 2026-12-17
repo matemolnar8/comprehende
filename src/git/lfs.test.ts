@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
 import { LFS_POINTER_VERSION } from "../schema/image.ts";
-import { parseLfsPointer } from "./lfs.ts";
+import { parseLfsPointer } from "./blob.ts";
 
 describe("parseLfsPointer", () => {
   it("reads oid and size from a pointer blob", () => {

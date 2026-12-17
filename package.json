@@ -57,6 +57,7 @@
     "prepare": "vp config --no-agent"
   },
   "dependencies": {
+    "culori": "^4.0.2",
     "zod": "^4.5.4"
   },
   "devDependencies": {
@@ -67,9 +68,11 @@
     "@pierre/diffs": "^1.4.1",
     "@playwright/test": "1.63.0",
     "@tailwindcss/vite": "^4.3.3",
+    "@types/culori": "^4.0.1",
     "@types/hast": "^3.0.5",
     "@types/mdast": "^4.0.4",
     "@types/node": "^24.13.3",
+    "@types/pngjs": "^6.0.5",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.7",
     "@vitejs/plugin-react": "^6.1.1",
@@ -86,6 +89,7 @@
     "mdast-util-gfm": "^3.1.0",
     "mdast-util-to-hast": "^13.2.1",
     "micromark-extension-gfm": "^3.0.0",
+    "pngjs": "^7.0.0",
     "radix-ui": "^1.8.4",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",

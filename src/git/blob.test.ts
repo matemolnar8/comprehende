@@ -4,7 +4,7 @@ import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, it } from "vite-plus/test";
-import { createImageRepo } from "../test/image-repo.ts";
+import { createImageRepo } from "../test/init-repo.ts";
 import {
   parseCatFileBatchCheck,
   partitionBlobChunks,

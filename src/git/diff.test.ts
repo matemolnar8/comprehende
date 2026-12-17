@@ -14,11 +14,15 @@ import {
   readHunkIndex,
   readPathDiff,
   toHunkRef,
+  unquoteGitPath,
 } from "./diff.ts";
-import { unquoteGitPath } from "./quote.ts";
 import { git } from "./exec.ts";
-import { initEmptyRepo } from "../test/init-repo.ts";
-import { APP_SECRET, createLockfileRepo, LOCKFILE_SECRET } from "../test/lockfile-repo.ts";
+import {
+  initEmptyRepo,
+  APP_SECRET,
+  createLockfileRepo,
+  LOCKFILE_SECRET,
+} from "../test/init-repo.ts";
 
 const SAMPLE = `diff --git a/src/app.ts b/src/app.ts
 index 111..222 100644
@@ -137,6 +141,20 @@ rename to "src/new name.ts"
     const parsed = parsePatchFiles(first.patch, "git");
     assert.equal(parsed[0]?.files[0]?.name, "src/app.ts");
     assert.equal(parsed[0]?.files[0]?.hunks.length, 2);
+  });
+
+  it("omits similarity when a similarity index header line is malformed", () => {
+    const parsed = parseUnifiedDiff(
+      [
+        "diff --git a/src/a.ts b/src/b.ts",
+        "similarity index nope%",
+        "rename from src/a.ts",
+        "rename to src/b.ts",
+        "",
+      ].join("\n"),
+    );
+    assert.equal(parsed.length, 1);
+    assert.deepEqual(parsed[0]?.relocation, { kind: "rename" });
   });
 });
 

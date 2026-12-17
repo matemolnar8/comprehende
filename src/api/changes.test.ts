@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
 import type { ReviewDocument, ReviewGroup } from "../schema/types.ts";
-import { changesPayload } from "./changes.ts";
+import { changesPayload } from "./live.ts";
 
 function group(id: string, extra: Partial<ReviewGroup> = {}): ReviewGroup {
   return {

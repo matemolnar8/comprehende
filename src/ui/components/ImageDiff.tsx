@@ -4,28 +4,27 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type PointerEvent as ReactPointerEvent,
+  type ComponentProps,
   type ReactNode,
-  type Ref,
 } from "react";
-import { resourceHref } from "../api.ts";
 import { ChevronsLeftRightIcon } from "lucide-react";
+import { resourceHref, type FileStatus } from "../api.ts";
 import {
   crispScale,
   fitImageStage,
   fitTwoColumnStage,
+  queuePixelDiff,
   stageScaleLabel,
+  useImage,
+  useViewportPriority,
   type ImageStageSize,
+  type ImageState,
   type ImageZoom,
-} from "../lib/image-stage.ts";
-import { useImage, type ImageState, type LoadedImage } from "../lib/image-loader.ts";
-import { useViewportPriority } from "../lib/near-viewport.ts";
-import { queuePixelDiff } from "../lib/pixel-diff.ts";
+  type LoadedImage,
+} from "../lib/image-loader.ts";
 import { Segmented, SegmentedItem } from "@/components/ui/segmented.tsx";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
+import { Tip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/utils.ts";
-import type { FileStatus } from "../api.ts";
-import styles from "./ImageDiff.module.css";
 
 export type ImageMode = "side-by-side" | "slider" | "diff";
 
@@ -37,56 +36,147 @@ const GAP = 12;
 const CARD_CHROME = 4;
 
 /** One value for every image card: switching one card switches them all. */
-function sharedChoice<T>(initial: T) {
+function shared<T>(initial: T) {
   let value = initial;
   const listeners = new Set<() => void>();
+  const set = (next: T) => {
+    value = next;
+    for (const listener of listeners) listener();
+  };
   const subscribe = (listener: () => void) => {
     listeners.add(listener);
     return () => {
       listeners.delete(listener);
     };
   };
-  const set = (next: T) => {
-    value = next;
-    for (const listener of listeners) {
-      listener();
-    }
-  };
   const use = () => useSyncExternalStore(subscribe, () => value);
-  const get = () => value;
-  return [use, set, get] as const;
+  return [use, set, () => value] as const;
 }
 
-const [useSharedMode, setSharedMode] = sharedChoice<ImageMode>("side-by-side");
-const [useSharedZoom, setSharedZoom] = sharedChoice<ImageZoom>("fit");
-
-type Size = { width: number; height: number };
-
+const [useSharedMode, setSharedMode] = shared<ImageMode>("side-by-side");
+const [useSharedZoom, setSharedZoom] = shared<ImageZoom>("fit");
 // Screenshots in one change mostly share a size, so a card that has not read its images yet
 // takes the size of the first image read. That keeps the page height close to the real one.
-const [useFirstImageSize, setFirstImageSize, getFirstImageSize] = sharedChoice<Size | undefined>(
-  undefined,
+const [useFirstImageSize, setFirstImageSize, getFirstImageSize] = shared<
+  { width: number; height: number } | undefined
+>(undefined);
+
+const sideOf = (url: string | undefined, state: ImageState) => {
+  const loaded = typeof state === "object" ? state : undefined;
+  return {
+    loaded,
+    error: state === "error",
+    pending: url !== undefined && state === undefined,
+    width: loaded?.width ?? 0,
+    height: loaded?.height ?? 0,
+  };
+};
+
+/** Labels in a row on the frame edges, so they never cover a pixel. */
+const Labeled = ({
+  width,
+  left,
+  right,
+  children,
+}: {
+  width: number;
+  left: string;
+  right?: string;
+  children: ReactNode;
+}) => (
+  <div className="flex flex-col gap-1.5" style={{ width }}>
+    <div className="flex h-4 items-center justify-between gap-2 text-xs leading-none font-medium text-muted-foreground tabular-nums">
+      <span className="truncate">{left}</span>
+      {right !== undefined ? <span className="shrink-0">{right}</span> : null}
+    </div>
+    {children}
+  </div>
+);
+
+const StageFrame = ({
+  width,
+  height,
+  className,
+  ...rest
+}: ComponentProps<"div"> & { width: number; height: number }) => (
+  <div
+    {...rest}
+    className={cn(
+      "relative shrink-0 overflow-hidden rounded-md bg-[var(--diff-canvas)] ring-1 ring-border [background-image:repeating-conic-gradient(var(--muted)_0%_25%,var(--diff-canvas)_0%_50%)] [background-size:12px_12px]",
+      className,
+    )}
+    style={{ width, height }}
+  />
+);
+
+const StageImage = ({
+  src,
+  alt,
+  stage: { width, height, scale },
+}: {
+  src: string;
+  alt: string;
+  stage: ImageStageSize;
+}) => (
+  <img
+    src={src}
+    alt={alt}
+    width={width}
+    height={height}
+    className="absolute top-0 left-0 max-w-none"
+    style={{
+      width,
+      height,
+      objectFit: "contain",
+      objectPosition: "left top",
+      imageRendering: crispScale(scale) ? "pixelated" : "auto",
+    }}
+  />
 );
 
 /**
  * `onCardWidth` gets the width a one-sided card needs to show its image at the fit height,
  * so the card does not leave empty space beside a narrow image.
  */
-export function ImageDiff(props: {
+export function ImageDiff({
+  path,
+  status,
+  onCardWidth,
+}: {
   path: string;
   status: FileStatus;
   onCardWidth: (width: number) => void;
 }) {
-  const { path, status, onCardWidth } = props;
   const hasOld = status !== "added";
   const hasNew = status !== "deleted";
   const oldUrl = hasOld ? resourceHref({ kind: "image", path, side: "old" }) : undefined;
   const newUrl = hasNew ? resourceHref({ kind: "image", path, side: "new" }) : undefined;
   const both = oldUrl !== undefined && newUrl !== undefined;
-  const host = useHostBox();
-  const priority = useViewportPriority(host.ref);
-  const oldImage = imageSide(oldUrl, useImage(oldUrl, priority));
-  const newImage = imageSide(newUrl, useImage(newUrl, priority));
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const [box, setBox] = useState({ width: 0, maxHeight: 0 });
+  useLayoutEffect(() => {
+    const node = hostRef.current;
+    if (node === null) return;
+    const measure = () => {
+      const width = Math.floor(node.clientWidth);
+      const maxHeight = Math.max(120, Math.round(window.innerHeight * 0.7));
+      setBox((current) =>
+        current.width === width && current.maxHeight === maxHeight ? current : { width, maxHeight },
+      );
+    };
+    measure();
+    const obs = new ResizeObserver(measure);
+    obs.observe(node);
+    window.addEventListener("resize", measure);
+    return () => {
+      obs.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, []);
+
+  const priority = useViewportPriority(hostRef);
+  const oldImage = sideOf(oldUrl, useImage(oldUrl, priority));
+  const newImage = sideOf(newUrl, useImage(newUrl, priority));
   const mode = useSharedMode();
   const zoom = useSharedZoom();
   const firstImageSize = useFirstImageSize();
@@ -104,39 +194,53 @@ export function ImageDiff(props: {
   const estimate = pending ? firstImageSize : undefined;
   const naturalWidth = Math.max(oldImage.width, newImage.width, estimate?.width ?? 0);
   const naturalHeight = Math.max(oldImage.height, newImage.height, estimate?.height ?? 0);
-  const inner = Math.max(0, host.width - PAD * 2);
-  const stage =
-    zoom === "actual"
-      ? { width: naturalWidth, height: naturalHeight, scale: 1 }
-      : both && mode === "side-by-side"
-        ? fitTwoColumnStage(naturalWidth, naturalHeight, inner, host.maxHeight, GAP, MAX_UPSCALE)
-        : fitImageStage(naturalWidth, naturalHeight, inner, host.maxHeight, MAX_UPSCALE);
+  const inner = Math.max(0, box.width - PAD * 2);
+  const stage = computeImageStage(
+    zoom,
+    both && mode === "side-by-side",
+    naturalWidth,
+    naturalHeight,
+    inner,
+    box.maxHeight,
+  );
   const ready =
     stage.width > 0 &&
     (oldImage.loaded !== undefined || newImage.loaded !== undefined || estimate !== undefined);
-  const singleWidth =
-    both || pending
-      ? 0
-      : zoom === "actual"
-        ? naturalWidth
-        : fitImageStage(naturalWidth, naturalHeight, Infinity, host.maxHeight, MAX_UPSCALE).width;
+  const singleWidth = computeSingleCardWidth(
+    both,
+    pending,
+    zoom,
+    naturalWidth,
+    naturalHeight,
+    box.maxHeight,
+  );
 
   useEffect(() => {
-    if (singleWidth > 0) {
-      onCardWidth(singleWidth + PAD * 2 + CARD_CHROME);
-    }
+    if (singleWidth > 0) onCardWidth(singleWidth + PAD * 2 + CARD_CHROME);
   }, [onCardWidth, singleWidth]);
-  const missing =
-    oldImage.error && newImage.error
-      ? "These images are not in this clone. Fetch Git LFS objects, then refresh."
-      : oldImage.error
-        ? "The base image is not in this clone. Fetch Git LFS objects, then refresh."
-        : newImage.error
-          ? "The head image is not in this clone. Fetch Git LFS objects, then refresh."
-          : null;
+
+  const missing = missingImageMessage(oldImage.error, newImage.error);
+
+  const renderSidePane = (label: string, side: ReturnType<typeof sideOf>) => {
+    let body: ReactNode = null;
+    if (side.error) {
+      body = (
+        <p className="flex h-full items-center px-3 text-sm text-muted-foreground">Image missing</p>
+      );
+    } else if (side.loaded !== undefined) {
+      body = <StageImage src={side.loaded.src} alt={label} stage={stage} />;
+    }
+    return (
+      <Labeled width={stage.width} left={label}>
+        <StageFrame width={stage.width} height={stage.height}>
+          {body}
+        </StageFrame>
+      </Labeled>
+    );
+  };
 
   return (
-    <div ref={host.ref} className="min-w-0">
+    <div ref={hostRef} className="min-w-0">
       {missing !== null ? <p className="px-3 py-2 text-sm text-warn">{missing}</p> : null}
       {!ready && missing === null ? (
         <p className="px-3 py-2 text-sm text-muted-foreground">Reading image…</p>
@@ -147,28 +251,8 @@ export function ImageDiff(props: {
             <div className="mx-auto w-max p-px">
               {mode === "side-by-side" || !both ? (
                 <div className="flex" style={{ gap: GAP }}>
-                  {hasOld ? (
-                    <Labeled width={stage.width} left="Base">
-                      <StageFrame width={stage.width} height={stage.height}>
-                        {oldImage.error ? (
-                          <Missing />
-                        ) : oldImage.loaded !== undefined ? (
-                          <StageImage src={oldImage.loaded.src} alt="Base" stage={stage} />
-                        ) : null}
-                      </StageFrame>
-                    </Labeled>
-                  ) : null}
-                  {hasNew ? (
-                    <Labeled width={stage.width} left="Head">
-                      <StageFrame width={stage.width} height={stage.height}>
-                        {newImage.error ? (
-                          <Missing />
-                        ) : newImage.loaded !== undefined ? (
-                          <StageImage src={newImage.loaded.src} alt="Head" stage={stage} />
-                        ) : null}
-                      </StageFrame>
-                    </Labeled>
-                  ) : null}
+                  {hasOld ? renderSidePane("Base", oldImage) : null}
+                  {hasNew ? renderSidePane("Head", newImage) : null}
                 </div>
               ) : null}
               {mode === "slider" && both ? (
@@ -201,27 +285,21 @@ export function ImageDiff(props: {
             <span>
               {naturalWidth} × {naturalHeight} px · {stageScaleLabel(stage.scale)}
             </span>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span className="flex items-center gap-1.5">
-                  <span aria-hidden className="text-foreground">
-                    Zoom <span className="text-muted-foreground">· all images</span>
-                  </span>
-                  <Segmented label="Zoom" size="sm">
-                    <SegmentedItem active={zoom === "fit"} onClick={() => setSharedZoom("fit")}>
-                      Fit
-                    </SegmentedItem>
-                    <SegmentedItem
-                      active={zoom === "actual"}
-                      onClick={() => setSharedZoom("actual")}
-                    >
-                      100%
-                    </SegmentedItem>
-                  </Segmented>
+            <Tip label="Applies to every image">
+              <span className="flex items-center gap-1.5">
+                <span aria-hidden className="text-foreground">
+                  Zoom <span className="text-muted-foreground">· all images</span>
                 </span>
-              </TooltipTrigger>
-              <TooltipContent>Applies to every image</TooltipContent>
-            </Tooltip>
+                <Segmented label="Zoom" size="sm">
+                  <SegmentedItem active={zoom === "fit"} onClick={() => setSharedZoom("fit")}>
+                    Fit
+                  </SegmentedItem>
+                  <SegmentedItem active={zoom === "actual"} onClick={() => setSharedZoom("actual")}>
+                    100%
+                  </SegmentedItem>
+                </Segmented>
+              </span>
+            </Tip>
           </figcaption>
         </figure>
       ) : null}
@@ -232,135 +310,43 @@ export function ImageDiff(props: {
 /** The compare mode for every image card. Each copy shows and sets the same shared mode. */
 export function ImageModeControl() {
   const mode = useSharedMode();
+  const items: readonly [ImageMode, string, string][] = [
+    ["side-by-side", "Side by side", "Base and head next to each other"],
+    ["slider", "Slider", "Drag across the image to compare"],
+    ["diff", "Pixel diff", "Show only the pixels that differ"],
+  ];
   return (
     <Segmented label="Compare" size="sm">
-      <SegmentedItem
-        active={mode === "side-by-side"}
-        onClick={() => setSharedMode("side-by-side")}
-        hint="Base and head next to each other"
-      >
-        Side by side
-      </SegmentedItem>
-      <SegmentedItem
-        active={mode === "slider"}
-        onClick={() => setSharedMode("slider")}
-        hint="Drag across the image to compare"
-      >
-        Slider
-      </SegmentedItem>
-      <SegmentedItem
-        active={mode === "diff"}
-        onClick={() => setSharedMode("diff")}
-        hint="Show only the pixels that differ"
-      >
-        Pixel diff
-      </SegmentedItem>
+      {items.map(([id, label, hint]) => (
+        <SegmentedItem key={id} active={mode === id} onClick={() => setSharedMode(id)} hint={hint}>
+          {label}
+        </SegmentedItem>
+      ))}
     </Segmented>
   );
 }
 
-/** Labels in a row on the frame edges, so they never cover a pixel. */
-function Labeled(props: { width: number; left: string; right?: string; children: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-1.5" style={{ width: props.width }}>
-      <div className="flex h-4 items-center justify-between gap-2 text-xs leading-none font-medium text-muted-foreground tabular-nums">
-        <span className="truncate">{props.left}</span>
-        {props.right !== undefined ? <span className="shrink-0">{props.right}</span> : null}
-      </div>
-      {props.children}
-    </div>
-  );
-}
-
-function StageFrame(props: {
-  width: number;
-  height: number;
-  children: ReactNode;
-  className?: string;
-  ref?: Ref<HTMLDivElement>;
-  onPointerDown?: (event: ReactPointerEvent<HTMLDivElement>) => void;
-  onPointerMove?: (event: ReactPointerEvent<HTMLDivElement>) => void;
-}) {
-  return (
-    <div
-      ref={props.ref}
-      className={cn(
-        styles.stage,
-        "relative shrink-0 overflow-hidden rounded-md ring-1 ring-border",
-        props.className,
-      )}
-      style={{ width: props.width, height: props.height }}
-      onPointerDown={props.onPointerDown}
-      onPointerMove={props.onPointerMove}
-    >
-      {props.children}
-    </div>
-  );
-}
-
-function StageImage(props: { src: string; alt: string; stage: ImageStageSize }) {
-  const { width, height, scale } = props.stage;
-  return (
-    <img
-      src={props.src}
-      alt={props.alt}
-      width={width}
-      height={height}
-      className="absolute top-0 left-0 max-w-none"
-      style={{
-        width,
-        height,
-        objectFit: "contain",
-        objectPosition: "left top",
-        imageRendering: crispScale(scale) ? "pixelated" : "auto",
-      }}
-    />
-  );
-}
-
-function Missing() {
-  return (
-    <p className="flex h-full items-center px-3 text-sm text-muted-foreground">Image missing</p>
-  );
-}
-
 /** The images show once both are loaded. */
-function WipeStage(props: {
+function WipeStage({
+  oldSrc,
+  newSrc,
+  stage,
+  wipe,
+  onWipe,
+}: {
   oldSrc: string | undefined;
   newSrc: string | undefined;
   stage: ImageStageSize;
   wipe: number;
   onWipe: (value: number) => void;
 }) {
-  const { oldSrc, newSrc, stage, wipe, onWipe } = props;
   const frameRef = useRef<HTMLDivElement>(null);
-
   const move = (clientX: number) => {
-    const frame = frameRef.current;
-    if (frame === null) {
-      return;
+    const rect = frameRef.current?.getBoundingClientRect();
+    if (rect && rect.width > 0) {
+      onWipe(Math.min(100, Math.max(0, ((clientX - rect.left) / rect.width) * 100)));
     }
-    const rect = frame.getBoundingClientRect();
-    if (rect.width === 0) {
-      return;
-    }
-    onWipe(Math.min(100, Math.max(0, ((clientX - rect.left) / rect.width) * 100)));
   };
-
-  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    move(event.clientX);
-  };
-
-  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.buttons === 0) {
-      return;
-    }
-    move(event.clientX);
-  };
-
-  // Base sits on the left and head on the right, the same as side by side.
   return (
     <figure className="group relative shrink-0">
       <input
@@ -378,11 +364,18 @@ function WipeStage(props: {
           width={stage.width}
           height={stage.height}
           className="cursor-col-resize touch-none"
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
+          onPointerDown={(event) => {
+            event.preventDefault();
+            event.currentTarget.setPointerCapture(event.pointerId);
+            move(event.clientX);
+          }}
+          onPointerMove={(event) => {
+            if (event.buttons !== 0) move(event.clientX);
+          }}
         >
+          {/* Base sits on the left and head on the right, the same as side by side. */}
           {/* Clip both sides, so empty or transparent base area shows the bench, not the head. */}
-          {oldSrc !== undefined && newSrc !== undefined ? (
+          {oldSrc && newSrc ? (
             <>
               <div className="absolute inset-0" style={{ clipPath: `inset(0 0 0 ${wipe}%)` }}>
                 <StageImage src={newSrc} alt="Head" stage={stage} />
@@ -398,14 +391,11 @@ function WipeStage(props: {
             aria-hidden
           >
             <span className="absolute inset-y-0 left-0 w-0.5 -translate-x-1/2 bg-primary" />
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span className="pointer-events-auto absolute top-1/2 left-0 flex size-8 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-card group-has-[:focus-visible]:ring-2 group-has-[:focus-visible]:ring-ring/60">
-                  <ChevronsLeftRightIcon className="size-4" />
-                </span>
-              </TooltipTrigger>
-              <TooltipContent>Drag to compare</TooltipContent>
-            </Tooltip>
+            <Tip label="Drag to compare">
+              <span className="pointer-events-auto absolute top-1/2 left-0 flex size-8 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-card group-has-[:focus-visible]:ring-2 group-has-[:focus-visible]:ring-ring/60">
+                <ChevronsLeftRightIcon className="size-4" />
+              </span>
+            </Tip>
           </div>
         </StageFrame>
       </Labeled>
@@ -413,7 +403,14 @@ function WipeStage(props: {
   );
 }
 
-function PixelStage(props: {
+function PixelStage({
+  oldImage,
+  newImage,
+  near,
+  naturalWidth,
+  naturalHeight,
+  stage,
+}: {
   oldImage: LoadedImage | undefined;
   newImage: LoadedImage | undefined;
   near: boolean;
@@ -421,28 +418,19 @@ function PixelStage(props: {
   naturalHeight: number;
   stage: ImageStageSize;
 }) {
-  const { oldImage, newImage, near, naturalWidth, naturalHeight } = props;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [stats, setStats] = useState<{ changed: number; total: number } | "failed" | null>(null);
-
   useEffect(() => {
-    if (!near || oldImage === undefined || newImage === undefined) {
-      return;
-    }
+    if (!near || !oldImage || !newImage) return;
     let answered = false;
     const job = queuePixelDiff(
       { oldImage, newImage, width: naturalWidth, height: naturalHeight },
       (result) => {
         answered = true;
-        if (result === null) {
-          setStats("failed");
-          return;
-        }
+        if (result === null) return setStats("failed");
         const canvas = canvasRef.current;
         const ctx = canvas?.getContext("2d");
-        if (canvas == null || ctx == null) {
-          return;
-        }
+        if (canvas == null || ctx == null) return;
         canvas.width = naturalWidth;
         canvas.height = naturalHeight;
         ctx.drawImage(result.bitmap, 0, 0);
@@ -450,30 +438,20 @@ function PixelStage(props: {
       },
     );
     // The count of an earlier run must not sit over an empty canvas.
-    if (!answered) {
-      setStats(null);
-    }
+    if (!answered) setStats(null);
     return job.cancel;
   }, [near, naturalHeight, naturalWidth, newImage, oldImage]);
 
+  const left = pixelDiffCaption(stats);
   return (
     <figure className="shrink-0">
-      <Labeled
-        width={props.stage.width}
-        left={
-          stats === null
-            ? ""
-            : stats === "failed"
-              ? "The pixels could not be compared"
-              : `${stats.changed.toLocaleString()} of ${stats.total.toLocaleString()} pixels differ`
-        }
-      >
-        <StageFrame width={props.stage.width} height={props.stage.height}>
+      <Labeled width={stage.width} left={left}>
+        <StageFrame width={stage.width} height={stage.height}>
           {near ? (
             <canvas
               ref={canvasRef}
               className="block size-full"
-              style={{ imageRendering: crispScale(props.stage.scale) ? "pixelated" : "auto" }}
+              style={{ imageRendering: crispScale(stage.scale) ? "pixelated" : "auto" }}
             />
           ) : null}
         </StageFrame>
@@ -482,51 +460,49 @@ function PixelStage(props: {
   );
 }
 
-type ImageSide = {
-  loaded: LoadedImage | undefined;
-  error: boolean;
-  /** The side exists, and its image has not arrived yet. */
-  pending: boolean;
-  width: number;
-  height: number;
-};
-
-function imageSide(url: string | undefined, state: ImageState): ImageSide {
-  const loaded = typeof state === "object" ? state : undefined;
-  return {
-    loaded,
-    error: state === "error",
-    pending: url !== undefined && state === undefined,
-    width: loaded?.width ?? 0,
-    height: loaded?.height ?? 0,
-  };
+function computeImageStage(
+  zoom: ImageZoom,
+  twoColumns: boolean,
+  naturalWidth: number,
+  naturalHeight: number,
+  innerWidth: number,
+  maxHeight: number,
+): ImageStageSize {
+  if (zoom === "actual") return { width: naturalWidth, height: naturalHeight, scale: 1 };
+  if (twoColumns) {
+    return fitTwoColumnStage(naturalWidth, naturalHeight, innerWidth, maxHeight, GAP, MAX_UPSCALE);
+  }
+  return fitImageStage(naturalWidth, naturalHeight, innerWidth, maxHeight, MAX_UPSCALE);
 }
 
-function useHostBox() {
-  const nodeRef = useRef<HTMLDivElement | null>(null);
-  const [box, setBox] = useState({ width: 0, maxHeight: 0 });
+function computeSingleCardWidth(
+  both: boolean,
+  pending: boolean,
+  zoom: ImageZoom,
+  naturalWidth: number,
+  naturalHeight: number,
+  maxHeight: number,
+): number {
+  if (both || pending) return 0;
+  if (zoom === "actual") return naturalWidth;
+  return fitImageStage(naturalWidth, naturalHeight, Infinity, maxHeight, MAX_UPSCALE).width;
+}
 
-  useLayoutEffect(() => {
-    const node = nodeRef.current;
-    if (node === null) {
-      return;
-    }
-    const measure = () => {
-      const width = Math.floor(node.clientWidth);
-      const maxHeight = Math.max(120, Math.round(window.innerHeight * 0.7));
-      setBox((current) =>
-        current.width === width && current.maxHeight === maxHeight ? current : { width, maxHeight },
-      );
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    window.addEventListener("resize", measure);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", measure);
-    };
-  }, []);
+function missingImageMessage(oldError: boolean, newError: boolean): string | null {
+  if (oldError && newError) {
+    return "These images are not in this clone. Fetch Git LFS objects, then refresh.";
+  }
+  if (oldError) {
+    return "The base image is not in this clone. Fetch Git LFS objects, then refresh.";
+  }
+  if (newError) {
+    return "The head image is not in this clone. Fetch Git LFS objects, then refresh.";
+  }
+  return null;
+}
 
-  return { ref: nodeRef, width: box.width, maxHeight: box.maxHeight };
+function pixelDiffCaption(stats: { changed: number; total: number } | "failed" | null): string {
+  if (stats === null) return "";
+  if (stats === "failed") return "The pixels could not be compared";
+  return `${stats.changed.toLocaleString()} of ${stats.total.toLocaleString()} pixels differ`;
 }

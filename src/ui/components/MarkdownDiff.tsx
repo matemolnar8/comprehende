@@ -30,152 +30,165 @@ import {
   type MdContainer,
   type MdRow,
 } from "../lib/markdown-diff.ts";
-import { markdownRowsJob } from "../lib/markdown-rows.ts";
-import { setMarkdownView, useMarkdownView } from "../lib/markdown-view.ts";
+import MarkdownWorker from "../lib/markdown.worker.ts?worker";
+import type { MarkdownJob, MarkdownReply, MarkdownRequest } from "../lib/markdown.worker.ts";
 import { movedMarkLabel, type MovedMark } from "../lib/relocation.ts";
+import { lineCommentsOn, useReviewComments } from "../lib/review-comments.ts";
 import type { FileComment } from "../lib/source-display.ts";
+import { setMarkdownView, useMarkdownView } from "../lib/theme.ts";
 import { Segmented, SegmentedItem } from "@/components/ui/segmented.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/utils.ts";
-import { CommentPin } from "./CommentPin.tsx";
-import { HunkGap } from "./FocusBar.tsx";
-import { HintWithKey } from "./Kbd.tsx";
+import { CommentPin, HunkGap, NotePin } from "./NotePin.tsx";
+import { HintWithKey } from "./Kicker.tsx";
 import { MovedChip } from "./MovedChip.tsx";
-import { NotePin } from "./NotePin.tsx";
 import { YourComment } from "./YourComments.tsx";
-import { useReviewComments } from "../lib/ReviewCommentsProvider.tsx";
-import { lineCommentsOn } from "../lib/review-comments.ts";
 import styles from "./MarkdownDiff.module.css";
 
-/**
- * The rows of a Markdown file's hunks, from both sides of the file at their full length: a block
- * parses right only with the lines around it. Undefined while the sides load and the rows are
- * made, null when a side cannot be read.
- */
-export function useMarkdownRows(file: GroupFile, active: boolean): MdRow[] | null | undefined {
-  const [loaded, setLoaded] = useState<{ file: GroupFile; rows: MdRow[] | null }>();
-  useEffect(() => {
-    if (!active) {
-      return;
+let mdWorker: Worker | undefined;
+let mdNextId = 0;
+const mdWaiting = new Map<number, (rows: MdRow[] | null) => void>();
+
+function markdownRowsJob(job: MarkdownJob): Promise<MdRow[] | null> {
+  const request: MarkdownRequest = { id: mdNextId++, job };
+  return new Promise((resolve) => {
+    try {
+      if (!mdWorker) {
+        const started = new MarkdownWorker();
+        started.addEventListener("message", (event: MessageEvent<MarkdownReply>) => {
+          mdWaiting.get(event.data.id)?.(event.data.rows);
+          mdWaiting.delete(event.data.id);
+        });
+        started.addEventListener("error", (event) => {
+          console.error(event);
+          started.terminate();
+          mdWorker = undefined;
+          for (const settle of mdWaiting.values()) settle(null);
+          mdWaiting.clear();
+        });
+        mdWorker = started;
+      }
+      mdWaiting.set(request.id, resolve);
+      mdWorker.postMessage(request);
+    } catch (cause: unknown) {
+      console.error(cause);
+      mdWaiting.delete(request.id);
+      resolve(null);
     }
-    let cancelled = false;
-    const side = (name: "old" | "new", missing: GroupFile["status"]) =>
-      file.status === missing
-        ? Promise.resolve(undefined)
-        : fetchFile(file.path, name).then((item) => item.content);
-    void Promise.all([side("old", "added"), side("new", "deleted")])
-      .then(([before, after]) =>
-        markdownRowsJob({ kind: "diff", old: before, new: after, hunks: file.hunks }),
-      )
-      .catch((cause: unknown) => {
-        console.error(cause);
-        return null;
-      })
-      .then((rows) => {
-        if (!cancelled) {
-          setLoaded({ file, rows });
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [active, file]);
-  return loaded?.file === file ? loaded.rows : undefined;
+  });
 }
 
-/** The rows of one version of a Markdown file. Undefined while they are made. */
-export function useMarkdownFileRows(source: string | undefined): MdRow[] | null | undefined {
-  const [loaded, setLoaded] = useState<{ source: string; rows: MdRow[] | null }>();
+function useRowsJob<K>(
+  key: K | undefined,
+  load: (input: K) => Promise<MdRow[] | null>,
+): MdRow[] | null | undefined {
+  const [loaded, setLoaded] = useState<{ key: K; rows: MdRow[] | null }>();
   useEffect(() => {
-    if (source === undefined) {
-      return;
-    }
+    if (key === undefined) return;
     let cancelled = false;
-    void markdownRowsJob({ kind: "file", source }).then((rows) => {
-      if (!cancelled) {
-        setLoaded({ source, rows });
-      }
+    void load(key).then((rows) => {
+      if (!cancelled) setLoaded({ key, rows });
     });
     return () => {
       cancelled = true;
     };
-  }, [source]);
-  return loaded !== undefined && loaded.source === source ? loaded.rows : undefined;
+  }, [key]);
+  return loaded !== undefined && loaded.key === key ? loaded.rows : undefined;
 }
 
+export const useMarkdownRows = (file: GroupFile, active: boolean) =>
+  useRowsJob(active ? file : undefined, (target) => {
+    const loadSide = (name: FileSide, missingStatus: GroupFile["status"]) =>
+      target.status === missingStatus
+        ? Promise.resolve(undefined)
+        : fetchFile(target.path, name).then((response) => response.content);
+    return Promise.all([loadSide("old", "added"), loadSide("new", "deleted")])
+      .then(([oldText, newText]) =>
+        markdownRowsJob({ kind: "diff", old: oldText, new: newText, hunks: target.hunks }),
+      )
+      .catch((cause: unknown) => {
+        console.error(cause);
+        return null;
+      });
+  });
+
+export const useMarkdownFileRows = (source: string | undefined) =>
+  useRowsJob(source, (text) => markdownRowsJob({ kind: "file", source: text }));
+
 /** One choice for every Markdown file. Each copy shows and sets the same shared view. */
-export function MarkdownViewControl(props: { size?: "sm" }) {
+export function MarkdownViewControl({ size }: { size?: "sm" }) {
   const view = useMarkdownView();
   return (
-    <Segmented label="Markdown view" size={props.size}>
-      <SegmentedItem
-        active={view === "rendered"}
-        onClick={() => setMarkdownView("rendered")}
-        hint={<HintWithKey text="Read the file as rendered Markdown" shortcut="m" />}
-      >
-        Rendered
-      </SegmentedItem>
-      <SegmentedItem
-        active={view === "source"}
-        onClick={() => setMarkdownView("source")}
-        hint={<HintWithKey text="Read the file as source lines" shortcut="m" />}
-      >
-        Source
-      </SegmentedItem>
+    <Segmented label="Markdown view" size={size}>
+      {(
+        [
+          ["rendered", "Rendered", "Read the file as rendered Markdown"],
+          ["source", "Source", "Read the file as source lines"],
+        ] as const
+      ).map(([id, label, text]) => (
+        <SegmentedItem
+          key={id}
+          active={view === id}
+          onClick={() => setMarkdownView(id)}
+          hint={<HintWithKey text={text} shortcut="m" />}
+        >
+          {label}
+        </SegmentedItem>
+      ))}
     </Segmented>
   );
 }
 
 /** Where a block comes from: a path in it is read from that file, on that side of the change. */
 type Origin = { path: string; side: FileSide };
-
-const OriginContext = createContext<Origin | null>(null);
-
 type Tone = "context" | "add" | "del";
-
-const TONE = {
+const OriginContext = createContext<Origin | null>(null);
+const TONE: Record<Tone, string> = {
   context: "border-transparent",
   add: "border-[var(--add)] bg-[var(--diff-add-line)] [--md-mark:var(--diff-add-word)]",
   del: "border-[var(--del)] bg-[var(--diff-del-line)] [--md-mark:var(--diff-del-word)]",
-} as const satisfies Record<Tone, string>;
-
+};
 /** Moved blocks are not new text. They take the slate wash that moved code lines take. */
 const MOVED_TONE =
   "border-[var(--moved)] bg-[color-mix(in_srgb,var(--moved)_14%,var(--diff-canvas))]";
-
-/** A new file keeps the green edge and drops the wash, as its source diff does. */
-const ADDED_FILE_TONE = "border-[var(--add)]";
-
-const SIGN = { context: null, add: "+", del: "−" } as const satisfies Record<Tone, string | null>;
+const SIGN: Record<Tone, string | null> = { context: null, add: "+", del: "−" };
 
 /** The hunks of one patch as rendered Markdown: git's lines decide what is red and green. */
 export function MarkdownDiff(props: {
   path: string;
-  /** The path on the old side, when the change renamed the file. */
   oldPath?: string;
-  /** Every row of the file. The patch picks the ones this block shows. */
   rows: readonly MdRow[];
   patch: string;
   split: boolean;
   wrap: boolean;
   splitRatio: number;
   onSplitRatio: (ratio: number) => void;
-  /** A new file. */
   added: boolean;
   comments?: readonly FileComment[];
   moves?: readonly MovedMark[];
   notes?: readonly LetteredNote[];
   focusCommentId?: string;
 }) {
-  const { path, patch, split, wrap, splitRatio, added, comments, moves, notes, focusCommentId } =
-    props;
+  const {
+    path,
+    oldPath,
+    patch,
+    split,
+    wrap,
+    splitRatio,
+    added,
+    comments,
+    moves,
+    notes,
+    focusCommentId,
+  } = props;
   const spans = useMemo(() => patchSpans(patch), [patch]);
   const rows = useMemo(() => rowsInSpans(props.rows, spans), [props.rows, spans]);
   const { comments: allYours } = useReviewComments();
   // The rendered view shows the user's line comments; the Source view's "+" adds them.
   const yours = useMemo(
-    () => lineCommentsOn(allYours, { path, oldPath: props.oldPath }),
-    [allYours, path, props.oldPath],
+    () => lineCommentsOn(allYours, { path, oldPath }),
+    [allYours, oldPath, path],
   );
   const pins = useMemo(
     () => cellPins(rows, spans, { notes, comments, yours, moves }),
@@ -189,13 +202,13 @@ export function MarkdownDiff(props: {
   const twoSided = split && rows.some((row) => row.kind !== "change" || row.old.length > 0);
   const origins = useMemo(
     () => ({
-      old: { path: props.oldPath ?? path, side: "old" },
-      new: { path, side: "new" },
+      old: { path: oldPath ?? path, side: "old" as const },
+      new: { path, side: "new" as const },
     }),
-    [path, props.oldPath],
-  ) satisfies Record<FileSide, Origin>;
+    [oldPath, path],
+  );
 
-  const cell = (item: MdCell, tone: Tone, itemPins = pins.get(item)) => (
+  const renderCell = (item: MdCell, tone: Tone, itemPins = pins.get(item)) => (
     <Cell
       key={`${tone}:${item.unit.index}`}
       cell={item}
@@ -208,25 +221,30 @@ export function MarkdownDiff(props: {
       focusCommentId={focusCommentId}
     />
   );
+
   // A block that shows once takes the pins of both sides.
-  const bothPins = (row: Exclude<MdRow, { kind: "change" }>) => {
-    const [before, after] = [pins.get(row.old), pins.get(row.new)];
-    return before === undefined || after === undefined
-      ? (before ?? after)
-      : {
-          notes: [...before.notes, ...after.notes],
-          comments: [...before.comments, ...after.comments],
-          yours: [...before.yours, ...after.yours],
-          moved: before.moved ?? after.moved,
-        };
+  const bothPins = (row: Exclude<MdRow, { kind: "change" }>): CellPins | undefined => {
+    const oldPins = pins.get(row.old);
+    const newPins = pins.get(row.new);
+    if (oldPins && newPins) {
+      return {
+        notes: [...oldPins.notes, ...newPins.notes],
+        comments: [...oldPins.comments, ...newPins.comments],
+        yours: [...oldPins.yours, ...newPins.yours],
+        moved: oldPins.moved ?? newPins.moved,
+      };
+    }
+    return oldPins ?? newPins;
   };
-  const columns = (before: ReactNode, after: ReactNode) => (
+
+  const renderSplitColumns = (before: ReactNode, after: ReactNode) => (
     <div className="grid [grid-template-columns:minmax(0,var(--md-left))_minmax(0,var(--md-right))]">
       <div className="min-w-0">{before}</div>
       <div className="min-w-0">{after}</div>
     </div>
   );
-  const body = (row: MdRow) => {
+
+  const renderRow = (row: MdRow): ReactNode => {
     if (row.kind === "code") {
       return (
         <Cell
@@ -244,18 +262,23 @@ export function MarkdownDiff(props: {
       );
     }
     if (row.kind === "context") {
-      return twoSided
-        ? columns(cell(row.old, "context"), cell(row.new, "context"))
-        : cell(row.new, "context", bothPins(row));
+      const mergedPins = bothPins(row);
+      // A block that renders as nothing and did not change has nothing to show but a pin.
+      if (row.new.unit.silent === true && !mergedPins) return null;
+      if (twoSided) {
+        return renderSplitColumns(renderCell(row.old, "context"), renderCell(row.new, "context"));
+      }
+      return renderCell(row.new, "context", mergedPins);
     }
-    const before = row.old.map((item) => cell(item, "del"));
-    const after = row.new.map((item) => cell(item, "add"));
-    return twoSided ? (
-      columns(before, after)
-    ) : (
+    const oldCells = row.old.map((item) => renderCell(item, "del"));
+    const newCells = row.new.map((item) => renderCell(item, "add"));
+    if (twoSided) {
+      return renderSplitColumns(oldCells, newCells);
+    }
+    return (
       <>
-        {before}
-        {after}
+        {oldCells}
+        {newCells}
       </>
     );
   };
@@ -274,20 +297,17 @@ export function MarkdownDiff(props: {
           : undefined
       }
     >
-      {rows.map((row, i) => {
-        const above = rows[i - 1];
-        const gap = above === undefined ? undefined : rowGap(above, row);
-        // A block that renders as nothing and did not change has nothing to show but a pin.
-        const silent =
-          row.kind === "context" && row.new.unit.silent === true && bothPins(row) === undefined;
+      {rows.map((row, index) => {
+        const previousRow = rows[index - 1];
+        const gap = previousRow !== undefined ? rowGap(previousRow, row) : undefined;
         return (
-          <Fragment key={row.kind === "change" ? `r${i}` : `c${row.new.unit.index}`}>
-            {gap !== undefined ? (
+          <Fragment key={row.kind === "change" ? `r${index}` : `c${row.new.unit.index}`}>
+            {gap ? (
               <div className="py-2">
                 <HunkGap lines={gap} />
               </div>
             ) : null}
-            {silent ? null : body(row)}
+            {renderRow(row)}
           </Fragment>
         );
       })}
@@ -302,24 +322,29 @@ export function MarkdownDiff(props: {
 }
 
 /** One version of a Markdown file, with nothing marked as changed. */
-export function MarkdownFile(props: {
+export function MarkdownFile({
+  path,
+  side,
+  rows,
+  wrap,
+}: {
   path: string;
   side: FileSide;
   rows: readonly MdRow[];
   wrap: boolean;
 }) {
-  const origin = useMemo(() => ({ path: props.path, side: props.side }), [props.path, props.side]);
+  const origin = useMemo(() => ({ path, side }), [path, side]);
   return (
     <div className="min-w-0 bg-[var(--diff-canvas)] py-3 text-[var(--diff-fg)]">
-      {props.rows.map((row) =>
+      {rows.map((row) =>
         row.kind === "change" || row.new.unit.silent === true ? null : (
           <Cell
             key={row.new.unit.index}
             cell={row.new}
             tone="context"
             wash
-            wrap={props.wrap}
-            path={props.path}
+            wrap={wrap}
+            path={path}
             origin={origin}
             pins={undefined}
           />
@@ -329,9 +354,19 @@ export function MarkdownFile(props: {
   );
 }
 
-function Cell(props: {
+function Cell({
+  cell,
+  codeBefore,
+  split = false,
+  tone,
+  wash,
+  wrap,
+  path,
+  origin,
+  pins,
+  focusCommentId,
+}: {
   cell: MdCell;
-  /** The old version of a code block. The cell then shows a line diff of the two. */
   codeBefore?: MdCell;
   split?: boolean;
   tone: Tone;
@@ -342,8 +377,22 @@ function Cell(props: {
   pins: CellPins | undefined;
   focusCommentId?: string;
 }) {
-  const { cell, tone, pins } = props;
-  const code = cell.unit.code !== undefined;
+  const code = cell.unit.code;
+  const isCode = code !== undefined;
+  const content = useMemo(() => (isCode ? null : rendered(cell.nodes)), [cell.nodes, isCode]);
+  const lines = useMemo(() => (cell.source ? rendered(cell.source) : null), [cell.source]);
+  const inner =
+    code === undefined ? (
+      content
+    ) : (
+      <div className={styles.code}>
+        {codeBefore?.unit.code ? (
+          <PierreSnippetDiff before={codeBefore.unit.code} after={code} split={split} wrap={wrap} />
+        ) : (
+          <PierreSnippet code={code} wrap={wrap} />
+        )}
+      </div>
+    );
   return (
     <div
       data-md-tone={tone}
@@ -351,38 +400,36 @@ function Cell(props: {
         "flex border-l-[3px] pr-4",
         // The sign sits on the first text line of the block, at any heading size. A code block
         // has no text line of its own, so there the sign sits at the top.
-        code ? "items-start" : "items-baseline",
+        isCode ? "items-start" : "items-baseline",
         cell.unit.containers.length > 0 ? "py-0.5" : "py-1.5",
-        tone !== "context" && cell.moved ? MOVED_TONE : props.wash ? TONE[tone] : ADDED_FILE_TONE,
+        cellToneClass(tone, cell.moved, wash),
       )}
     >
       <span
         aria-hidden
         className={cn(
           "w-7 shrink-0 text-center font-mono text-xs select-none",
-          code && "pt-2",
-          cell.moved ? "text-[var(--moved)]" : tone === "add" ? "text-add" : "text-del",
+          isCode && "pt-2",
+          signToneClass(tone, cell.moved),
         )}
       >
         {SIGN[tone]}
       </span>
       <div className="min-w-0 flex-1">
-        {pins?.moved !== undefined ? (
+        {pins?.moved ? (
           <div className="pb-1">
-            <MovedChip label={movedMarkLabel(props.path, pins.moved)} />
+            <MovedChip label={movedMarkLabel(path, pins.moved)} />
           </div>
         ) : null}
-        <OriginContext value={props.origin}>
-          <Block
-            cell={cell}
-            codeBefore={props.codeBefore}
-            split={props.split === true}
-            wrap={props.wrap}
-          />
+        <OriginContext value={origin}>
+          <div className={styles.prose} data-wrap={wrap ? "" : undefined}>
+            {cell.unit.containers.reduceRight<ReactNode>(inContainer, inner)}
+            {lines ? <div data-source>{lines}</div> : null}
+          </div>
         </OriginContext>
-        {pins !== undefined && pins.notes.length > 0 ? <NotePin notes={pins.notes} /> : null}
-        {pins !== undefined && pins.comments.length > 0 ? (
-          <CommentPin comments={pins.comments} focusId={props.focusCommentId} />
+        {pins?.notes.length ? <NotePin notes={pins.notes} /> : null}
+        {pins?.comments.length ? (
+          <CommentPin comments={pins.comments} focusId={focusCommentId} />
         ) : null}
         {pins?.yours.map((comment) => (
           <YourComment key={comment.id} comment={comment} />
@@ -392,8 +439,18 @@ function Cell(props: {
   );
 }
 
+function cellToneClass(tone: Tone, moved: boolean, wash: boolean): string {
+  if (tone !== "context" && moved) return MOVED_TONE;
+  return wash ? TONE[tone] : "border-[var(--add)]";
+}
+
+function signToneClass(tone: Tone, moved: boolean): string {
+  if (moved) return "text-[var(--moved)]";
+  return tone === "add" ? "text-add" : "text-del";
+}
+
 /** Says why a link or an image does not open, on hover, on focus, and on a click or a tap. */
-function Unopened(props: { reason: string; children: ReactElement }) {
+function Unopened({ reason, children }: { reason: string; children: ReactElement }) {
   const [open, setOpen] = useState(false);
   return (
     <Tooltip open={open} onOpenChange={setOpen}>
@@ -405,47 +462,31 @@ function Unopened(props: { reason: string; children: ReactElement }) {
           setOpen(true);
         }}
       >
-        {props.children}
+        {children}
       </TooltipTrigger>
-      <TooltipContent className="max-w-80">{props.reason}</TooltipContent>
+      <TooltipContent className="max-w-80">{reason}</TooltipContent>
     </Tooltip>
   );
 }
 
-function Link(props: { href?: string; children?: ReactNode }) {
-  const { href = "" } = props;
+function Link({ href = "", children }: { href?: string; children?: ReactNode }) {
   const url = defaultUrlTransform(href);
-  if (/^(https?:|mailto:)/i.test(url)) {
+  if (/^(https?:|mailto:)/i.test(url))
     return (
       <a href={url} target="_blank" rel="noreferrer">
-        {props.children}
+        {children}
       </a>
     );
-  }
+  const reason = href.startsWith("#")
+    ? `This link goes to a heading in this file (${href}). The review does not open it.`
+    : `This link goes to ${href} in the repository, not to a web address. The review does not open it.`;
   return (
-    <Unopened
-      reason={
-        href.startsWith("#")
-          ? `This link goes to a heading in this file (${href}). The review does not open it.`
-          : `This link goes to ${href} in the repository, not to a web address. The review does not open it.`
-      }
-    >
+    <Unopened reason={reason}>
       <span data-link tabIndex={0}>
-        {props.children}
+        {children}
       </span>
     </Unopened>
   );
-}
-
-/** A web address for an image, or the path of an image in the repository. */
-function imageTarget(src: string, origin: Origin | null): { url: string; path?: string } | null {
-  if (/^(https?:)?\/\//i.test(src)) {
-    return { url: src.startsWith("//") ? `https:${src}` : src };
-  }
-  const path = origin === null ? undefined : repositoryPath(src, origin.path);
-  return path === undefined || origin === null
-    ? null
-    : { url: resourceHref({ kind: "image", path, side: origin.side }), path };
 }
 
 function Picture(props: {
@@ -456,23 +497,25 @@ function Picture(props: {
   height?: number | string;
 }) {
   const origin = useContext(OriginContext);
-  const target = useMemo(
-    () => (props.src === undefined ? null : imageTarget(props.src, origin)),
-    [origin, props.src],
-  );
+  const target = useMemo(() => {
+    if (!props.src) return null;
+    if (/^(https?:)?\/\//i.test(props.src))
+      return { url: props.src.startsWith("//") ? `https:${props.src}` : props.src };
+    const path = origin ? repositoryPath(props.src, origin.path) : undefined;
+    return path && origin
+      ? { url: resourceHref({ kind: "image", path, side: origin.side }), path }
+      : null;
+  }, [origin, props.src]);
   // The address that failed, not a flag: another image can take this place in the tree.
   const [failed, setFailed] = useState<string>();
-  if (target === null || failed === target.url) {
+  if (!target || failed === target.url) {
+    const reason = target?.path
+      ? `The repository has no image at ${target.path} on this side of the change.`
+      : `This image did not load: ${props.src ?? "it has no address"}.`;
     return (
-      <Unopened
-        reason={
-          target?.path !== undefined
-            ? `The repository has no image at ${target.path} on this side of the change.`
-            : `This image did not load: ${props.src ?? "it has no address"}.`
-        }
-      >
+      <Unopened reason={reason}>
         <span data-image tabIndex={0}>
-          {props.alt === undefined || props.alt === "" ? "Image" : props.alt}
+          {props.alt || "Image"}
         </span>
       </Unopened>
     );
@@ -500,52 +543,14 @@ const COMPONENTS: Partial<Components> = {
   details: (props) => <details {...props} open />,
   summary: (props) => <summary {...props} onClick={(event) => event.preventDefault()} />,
 };
-
-/** One block in its lists and quotes: rendered Markdown or a code block, then its source if set. */
-function Block(props: { cell: MdCell; codeBefore?: MdCell; split: boolean; wrap: boolean }) {
-  const { cell, codeBefore, wrap } = props;
-  const { nodes, source, unit } = cell;
-  const content = useMemo(
-    () => (unit.code === undefined ? rendered(nodes) : null),
-    [nodes, unit.code],
-  );
-  const lines = useMemo(() => (source === undefined ? null : rendered(source)), [source]);
-  const inner =
-    unit.code === undefined ? (
-      content
-    ) : (
-      <div className={styles.code}>
-        {codeBefore?.unit.code === undefined ? (
-          <PierreSnippet code={unit.code} wrap={wrap} />
-        ) : (
-          <PierreSnippetDiff
-            before={codeBefore.unit.code}
-            after={unit.code}
-            split={props.split}
-            wrap={wrap}
-          />
-        )}
-      </div>
-    );
-  return (
-    <div className={styles.prose} data-wrap={wrap ? "" : undefined}>
-      {unit.containers.reduceRight<ReactNode>(inContainer, inner)}
-      {lines === null ? null : <div data-source>{lines}</div>}
-    </div>
-  );
-}
-
-function rendered(nodes: ElementContent[]): ReactNode {
-  return toJsxRuntime(
+const rendered = (nodes: ElementContent[]) =>
+  toJsxRuntime(
     { type: "root", children: nodes },
     { Fragment: JsxFragment, jsx, jsxs, components: COMPONENTS },
   );
-}
 
 function inContainer(inner: ReactNode, container: MdContainer): ReactNode {
-  if (container.kind === "quote") {
-    return <blockquote>{inner}</blockquote>;
-  }
+  if (container.kind === "quote") return <blockquote>{inner}</blockquote>;
   const task = container.checked !== null && container.first;
   const item = (
     <li data-rest={container.first ? undefined : ""} data-task={task ? "" : undefined}>

@@ -5,7 +5,7 @@ import {
   readingStatus,
   reviewReadingPaths,
   skippedBinaryNote,
-} from "./reading-progress.ts";
+} from "./viewed-files.ts";
 
 describe("reading progress", () => {
   it("counts unique paths and ignores marks outside the list", () => {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
-import { parseThemeChoice, pickThemeChoice } from "./custom-theme.ts";
+import { parseThemeChoice, pickThemeChoice } from "./theme.ts";
 
 const both = [{ source: "project" }, { source: "user" }] as const;
 

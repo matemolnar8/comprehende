@@ -1,14 +1,16 @@
-import { useId, type ComponentProps, type ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { ChevronDownIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge.tsx";
 import { CollapsibleTrigger } from "@/components/ui/collapsible.tsx";
+import { Kbd, KbdGroup } from "@/components/ui/kbd.tsx";
 import { cn } from "@/lib/utils.ts";
+
+export { Kbd, KbdGroup };
 
 export const briefProse = "m-0 leading-[1.5] text-pretty text-foreground";
 export const briefRows = "m-0 list-none divide-y divide-border p-0";
 /** The reading column when the page stacks: brief, Overview, Changes. Diff cards stay full width. */
 export const contentColumn = "max-w-[38rem]";
-
 /*
  * A wide stage splits in two: a sticky context column (the brief, then the files) beside the main
  * column (diff cards, or the Overview stories). The named container `review` sits on the page root;
@@ -58,53 +60,39 @@ export const labelText =
 export const blockGap = "mb-5 last:mb-0";
 export const briefRail = "w-[3px] flex-none rounded-px";
 export const metaText = "text-xs leading-[1.45] text-muted-foreground";
+const motion = "duration-[var(--motion)] ease-[var(--motion-ease)]";
 
-export function Kicker(props: { children: ReactNode; id?: string; className?: string }) {
+export function HintWithKey({ text, shortcut }: { text: string; shortcut: string }) {
+  return (
+    <span className="flex items-center gap-2">
+      {text}
+      <Kbd>{shortcut}</Kbd>
+    </span>
+  );
+}
+
+export function Kicker({
+  children,
+  id,
+  className,
+}: {
+  children: ReactNode;
+  id?: string;
+  className?: string;
+}) {
   return (
     <p
-      id={props.id}
+      id={id}
       className={cn(
         "m-0 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 font-medium",
         metaText,
-        props.className,
+        className,
       )}
     >
-      {props.children}
+      {children}
     </p>
   );
 }
-
-export function BriefField(props: {
-  kicker: string;
-  kickerId?: string;
-  children: ReactNode;
-  className?: string;
-  /** A control at the end of the heading row, such as a comment button. */
-  action?: ReactNode;
-}) {
-  const generatedId = useId();
-  const id = props.kickerId ?? generatedId;
-  const heading = (
-    <h2 id={id} className={cn("mb-1", labelText)}>
-      {props.kicker}
-    </h2>
-  );
-  return (
-    <section className={cn(blockGap, props.className)} aria-labelledby={id}>
-      {props.action === undefined ? (
-        heading
-      ) : (
-        <div className="flex items-start justify-between gap-2">
-          {heading}
-          {props.action}
-        </div>
-      )}
-      <div className="min-w-0">{props.children}</div>
-    </section>
-  );
-}
-
-const motion = "duration-[var(--motion)] ease-[var(--motion-ease)]";
 
 /** The toggle of a collapsed section, such as Sources or the comment prompt. Must live inside `<Collapsible>`. */
 export function DisclosureToggle({
@@ -112,10 +100,7 @@ export function DisclosureToggle({
   count,
   className,
   ...props
-}: {
-  label: string;
-  count?: number;
-} & Omit<ComponentProps<"button">, "children">) {
+}: { label: string; count?: number } & Omit<ComponentProps<"button">, "children">) {
   return (
     <CollapsibleTrigger asChild>
       <button

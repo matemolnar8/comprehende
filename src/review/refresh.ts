@@ -8,21 +8,20 @@ import {
   type LocatedHunkRef,
 } from "../schema/identity.ts";
 import { isLockfilePath } from "../schema/lockfile.ts";
-import { shortSha } from "../schema/types.ts";
-import type {
-  DiffFile,
-  LiveHunk,
-  ReviewDocument,
-  ReviewGroup,
-  ReviewHunkRef,
-  ReviewSource,
+import {
+  shortSha,
+  type DiffFile,
+  type LiveHunk,
+  type ReviewDocument,
+  type ReviewGroup,
+  type ReviewHunkRef,
+  type ReviewSource,
 } from "../schema/types.ts";
-import { carryAnchors, type CarriedHunk } from "./anchors.ts";
+import { carryAnchors, joinCoverage, type CarriedHunk } from "./coverage.ts";
 import { BATCH_CHARS, plural } from "./batch.ts";
-import { joinCoverage } from "./coverage.ts";
-import { buildDigest, type DigestFile } from "./digest.ts";
-import { DRAFT_GROUP_STUB, draftUpdateWhy } from "./draft.ts";
+import { buildDigest } from "./digest.ts";
 import { numberedPatch } from "./show.ts";
+import { DRAFT_GROUP_STUB, draftUpdateWhy } from "./draft.ts";
 
 export type HunkMatch = { previous: LiveHunk; next: LiveHunk };
 
@@ -63,78 +62,253 @@ export type RefreshResult = {
   update?: { id: string; hunks: LiveHunk[] };
 };
 
+export type RefreshContext = {
+  /** Subjects of commits in the new head that the previous head did not have. */
+  commits: string[];
+  /** Source ids whose comment pin no longer sits on a live line. */
+  stalePins: string[];
+};
+
+function appendToMap<K, V>(map: Map<K, V[]>, key: K, value: V): void {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
+}
+
 /** A hunk keeps its identity across a push or rebase when its path and its changed lines are the same. */
-export function matchHunks(previous: readonly DiffFile[], next: readonly DiffFile[]): HunkDelta {
-  const pool = new Map<string, LiveHunk[]>();
-  for (const file of previous) {
-    for (const hunk of flattenHunks([file])) {
-      const key = contentKey(file, hunk);
-      const bucket = pool.get(key);
-      if (bucket === undefined) {
-        pool.set(key, [hunk]);
-      } else {
-        bucket.push(hunk);
-      }
-    }
-  }
-  const same: HunkMatch[] = [];
-  const unmatched: LiveHunk[] = [];
-  for (const file of next) {
-    for (const hunk of flattenHunks([file])) {
-      const match = pool.get(contentKey(file, hunk))?.shift();
-      if (match === undefined) {
-        unmatched.push(hunk);
-      } else {
-        same.push({ previous: match, next: hunk });
-      }
-    }
-  }
-  const removed = [...pool.values()].flat();
-  const changed: HunkMatch[] = [];
-  const reformat: HunkMatch[] = [];
-  const added: LiveHunk[] = [];
-  for (const hunk of unmatched) {
-    const at = removed.findIndex((item) => item.path === hunk.path && overlapsOldSide(item, hunk));
-    if (at === -1) {
-      added.push(hunk);
-      continue;
-    }
-    const [previous] = removed.splice(at, 1);
-    if (previous === undefined) {
-      continue;
-    }
-    const match = { previous, next: hunk };
-    if (squashedText(previous) === squashedText(hunk)) {
-      reformat.push(match);
-    } else {
-      changed.push(match);
-    }
-  }
-  return { same, changed, reformat, added, removed };
+function contentKey(file: DiffFile, hunk: LiveHunk): string {
+  const changedLines = hunk.lines.filter((line) => line.kind !== "ctx");
+  const body =
+    changedLines.length > 0
+      ? changedLines.map((line) => `${line.kind}:${line.text}`).join("\n")
+      : file.headerPatch;
+  return `${hunk.path}\0${body}`;
 }
 
 /** Added text and removed text with every whitespace character dropped. */
-function squashedText(hunk: LiveHunk): string {
-  const text = (kind: "add" | "del"): string =>
+function squashedContent(hunk: LiveHunk): string {
+  const squashKind = (kind: "add" | "del") =>
     hunk.lines
       .filter((line) => line.kind === kind)
       .map((line) => line.text.replace(/\s+/g, ""))
       .join("");
-  return `${text("add")}\0${text("del")}`;
+  return `${squashKind("add")}\0${squashKind("del")}`;
 }
 
-function overlapsOldSide(a: LiveHunk, b: LiveHunk): boolean {
-  const end = (hunk: LiveHunk): number => hunk.oldStart + Math.max(hunk.oldLines, 1) - 1;
-  return a.oldStart <= end(b) && b.oldStart <= end(a);
+function overlapsOldLines(a: LiveHunk, b: LiveHunk): boolean {
+  const aEnd = a.oldStart + Math.max(a.oldLines, 1) - 1;
+  const bEnd = b.oldStart + Math.max(b.oldLines, 1) - 1;
+  return a.oldStart <= bEnd && b.oldStart <= aEnd;
 }
 
-function contentKey(file: DiffFile, hunk: LiveHunk): string {
-  const changed = hunk.lines.filter((line) => line.kind !== "ctx");
-  const body =
-    changed.length === 0
-      ? file.headerPatch
-      : changed.map((line) => `${line.kind}:${line.text}`).join("\n");
-  return `${hunk.path}\0${body}`;
+function locatedRef(hunk: LiveHunk): LocatedHunkRef {
+  return {
+    path: hunk.path,
+    ...(hunk.oldPath ? { oldPath: hunk.oldPath } : {}),
+    oldStart: hunk.oldStart,
+    newStart: hunk.newStart,
+  };
+}
+
+function groupByPath(hunks: readonly LiveHunk[]): Map<string, LiveHunk[]> {
+  const byPath = new Map<string, LiveHunk[]>();
+  for (const hunk of hunks) {
+    appendToMap(byPath, hunk.path, hunk);
+  }
+  return byPath;
+}
+
+export function matchHunks(previous: readonly DiffFile[], next: readonly DiffFile[]): HunkDelta {
+  const pool = new Map<string, LiveHunk[]>();
+  for (const file of previous) {
+    for (const hunk of flattenHunks([file])) {
+      appendToMap(pool, contentKey(file, hunk), hunk);
+    }
+  }
+
+  const same: HunkMatch[] = [];
+  const unmatched: LiveHunk[] = [];
+  for (const file of next) {
+    for (const hunk of flattenHunks([file])) {
+      const exactMatch = pool.get(contentKey(file, hunk))?.shift();
+      if (exactMatch) same.push({ previous: exactMatch, next: hunk });
+      else unmatched.push(hunk);
+    }
+  }
+
+  const removed = [...pool.values()].flat();
+  const changed: HunkMatch[] = [];
+  const reformat: HunkMatch[] = [];
+  const added: LiveHunk[] = [];
+
+  for (const hunk of unmatched) {
+    const matchIndex = removed.findIndex(
+      (candidate) => candidate.path === hunk.path && overlapsOldLines(candidate, hunk),
+    );
+    if (matchIndex === -1) {
+      added.push(hunk);
+      continue;
+    }
+
+    const [previousHunk] = removed.splice(matchIndex, 1);
+    if (!previousHunk) continue;
+    const target = squashedContent(previousHunk) === squashedContent(hunk) ? reformat : changed;
+    target.push({ previous: previousHunk, next: hunk });
+  }
+
+  return { same, changed, reformat, added, removed };
+}
+
+type GroupRefreshLookups = {
+  prevLive: readonly LiveHunk[];
+  nextByKey: ReadonlyMap<string, LiveHunk>;
+  nextByPath: ReadonlyMap<string, readonly LiveHunk[]>;
+  addedByPath: ReadonlyMap<string, readonly LiveHunk[]>;
+  changedByPath: ReadonlyMap<string, readonly LiveHunk[]>;
+  reformatByPath: ReadonlyMap<string, readonly LiveHunk[]>;
+  carried: ReadonlyMap<string, CarriedHunk>;
+  editedPaths: ReadonlySet<string>;
+};
+
+function hasGroupChanges(change: GroupRefresh): boolean {
+  return (
+    change.dropped.length > 0 ||
+    change.moved > 0 ||
+    change.changed.length > 0 ||
+    change.reformatted.length > 0 ||
+    change.newHunks.length > 0 ||
+    change.droppedAnchors.focus > 0 ||
+    change.droppedAnchors.notes > 0 ||
+    change.droppedAnchors.fileNotes > 0
+  );
+}
+
+function refreshGroup(
+  group: ReviewGroup,
+  lookups: GroupRefreshLookups,
+): { nextGroup: ReviewGroup; change: GroupRefresh } {
+  const change: GroupRefresh = {
+    id: group.id,
+    dropped: [],
+    moved: 0,
+    changed: [],
+    reformatted: [],
+    newHunks: [],
+    droppedAnchors: { focus: 0, notes: 0, fileNotes: 0 },
+    empty: false,
+  };
+
+  const keptRefs: ReviewHunkRef[] = [];
+  const seenRefs = new Set<string>();
+  const keepRef = (ref: ReviewHunkRef) => {
+    const key = isLocatedHunkRef(ref) ? hunkKey(ref) : formatStoredHunkRef(ref);
+    if (seenRefs.has(key)) return;
+    seenRefs.add(key);
+    keptRefs.push(ref);
+  };
+
+  for (const ref of group.hunkRefs) {
+    if (!isDirHunkRef(ref) && isLockfilePath(ref.path)) {
+      keepRef(ref);
+      continue;
+    }
+
+    if (!isLocatedHunkRef(ref)) {
+      const matchedPaths = [...lookups.nextByPath.keys()].filter((path) =>
+        refCoversPath(ref, path),
+      );
+      if (matchedPaths.length === 0) {
+        change.dropped.push(ref);
+        continue;
+      }
+      keepRef(ref);
+      for (const path of matchedPaths) {
+        change.changed.push(...(lookups.changedByPath.get(path) ?? []));
+        change.reformatted.push(...(lookups.reformatByPath.get(path) ?? []));
+        if (!isDirHunkRef(ref)) {
+          change.newHunks.push(...(lookups.addedByPath.get(path) ?? []));
+        }
+      }
+      continue;
+    }
+
+    const key = hunkKey(ref);
+    if (lookups.carried.has(key)) {
+      const target = lookups.carried.get(key);
+      if (!target) {
+        change.dropped.push(ref);
+        continue;
+      }
+      const nextRef = locatedRef(target.next);
+      if (hunkKey(nextRef) !== key) change.moved++;
+      if (target.kind === "changed") change.changed.push(target.next);
+      else if (target.kind === "reformat") change.reformatted.push(target.next);
+      keepRef(nextRef);
+    } else if (lookups.nextByKey.has(key)) {
+      keepRef(ref);
+    } else {
+      change.dropped.push(ref);
+    }
+  }
+
+  change.empty = keptRefs.length === 0;
+
+  const { focus: _focus, notes: _notes, fileNotes, ...rest } = group;
+  const anchors = carryAnchors(group, lookups.prevLive, lookups.carried);
+  const liveFileNotes = Object.entries(fileNotes ?? {}).filter(([path]) =>
+    lookups.nextByPath.has(path),
+  );
+  // A file note describes the whole file, so it holds only while every hunk of that file is the same.
+  const keptFileNotes = liveFileNotes.filter(([path]) => !lookups.editedPaths.has(path));
+  const droppedFileNotes = liveFileNotes.length - keptFileNotes.length;
+  change.droppedAnchors = { ...anchors.changed, fileNotes: droppedFileNotes };
+
+  const nextGroup: ReviewGroup = {
+    ...rest,
+    ...(anchors.focus.length > 0 ? { focus: anchors.focus } : {}),
+    ...(anchors.notes.length > 0 ? { notes: anchors.notes } : {}),
+    ...(keptFileNotes.length > 0 ? { fileNotes: Object.fromEntries(keptFileNotes) } : {}),
+    hunkRefs: keptRefs,
+  };
+
+  return { nextGroup, change };
+}
+
+function buildUpdateGroup(
+  document: ReviewDocument,
+  uncovered: readonly LiveHunk[],
+  nextByPath: ReadonlyMap<string, readonly LiveHunk[]>,
+): ReviewGroup {
+  const existingIds = new Set(document.groups.map((group) => group.id));
+  let id = "update";
+  for (let suffix = 2; existingIds.has(id); suffix++) {
+    id = `update-${suffix}`;
+  }
+
+  const refs: ReviewHunkRef[] = [];
+  const seen = new Set<string>();
+  for (const hunk of uncovered) {
+    const singleFileHunk = (nextByPath.get(hunk.path)?.length ?? 0) <= 1 && !hunk.oldPath;
+    const ref: ReviewHunkRef = singleFileHunk ? { path: hunk.path } : locatedRef(hunk);
+    const key = formatStoredHunkRef(ref);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    refs.push(ref);
+  }
+
+  const sinceLabel = document.source.headSha
+    ? shortSha(document.source.headSha)
+    : "the last review";
+  const maxOrder = Math.max(-1, ...document.groups.map((group) => group.suggestedOrder));
+
+  return {
+    id,
+    title: "Update",
+    why: draftUpdateWhy(sinceLabel),
+    summary: DRAFT_GROUP_STUB,
+    suggestedOrder: maxOrder + 1,
+    hunkRefs: refs,
+  };
 }
 
 /**
@@ -148,223 +322,138 @@ export function refreshDocument(
   source: ReviewSource,
 ): RefreshResult {
   const delta = matchHunks(previous, next);
+  const prevLive = flattenHunks(previous);
   const nextLive = flattenHunks(next);
+
   const nextByKey = new Map(nextLive.map((hunk) => [hunkKey(hunk), hunk]));
   const nextByPath = groupByPath(nextLive);
   const addedByPath = groupByPath(delta.added);
   const changedByPath = groupByPath(delta.changed.map((match) => match.next));
   const reformatByPath = groupByPath(delta.reformat.map((match) => match.next));
-  const previousLive = flattenHunks(previous);
-  const carried = new Map<string, CarriedHunk>();
-  for (const match of delta.same) {
-    carried.set(hunkKey(match.previous), { next: match.next, kind: "same" });
-  }
-  for (const match of delta.changed) {
-    carried.set(hunkKey(match.previous), { next: match.next, kind: "changed" });
-  }
-  for (const match of delta.reformat) {
-    carried.set(hunkKey(match.previous), { next: match.next, kind: "reformat" });
-  }
-  for (const hunk of delta.removed) {
-    carried.set(hunkKey(hunk), undefined);
-  }
+
+  const carried = new Map<string, CarriedHunk>([
+    ...delta.same.map(
+      (match) => [hunkKey(match.previous), { next: match.next, kind: "same" as const }] as const,
+    ),
+    ...delta.changed.map(
+      (match) => [hunkKey(match.previous), { next: match.next, kind: "changed" as const }] as const,
+    ),
+    ...delta.reformat.map(
+      (match) =>
+        [hunkKey(match.previous), { next: match.next, kind: "reformat" as const }] as const,
+    ),
+    ...delta.removed.map((hunk) => [hunkKey(hunk), undefined] as const),
+  ]);
+
   const editedPaths = new Set(
     [
-      ...[...delta.changed, ...delta.reformat].map((match) => match.next),
+      ...delta.changed.map((match) => match.next),
+      ...delta.reformat.map((match) => match.next),
       ...delta.added,
       ...delta.removed,
     ].map((hunk) => hunk.path),
   );
 
+  const lookups: GroupRefreshLookups = {
+    prevLive,
+    nextByKey,
+    nextByPath,
+    addedByPath,
+    changedByPath,
+    reformatByPath,
+    carried,
+    editedPaths,
+  };
+
   const groups: GroupRefresh[] = [];
   const unchanged: string[] = [];
   const nextGroups = document.groups.map((group) => {
-    const change: GroupRefresh = {
-      id: group.id,
-      dropped: [],
-      moved: 0,
-      changed: [],
-      reformatted: [],
-      newHunks: [],
-      droppedAnchors: { focus: 0, notes: 0, fileNotes: 0 },
-      empty: false,
-    };
-    const refs: ReviewHunkRef[] = [];
-    const seen = new Set<string>();
-    const keep = (ref: ReviewHunkRef): void => {
-      const key = isLocatedHunkRef(ref) ? hunkKey(ref) : formatStoredHunkRef(ref);
-      if (!seen.has(key)) {
-        seen.add(key);
-        refs.push(ref);
-      }
-    };
-    for (const ref of group.hunkRefs) {
-      if (!isDirHunkRef(ref) && isLockfilePath(ref.path)) {
-        keep(ref);
-        continue;
-      }
-      if (!isLocatedHunkRef(ref)) {
-        const paths = [...nextByPath.keys()].filter((path) => refCoversPath(ref, path));
-        if (paths.length === 0) {
-          change.dropped.push(ref);
-          continue;
-        }
-        keep(ref);
-        for (const path of paths) {
-          change.changed.push(...(changedByPath.get(path) ?? []));
-          change.reformatted.push(...(reformatByPath.get(path) ?? []));
-          if (!isDirHunkRef(ref)) {
-            change.newHunks.push(...(addedByPath.get(path) ?? []));
-          }
-        }
-        continue;
-      }
-      const key = hunkKey(ref);
-      if (carried.has(key)) {
-        const to = carried.get(key);
-        if (to === undefined) {
-          change.dropped.push(ref);
-          continue;
-        }
-        const moved = locatedRef(to.next);
-        if (hunkKey(moved) !== key) {
-          change.moved += 1;
-        }
-        if (to.kind === "changed") {
-          change.changed.push(to.next);
-        } else if (to.kind === "reformat") {
-          change.reformatted.push(to.next);
-        }
-        keep(moved);
-        continue;
-      }
-      if (nextByKey.has(key)) {
-        keep(ref);
-      } else {
-        change.dropped.push(ref);
-      }
-    }
-    change.empty = refs.length === 0;
-    const { focus: _focus, notes: _notes, fileNotes, ...rest } = group;
-    const anchors = carryAnchors(group, previousLive, carried);
-    // A file note describes the whole file, so it holds only while every hunk of that file is the same.
-    const liveFileNotes = Object.entries(fileNotes ?? {}).filter(([path]) => nextByPath.has(path));
-    const keptFileNotes = liveFileNotes.filter(([path]) => !editedPaths.has(path));
-    const droppedFileNotes = liveFileNotes.length - keptFileNotes.length;
-    change.droppedAnchors = { ...anchors.changed, fileNotes: droppedFileNotes };
-    if (
-      change.dropped.length > 0 ||
-      change.moved > 0 ||
-      change.changed.length > 0 ||
-      change.reformatted.length > 0 ||
-      change.newHunks.length > 0 ||
-      anchors.changed.focus + anchors.changed.notes + droppedFileNotes > 0
-    ) {
-      groups.push(change);
-    } else {
-      unchanged.push(group.id);
-    }
-    return {
-      ...rest,
-      ...(anchors.focus.length > 0 ? { focus: anchors.focus } : {}),
-      ...(anchors.notes.length > 0 ? { notes: anchors.notes } : {}),
-      ...(keptFileNotes.length > 0 ? { fileNotes: Object.fromEntries(keptFileNotes) } : {}),
-      hunkRefs: refs,
-    };
+    const { nextGroup, change } = refreshGroup(group, lookups);
+    if (hasGroupChanges(change)) groups.push(change);
+    else unchanged.push(group.id);
+    return nextGroup;
   });
 
   const refreshed: ReviewDocument = { ...document, source, groups: nextGroups };
-  // A new hunk under a directory ref goes to update too, so it is read rather than absorbed.
   const coverage = joinCoverage(refreshed, nextLive);
   const addedKeys = new Set(delta.added.map(hunkKey));
-  const uncovered = [
-    ...new Map(
-      [
-        ...coverage.unassigned,
-        ...coverage.groups
-          .flatMap((group) => group.dirHunks)
-          .filter((hunk) => addedKeys.has(hunkKey(hunk))),
-      ].map((hunk) => [hunkKey(hunk), hunk]),
-    ).values(),
-  ];
+  const uncoveredByKey = new Map<string, LiveHunk>();
+  for (const hunk of coverage.unassigned) {
+    uncoveredByKey.set(hunkKey(hunk), hunk);
+  }
+  // A new hunk under a directory ref goes to update too, so it is read rather than absorbed.
+  for (const groupCoverage of coverage.groups) {
+    for (const hunk of groupCoverage.dirHunks) {
+      if (addedKeys.has(hunkKey(hunk))) uncoveredByKey.set(hunkKey(hunk), hunk);
+    }
+  }
+  const uncovered = [...uncoveredByKey.values()];
+
   if (uncovered.length === 0) {
     return { document: refreshed, previous: document.source, delta, groups, unchanged };
   }
-  const update = updateGroup(document, uncovered, nextByPath);
+
+  const updateGroup = buildUpdateGroup(document, uncovered, nextByPath);
   return {
-    document: { ...refreshed, groups: [...nextGroups, update] },
+    document: { ...refreshed, groups: [...nextGroups, updateGroup] },
     previous: document.source,
     delta,
     groups,
     unchanged,
-    update: { id: update.id, hunks: uncovered },
+    update: { id: updateGroup.id, hunks: uncovered },
   };
 }
 
-function updateGroup(
-  document: ReviewDocument,
-  uncovered: LiveHunk[],
-  nextByPath: Map<string, LiveHunk[]>,
-): ReviewGroup {
-  const ids = new Set(document.groups.map((group) => group.id));
-  let id = "update";
-  for (let n = 2; ids.has(id); n += 1) {
-    id = `update-${n}`;
-  }
-  const refs: ReviewHunkRef[] = [];
-  const seen = new Set<string>();
-  for (const hunk of uncovered) {
-    const atPath = nextByPath.get(hunk.path) ?? [];
-    const ref: ReviewHunkRef =
-      atPath.length <= 1 && hunk.oldPath === undefined ? { path: hunk.path } : locatedRef(hunk);
-    const key = formatStoredHunkRef(ref);
-    if (!seen.has(key)) {
-      seen.add(key);
-      refs.push(ref);
-    }
-  }
-  const since = document.source.headSha;
-  return {
-    id,
-    title: "Update",
-    why: draftUpdateWhy(since === undefined ? "the last review" : shortSha(since)),
-    summary: DRAFT_GROUP_STUB,
-    suggestedOrder: Math.max(-1, ...document.groups.map((group) => group.suggestedOrder)) + 1,
-    hunkRefs: refs,
-  };
+const countLabel = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+const shaTransition = (before?: string, after?: string) =>
+  `${shortSha(before ?? "?")} -> ${shortSha(after ?? "?")}`;
+const quoteShell = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+const quoteRef = (value: string) =>
+  /^[A-Za-z0-9._/@^~-]+$/.test(value) ? value : quoteShell(value);
+
+function hunkStatusTag(
+  key: string,
+  sameKeys: ReadonlySet<string>,
+  changedKeys: ReadonlySet<string>,
+  reformatKeys: ReadonlySet<string>,
+): string {
+  if (sameKeys.has(key)) return "same";
+  if (changedKeys.has(key)) return "changed";
+  if (reformatKeys.has(key)) return "reformat";
+  return "new";
 }
 
-function locatedRef(hunk: LiveHunk): LocatedHunkRef {
-  const ref: LocatedHunkRef = {
-    path: hunk.path,
-    oldStart: hunk.oldStart,
-    newStart: hunk.newStart,
-  };
-  if (hunk.oldPath !== undefined) {
-    ref.oldPath = hunk.oldPath;
-  }
-  return ref;
-}
+function formatGroupRefreshLine(group: GroupRefresh, document: ReviewDocument): string {
+  const questionCount = group.empty
+    ? 0
+    : (document.groups.find((item) => item.id === group.id)?.questions?.length ?? 0);
 
-function groupByPath(hunks: LiveHunk[]): Map<string, LiveHunk[]> {
-  const byPath = new Map<string, LiveHunk[]>();
-  for (const hunk of hunks) {
-    const bucket = byPath.get(hunk.path);
-    if (bucket === undefined) {
-      byPath.set(hunk.path, [hunk]);
-    } else {
-      bucket.push(hunk);
-    }
-  }
-  return byPath;
-}
+  let tailNote: string | undefined;
+  if (group.empty) tailNote = "now empty";
+  else if (questionCount > 0) tailNote = `${countLabel(questionCount, "question")} to re-check`;
 
-export type RefreshContext = {
-  /** Subjects of commits in the new head that the previous head did not have. */
-  commits: string[];
-  /** Source ids whose comment pin no longer sits on a live line. */
-  stalePins: string[];
-};
+  const parts = [
+    group.changed.length ? `${countLabel(group.changed.length, "hunk")} changed` : undefined,
+    group.reformatted.length
+      ? `${countLabel(group.reformatted.length, "hunk")} reformatted`
+      : undefined,
+    group.newHunks.length ? countLabel(group.newHunks.length, "new hunk") : undefined,
+    group.droppedAnchors.focus
+      ? `${countLabel(group.droppedAnchors.focus, "focus range")} dropped`
+      : undefined,
+    group.droppedAnchors.notes
+      ? `${countLabel(group.droppedAnchors.notes, "note")} dropped`
+      : undefined,
+    group.droppedAnchors.fileNotes
+      ? `${countLabel(group.droppedAnchors.fileNotes, "file note")} dropped`
+      : undefined,
+    group.dropped.length ? `${countLabel(group.dropped.length, "ref")} gone` : undefined,
+    group.moved ? `${countLabel(group.moved, "ref")} re-pointed` : undefined,
+    tailNote,
+  ];
+
+  return `- ${group.id}: ${parts.filter(Boolean).join(" · ")}`;
+}
 
 /**
  * One line per file that changed since the previous review, plus per-group changes. When `new`
@@ -378,159 +467,117 @@ export function formatRefresh(
   budget = BATCH_CHARS,
 ): string {
   const { previous, document, delta } = result;
-  const source = document.source;
-  const range = source.range ?? `${source.baseRef}...${source.headRef}`;
-  const head = `head ${pair(previous.headSha, source.headSha)}`;
-  const base =
-    previous.baseSha === source.baseSha
-      ? "base unchanged"
-      : `base ${pair(previous.baseSha, source.baseSha)}`;
+  const { source } = document;
 
-  const previousPaths = new Set([
+  const prevPaths = new Set([
     ...delta.same.map((match) => match.previous.path),
     ...delta.changed.map((match) => match.previous.path),
     ...delta.reformat.map((match) => match.previous.path),
     ...delta.removed.map((hunk) => hunk.path),
   ]);
+
   const addedByPath = groupByPath(delta.added);
-  const changedByPath = groupByPath(
-    [...delta.changed, ...delta.reformat].map((match) => match.next),
-  );
+  const changedByPath = groupByPath([
+    ...delta.changed.map((match) => match.next),
+    ...delta.reformat.map((match) => match.next),
+  ]);
   const removedByPath = groupByPath(delta.removed);
+
   const digests = buildDigest(next).files;
-  const gone = [...removedByPath.keys()].filter(
+  const gonePaths = [...removedByPath.keys()].filter(
     (path) => !digests.some((file) => file.path === path),
   );
-  const changed = digests.filter(
+  const changedFiles = digests.filter(
     (file) =>
       addedByPath.has(file.path) || changedByPath.has(file.path) || removedByPath.has(file.path),
   );
-  const fresh = changed.filter((file) => !previousPaths.has(file.path));
-  const edited = changed.length - fresh.length;
-  const same = digests.length - changed.length;
-  const header = [
-    `# Refresh ${range} — ${head} · ${base}`,
-    `# ${count(edited, "file")} changed · ${fresh.length} new · ${gone.length} gone · ${same} same`,
-  ];
-  const lines: string[] = [];
+  const freshFiles = changedFiles.filter((file) => !prevPaths.has(file.path));
 
+  const rangeLabelText = source.range ?? `${source.baseRef}...${source.headRef}`;
+  const baseStatus =
+    previous.baseSha === source.baseSha
+      ? "base unchanged"
+      : `base ${shaTransition(previous.baseSha, source.baseSha)}`;
+  const header = [
+    `# Refresh ${rangeLabelText} — head ${shaTransition(previous.headSha, source.headSha)} · ${baseStatus}`,
+    `# ${countLabel(changedFiles.length - freshFiles.length, "file")} changed · ${freshFiles.length} new · ${gonePaths.length} gone · ${digests.length - changedFiles.length} same`,
+  ];
+
+  const lines: string[] = [];
   if (context.commits.length > 0) {
-    lines.push(`Commits since ${shortSha(previous.headSha ?? "")}:`);
-    lines.push(...context.commits.map((subject) => `- ${subject}`));
+    lines.push(
+      `Commits since ${shortSha(previous.headSha ?? "")}:`,
+      ...context.commits.map((subject) => `- ${subject}`),
+    );
   }
 
   const coverage = joinCoverage(document, flattenHunks(next));
-  const groupsAt = (path: string): string[] =>
-    coverage.groups
-      .filter((group) => group.hunks.some((hunk) => hunk.path === path))
-      .map((group) => group.group.id);
   const sameKeys = new Set(delta.same.map((match) => hunkKey(match.next)));
   const changedKeys = new Set(delta.changed.map((match) => hunkKey(match.next)));
   const reformatKeys = new Set(delta.reformat.map((match) => hunkKey(match.next)));
-  const tag = (key: string): string =>
-    sameKeys.has(key)
-      ? "same"
-      : changedKeys.has(key)
-        ? "changed"
-        : reformatKeys.has(key)
-          ? "reformat"
-          : "new";
-  const wasIn = (path: string): string[] =>
-    result.groups
+
+  if (changedFiles.length > 0 || gonePaths.length > 0) lines.push("Files:");
+
+  for (const file of changedFiles) {
+    const digestKey = (hunk: { oldStart: number; newStart: number }) =>
+      hunkKey({
+        path: file.path,
+        oldPath: file.oldPath,
+        oldStart: hunk.oldStart,
+        newStart: hunk.newStart,
+      });
+
+    const removed = removedByPath.get(file.path) ?? [];
+    const symbols = [
+      ...new Set(
+        file.hunks.filter((hunk) => !sameKeys.has(digestKey(hunk))).flatMap((hunk) => hunk.symbols),
+      ),
+    ];
+    const groupIds = coverage.groups
+      .filter((entry) => entry.hunks.some((hunk) => hunk.path === file.path))
+      .map((entry) => entry.group.id);
+    const isNewFile = !prevPaths.has(file.path);
+
+    const fileParts = [
+      `- ${file.path}`,
+      `${file.status} +${file.added}/-${file.removed}`,
+      file.kind,
+      file.oldPath ? `was ${file.oldPath}` : undefined,
+      isNewFile
+        ? "new"
+        : `hunks: ${file.hunks.map((hunk) => `${hunk.ref} ${hunkStatusTag(digestKey(hunk), sameKeys, changedKeys, reformatKeys)}`).join(", ")}`,
+      !isNewFile && removed.length > 0
+        ? `gone: ${removed.map((hunk) => formatStoredHunkRef(toHunkRef(hunk))).join(", ")}`
+        : undefined,
+      symbols.length > 0 ? `symbols: ${symbols.join(", ")}` : undefined,
+      groupIds.length > 0 ? `in ${groupIds.join(", ")}` : undefined,
+    ];
+    lines.push(fileParts.filter(Boolean).join(" · "));
+  }
+
+  for (const path of gonePaths) {
+    const previousGroupIds = result.groups
       .filter((group) =>
         group.dropped.some((ref) =>
           isDirHunkRef(ref) ? refCoversPath(ref, path) : ref.path === path,
         ),
       )
       .map((group) => group.id);
-
-  if (changed.length > 0 || gone.length > 0) {
-    lines.push("Files:");
-  }
-  for (const file of changed) {
-    const isNew = !previousPaths.has(file.path);
-    const bits = [`- ${file.path}`, `${file.status} +${file.added}/-${file.removed}`, file.kind];
-    if (file.oldPath !== undefined) {
-      bits.push(`was ${file.oldPath}`);
-    }
-    if (isNew) {
-      bits.push("new");
-    } else {
-      bits.push(
-        `hunks: ${file.hunks.map((hunk) => `${hunk.ref} ${tag(digestKey(file, hunk))}`).join(", ")}`,
-      );
-      const removed = removedByPath.get(file.path) ?? [];
-      if (removed.length > 0) {
-        bits.push(
-          `gone: ${removed.map((hunk) => formatStoredHunkRef(toHunkRef(hunk))).join(", ")}`,
-        );
-      }
-    }
-    const symbols = [
-      ...new Set(
-        file.hunks
-          .filter((hunk) => !sameKeys.has(digestKey(file, hunk)))
-          .flatMap((hunk) => hunk.symbols),
-      ),
+    const goneParts = [
+      `- ${path}`,
+      "gone",
+      ...(previousGroupIds.length > 0 ? [`was in ${previousGroupIds.join(", ")}`] : []),
     ];
-    if (symbols.length > 0) {
-      bits.push(`symbols: ${symbols.join(", ")}`);
-    }
-    const groups = groupsAt(file.path);
-    if (groups.length > 0) {
-      bits.push(`in ${groups.join(", ")}`);
-    }
-    lines.push(bits.join(" · "));
-  }
-  for (const path of gone) {
-    const bits = [`- ${path}`, "gone"];
-    const groups = wasIn(path);
-    if (groups.length > 0) {
-      bits.push(`was in ${groups.join(", ")}`);
-    }
-    lines.push(bits.join(" · "));
+    lines.push(goneParts.join(" · "));
   }
 
   lines.push("Groups:");
   for (const group of result.groups) {
-    const bits: string[] = [];
-    if (group.changed.length > 0) {
-      bits.push(`${count(group.changed.length, "hunk")} changed`);
-    }
-    if (group.reformatted.length > 0) {
-      bits.push(`${count(group.reformatted.length, "hunk")} reformatted`);
-    }
-    if (group.newHunks.length > 0) {
-      bits.push(count(group.newHunks.length, "new hunk"));
-    }
-    if (group.droppedAnchors.focus > 0) {
-      bits.push(`${count(group.droppedAnchors.focus, "focus range")} dropped`);
-    }
-    if (group.droppedAnchors.notes > 0) {
-      bits.push(`${count(group.droppedAnchors.notes, "note")} dropped`);
-    }
-    if (group.droppedAnchors.fileNotes > 0) {
-      bits.push(`${count(group.droppedAnchors.fileNotes, "file note")} dropped`);
-    }
-    if (group.dropped.length > 0) {
-      bits.push(`${count(group.dropped.length, "ref")} gone`);
-    }
-    if (group.moved > 0) {
-      bits.push(`${count(group.moved, "ref")} re-pointed`);
-    }
-    if (group.empty) {
-      bits.push("now empty");
-    } else {
-      const questions = document.groups.find((item) => item.id === group.id)?.questions ?? [];
-      if (questions.length > 0) {
-        bits.push(`${count(questions.length, "question")} to re-check`);
-      }
-    }
-    lines.push(`- ${group.id}: ${bits.join(" · ")}`);
+    lines.push(formatGroupRefreshLine(group, document));
   }
-  if (result.update !== undefined) {
+  if (result.update) {
     lines.push(
-      `- ${result.update.id}: draft · ${count(result.update.hunks.length, "uncovered hunk")}`,
+      `- ${result.update.id}: draft · ${countLabel(result.update.hunks.length, "uncovered hunk")}`,
     );
   }
   if (result.unchanged.length > 0) {
@@ -539,137 +586,69 @@ export function formatRefresh(
   if (context.stalePins.length > 0) {
     lines.push(`Pins off a live line: ${context.stalePins.join(", ")}`);
   }
-  const legacy = legacyLookForLine(document);
-  if (legacy !== undefined) {
-    lines.push(legacy);
-  }
-  const deltaEntries = collectDelta(next, delta);
-  if (deltaEntries.length === 0) {
-    return [...header, ...lines].join("\n");
-  }
-  const stats = countDelta(deltaEntries);
-  const inlineRead = `read: inline · ${plural(stats.hunks, "hunk")} in ${plural(stats.files, "file")} · ${plural(stats.changedLines, "changed line")}`;
-  const inlineReport = [...header, inlineRead, ...lines].join("\n");
-  const combined = `${inlineReport}\n\n${formatDeltaBlock(deltaEntries, stats)}`;
-  if (combined.length <= budget) {
-    return combined;
-  }
-  return [...header, ...lines, "", formatDeltaReadTargets(deltaEntries, source)].join("\n");
-}
+  const legacyLine = legacyLookForLine(document);
+  if (legacyLine) lines.push(legacyLine);
 
-type DeltaEntry = {
-  file: DiffFile;
-  hunks: LiveHunk[];
-  wholeFile: boolean;
-};
-
-type DeltaStats = {
-  hunks: number;
-  files: number;
-  changedLines: number;
-};
-
-const SIMPLE_REF = /^[A-Za-z0-9._/@^~-]+$/;
-
-function collectDelta(next: readonly DiffFile[], delta: HunkDelta): DeltaEntry[] {
-  const keys = new Set([
+  const deltaKeys = new Set([
     ...delta.added.map(hunkKey),
     ...delta.changed.map((match) => hunkKey(match.next)),
   ]);
-  if (keys.size === 0) {
-    return [];
-  }
-  const entries: DeltaEntry[] = [];
-  for (const file of next) {
-    if (isLockfilePath(file.path) || file.binary || file.image || file.generated === true) {
-      continue;
-    }
-    const hunks = file.hunks.filter((hunk) => keys.has(hunkKey(hunk)));
-    if (hunks.length === 0) {
-      continue;
-    }
-    entries.push({ file, hunks, wholeFile: hunks.length === file.hunks.length });
-  }
-  return entries;
-}
+  const deltaEntries =
+    deltaKeys.size === 0
+      ? []
+      : next.flatMap((file) => {
+          if (isLockfilePath(file.path) || file.binary || file.image || file.generated) return [];
+          const hunks = file.hunks.filter((hunk) => deltaKeys.has(hunkKey(hunk)));
+          if (hunks.length === 0) return [];
+          return [{ file, hunks, wholeFile: hunks.length === file.hunks.length }];
+        });
 
-function countDelta(entries: readonly DeltaEntry[]): DeltaStats {
-  let hunks = 0;
-  let changedLines = 0;
-  for (const entry of entries) {
-    hunks += entry.hunks.length;
-    for (const hunk of entry.hunks) {
-      for (const line of hunk.lines) {
-        if (line.kind !== "ctx") {
-          changedLines += 1;
-        }
-      }
+  if (deltaEntries.length === 0) return [...header, ...lines].join("\n");
+
+  const hunkCount = deltaEntries.reduce((sum, entry) => sum + entry.hunks.length, 0);
+  const changedLineCount = deltaEntries.reduce(
+    (sum, entry) =>
+      sum +
+      entry.hunks.reduce(
+        (hunkSum, hunk) => hunkSum + hunk.lines.filter((line) => line.kind !== "ctx").length,
+        0,
+      ),
+    0,
+  );
+  const summary = `${plural(hunkCount, "hunk")} in ${plural(deltaEntries.length, "file")} · ${plural(changedLineCount, "changed line")}`;
+  const inlinePatch = [
+    `# Delta · ${summary}`,
+    ...deltaEntries.map((entry) => numberedPatch(entry.file, entry.hunks)),
+    "# End of delta",
+  ].join("\n");
+  const combined = `${[...header, `read: inline · ${summary}`, ...lines].join("\n")}\n\n${inlinePatch}`;
+  if (combined.length <= budget) return combined;
+
+  const flags = deltaEntries.flatMap((entry) => {
+    if (entry.wholeFile && !entry.file.oldPath) {
+      return [`--file ${quoteShell(entry.file.path)}`];
     }
-  }
-  return { hunks, files: entries.length, changedLines };
-}
+    return entry.hunks.map((hunk) => {
+      const normalized =
+        !hunk.oldPath && entry.file.oldPath ? { ...hunk, oldPath: entry.file.oldPath } : hunk;
+      return `--hunk ${quoteShell(formatStoredHunkRef(locatedRef(normalized)))}`;
+    });
+  });
 
-function formatDeltaBlock(entries: readonly DeltaEntry[], stats: DeltaStats): string {
-  const lines = [
-    `# Delta · ${plural(stats.hunks, "hunk")} in ${plural(stats.files, "file")} · ${plural(stats.changedLines, "changed line")}`,
-  ];
-  for (const entry of entries) {
-    lines.push(numberedPatch(entry.file, entry.hunks));
-  }
-  lines.push("# End of delta");
-  return lines.join("\n");
-}
-
-function formatDeltaReadTargets(entries: readonly DeltaEntry[], source: ReviewSource): string {
-  const base = source.baseSha ?? source.baseRef;
-  const head = source.headSha ?? source.headRef;
-  const flags: string[] = [];
-  for (const entry of entries) {
-    if (entry.wholeFile && entry.file.oldPath === undefined) {
-      flags.push(`--file ${quoteShell(entry.file.path)}`);
-      continue;
-    }
-    for (const hunk of entry.hunks) {
-      const ref = locatedRef(
-        hunk.oldPath === undefined && entry.file.oldPath !== undefined
-          ? { ...hunk, oldPath: entry.file.oldPath }
-          : hunk,
-      );
-      flags.push(`--hunk ${quoteShell(formatStoredHunkRef(ref))}`);
-    }
-  }
-  return `read: show --base ${quoteRef(base)} --head ${quoteRef(head)} ${flags.join(" ")}`;
-}
-
-function quoteRef(value: string): string {
-  return SIMPLE_REF.test(value) ? value : quoteShell(value);
-}
-
-function quoteShell(value: string): string {
-  return `'${value.replaceAll("'", "'\\''")}'`;
+  const baseArg = quoteRef(source.baseSha ?? source.baseRef);
+  const headArg = quoteRef(source.headSha ?? source.headRef);
+  return [
+    ...header,
+    ...lines,
+    "",
+    `read: show --base ${baseArg} --head ${headArg} ${flags.join(" ")}`,
+  ].join("\n");
 }
 
 /** Names the groups that still hold the old group lookFor. */
-export function legacyLookForLine(document: ReviewDocument): string | undefined {
-  const ids = document.groups
+export function legacyLookForLine(doc: ReviewDocument): string | undefined {
+  const ids = doc.groups
     .filter((group) => group.legacyLookFor !== undefined)
     .map((group) => group.id);
-  return ids.length === 0 ? undefined : `lookFor to convert to attention: ${ids.join(", ")}`;
-}
-
-function digestKey(file: DigestFile, hunk: DigestFile["hunks"][number]): string {
-  return hunkKey({
-    path: file.path,
-    oldPath: file.oldPath,
-    oldStart: hunk.oldStart,
-    newStart: hunk.newStart,
-  });
-}
-
-function pair(from: string | undefined, to: string | undefined): string {
-  return `${shortSha(from ?? "?")} -> ${shortSha(to ?? "?")}`;
-}
-
-function count(n: number, noun: string): string {
-  return `${n} ${noun}${n === 1 ? "" : "s"}`;
+  return ids.length > 0 ? `lookFor to convert to attention: ${ids.join(", ")}` : undefined;
 }

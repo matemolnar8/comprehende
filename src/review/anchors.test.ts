@@ -7,8 +7,7 @@ import { cmdIndex, cmdValidate } from "../cli/commands.ts";
 import { mixedCoveringDocument, reviewFileBody } from "../test/covering-document.ts";
 import { createExampleRepo } from "../test/example-repo.ts";
 import type { DiffFile, LiveHunk, ReviewDocument, ReviewGroup } from "../schema/types.ts";
-import { anchorErrors, fileNoteErrors } from "./anchors.ts";
-import { joinCoverage } from "./coverage.ts";
+import { anchorErrors, fileNoteErrors, joinCoverage } from "./coverage.ts";
 import { formatRefresh, refreshDocument } from "./refresh.ts";
 
 /** A hunk from diff body lines: " ctx", "+add", "-del". */

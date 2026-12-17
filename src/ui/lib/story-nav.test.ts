@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
-import { storyNav } from "./story-nav.ts";
+import { storyNav } from "./parts.ts";
 
 const cookie = {
   id: "cookie",

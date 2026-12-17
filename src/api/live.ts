@@ -1,56 +1,63 @@
 import { dirname, join } from "node:path";
-import { loadDocument } from "../review/load.ts";
-import { blameFile } from "../git/blame.ts";
 import { blobCacheKey, readBlob, resolveImageBlob, type BlobSpec } from "../git/blob.ts";
 import { fileLanguage, filePatchFromGit, readDiff, readPathDiff, toHunkRef } from "../git/diff.ts";
 import { GitError } from "../git/exec.ts";
-import { listCommits } from "../git/log.ts";
+import { blameFile, listCommits } from "../git/log.ts";
 import { gitCommonDir, pinRange, readRepoIdentity, type PinnedRange } from "../git/repo.ts";
-import { coverReview, coverageErrors, type ReviewCoverage } from "../review/coverage.ts";
+import {
+  commentPinErrors,
+  coverReview,
+  coverageErrors,
+  staleCommentPins,
+  type GroupCoverage,
+  type ReviewCoverage,
+  type StaleCommentPin,
+} from "../review/coverage.ts";
 import {
   buildDigest,
   isMechanicalFile,
   summarizeBuckets,
   type DigestFile,
 } from "../review/digest.ts";
-import { commentPinErrors, staleCommentPins, type StaleCommentPin } from "../review/pins.ts";
-import { matchHunks } from "../review/refresh.ts";
-import { storedDocument } from "../review/write.ts";
+import { loadDocument, storedDocument } from "../review/load.ts";
+import { matchHunks, type HunkDelta } from "../review/refresh.ts";
 import { lineDelta } from "../schema/hunk-meta.ts";
+import { groupsHoldingPath, hunkKey, isDirHunkRef } from "../schema/identity.ts";
 import { isImagePath } from "../schema/image.ts";
 import { isLockfilePath } from "../schema/lockfile.ts";
 import { legacyLookForErrors } from "../schema/review.ts";
 import { groupSourceIds, sourceCitationErrors } from "../schema/source.ts";
-import type { DiffFile, LiveHunk, ReviewDocument } from "../schema/types.ts";
+import type {
+  Attention,
+  DiffFile,
+  LiveHunk,
+  ReviewDocument,
+  ReviewGroup,
+} from "../schema/types.ts";
 import { AGENT_MD_MEDIA_TYPE, agentMd } from "./agent-md.ts";
-import { changesPayload, type CodeChanges } from "./changes.ts";
-import { ApiError } from "./error.ts";
 import { fenceInfos, imageTargets, isMarkdownPath, repositoryPath } from "./markdown.ts";
 import { isSafePath, type ApiResource } from "./paths.ts";
-import type {
-  ApiBlame,
-  ApiChanges,
-  ApiFile,
-  ApiHunk,
-  ApiHunks,
-  ApiGroupFile,
-  ApiReview,
-  FileSide,
-} from "./types.ts";
-import { REVIEW_BUCKETS } from "./types.ts";
 import { loadThemes, type LoadedTheme } from "./theme.ts";
+import {
+  ApiError,
+  REVIEW_BUCKETS,
+  type ApiAttentionChange,
+  type ApiBlame,
+  type ApiChanges,
+  type ApiFile,
+  type ApiGroupChange,
+  type ApiGroupFile,
+  type ApiHunk,
+  type ApiHunks,
+  type ApiListChange,
+  type ApiReview,
+  type ApiTextChanges,
+  type FileKind,
+  type FileSide,
+} from "./types.ts";
 
-export type JsonSnapshot = {
-  encoding: "json";
-  body: unknown;
-};
-
-export type BytesSnapshot = {
-  encoding: "bytes";
-  mediaType: string;
-  body: Uint8Array;
-};
-
+export type JsonSnapshot = { encoding: "json"; body: unknown };
+export type BytesSnapshot = { encoding: "bytes"; mediaType: string; body: Uint8Array };
 export type Snapshot = JsonSnapshot | BytesSnapshot;
 
 /** Optional per-export cache of pre-loaded blobs and shared derived values. */
@@ -60,36 +67,11 @@ export type RenderCache = {
   commonDir?: Promise<string>;
 };
 
-type DiffFileIndex = {
-  byPath: Map<string, DiffFile>;
-  byOldPath: Map<string, DiffFile>;
+export type CodeChanges = {
+  delta: HunkDelta;
+  /** Live hunks of each current group. */
+  groups: ReadonlyMap<string, readonly LiveHunk[]>;
 };
-
-const diffFileIndexes = new WeakMap<readonly DiffFile[], DiffFileIndex>();
-
-function diffFileIndex(files: readonly DiffFile[]): DiffFileIndex {
-  let index = diffFileIndexes.get(files);
-  if (index === undefined) {
-    const byPath = new Map<string, DiffFile>();
-    const byOldPath = new Map<string, DiffFile>();
-    for (const file of files) {
-      if (!byPath.has(file.path)) {
-        byPath.set(file.path, file);
-      }
-      if (file.oldPath !== undefined && !byOldPath.has(file.oldPath)) {
-        byOldPath.set(file.oldPath, file);
-      }
-    }
-    index = { byPath, byOldPath };
-    diffFileIndexes.set(files, index);
-  }
-  return index;
-}
-
-function lookupDiffFile(files: readonly DiffFile[], path: string): DiffFile | undefined {
-  const index = diffFileIndex(files);
-  return index.byPath.get(path) ?? index.byOldPath.get(path);
-}
 
 export type ReviewContext = {
   cwd: string;
@@ -105,6 +87,76 @@ export type ReviewContext = {
   commits: ApiReview["commits"];
   themes: LoadedTheme[];
 };
+
+type FileIndex = {
+  byPath: Map<string, DiffFile>;
+  byOld: Map<string, DiffFile>;
+};
+
+const diffIndexes = new WeakMap<readonly DiffFile[], FileIndex>();
+
+function indexFiles(files: readonly DiffFile[]): FileIndex {
+  const cached = diffIndexes.get(files);
+  if (cached) return cached;
+
+  const byPath = new Map<string, DiffFile>();
+  const byOld = new Map<string, DiffFile>();
+
+  for (const file of files) {
+    if (!byPath.has(file.path)) byPath.set(file.path, file);
+    if (file.oldPath && !byOld.has(file.oldPath)) byOld.set(file.oldPath, file);
+  }
+
+  const index = { byPath, byOld };
+  diffIndexes.set(files, index);
+  return index;
+}
+
+function lookupFile(files: readonly DiffFile[], path: string): DiffFile | undefined {
+  const index = indexFiles(files);
+  return index.byPath.get(path) ?? index.byOld.get(path);
+}
+
+function sidesFor(file: DiffFile): FileSide[] {
+  if (file.status === "added") return ["new"];
+  if (file.status === "deleted") return ["old"];
+  return ["old", "new"];
+}
+
+function lockfileFiles(files: readonly DiffFile[]): DiffFile[] {
+  return files.filter((file) => isLockfilePath(file.path) && !file.binary && !file.image);
+}
+
+function serializeHunk(hunk: LiveHunk): ApiHunk {
+  return {
+    ...toHunkRef(hunk),
+    header: hunk.header,
+    language: fileLanguage(hunk.path),
+    lines: hunk.lines,
+  };
+}
+
+async function loadRepoAndThemes(cwd: string) {
+  const repo = await readRepoIdentity(cwd);
+  const themes = await loadThemes(repo.root);
+  return { repo, themes };
+}
+
+/** A hosted document copied for refresh names a file that only existed where it was written. */
+async function loadPreviousDocument(
+  data: string | ReviewDocument,
+  document: ReviewDocument,
+): Promise<ReviewDocument | undefined> {
+  if (typeof data !== "string" || !document.previous) return undefined;
+
+  const previousPath = join(dirname(data), document.previous);
+  try {
+    return await loadDocument(previousPath);
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
+    throw error;
+  }
+}
 
 export async function pinReviewSource(
   cwd: string,
@@ -122,20 +174,20 @@ export async function openReview(
 ): Promise<ReviewContext> {
   const document = typeof data === "string" ? await loadDocument(data) : data;
   const range = pin ?? (await pinRange(cwd, document.source.baseRef, document.source.headRef));
+
   // Independent git reads run together: one git spawn costs about 100 ms on Windows.
   const [{ files, coverage }, pins, commits, { repo, themes }, previous] = await Promise.all([
     coverReview(cwd, document, range, { generated: true }),
     staleCommentPins(cwd, document, range),
     listCommits(cwd, range.baseSha, range.headSha),
-    readRepoIdentity(cwd).then(async (repo) => ({ repo, themes: await loadThemes(repo.root) })),
-    typeof data === "string" && document.previous !== undefined
-      ? loadPrevious(join(dirname(data), document.previous))
-      : undefined,
+    loadRepoAndThemes(cwd),
+    loadPreviousDocument(data, document),
   ]);
+
   return {
     cwd,
     document,
-    ...(previous === undefined ? {} : { previous }),
+    ...(previous ? { previous } : {}),
     repo,
     resolved: {
       baseRef: document.source.baseRef,
@@ -153,53 +205,76 @@ export async function openReview(
   };
 }
 
-/** A hosted document copied for refresh names a file that only existed where it was written. */
-async function loadPrevious(path: string): Promise<ReviewDocument | undefined> {
-  try {
-    return await loadDocument(path);
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
-      return undefined;
-    }
-    throw error;
-  }
+function isSkippableGroup(
+  paths: readonly string[],
+  digestByPath: ReadonlyMap<string, DigestFile>,
+): boolean {
+  if (paths.length === 0) return false;
+
+  const files = paths
+    .map((path) => digestByPath.get(path))
+    .filter((file): file is DigestFile => file !== undefined);
+  if (files.length !== paths.length) return false;
+
+  if (files.every((file) => isLockfilePath(file.path) || isMechanicalFile(file))) return true;
+  if (files.every((file) => file.mirrorOf !== undefined)) return true;
+
+  if (files.length < 2 || !files.some((file) => file.mirrorOf !== undefined)) return false;
+  const mirrorOrigins = new Set(files.map((file) => file.mirrorOf ?? file.path));
+  return mirrorOrigins.size === 1;
 }
 
-async function reviewChanges(ctx: ReviewContext): Promise<ApiChanges | undefined> {
-  if (ctx.previous === undefined) {
-    return undefined;
-  }
-  return changesPayload(ctx.previous, ctx.document, await codeChanges(ctx, ctx.previous));
+function compareGroupOrder(left: ReviewGroup, right: ReviewGroup): number {
+  return left.suggestedOrder - right.suggestedOrder || left.id.localeCompare(right.id);
 }
 
-async function codeChanges(
-  ctx: ReviewContext,
-  previous: ReviewDocument,
-): Promise<CodeChanges | undefined> {
-  const { baseSha, headSha } = previous.source;
-  if (baseSha === undefined || headSha === undefined) {
-    return undefined;
-  }
-  let before: readonly DiffFile[];
-  try {
-    before = await readDiff(ctx.cwd, baseSha, headSha);
-  } catch (error) {
-    if (error instanceof GitError) {
-      return undefined;
-    }
-    throw error;
-  }
+function serializeReviewGroup(
+  covered: GroupCoverage,
+  digestByPath: ReadonlyMap<string, DigestFile>,
+): ApiReview["groups"][number] {
+  const { group, hunks, stale } = covered;
+  const delta = lineDelta(hunks.flatMap((hunk) => hunk.lines));
+  const groupFiles = [...new Set(hunks.map((hunk) => hunk.path))];
+
   return {
-    delta: matchHunks(before, ctx.files),
-    groups: new Map(ctx.coverage.groups.map((group) => [group.group.id, group.hunks])),
+    id: group.id,
+    title: group.title,
+    why: group.why,
+    summary: group.summary,
+    ...(group.attention ? { attention: group.attention } : {}),
+    questions: group.questions ?? [],
+    dependsOn: group.dependsOn ?? [],
+    part: group.part,
+    sources: groupSourceIds(group),
+    suggestedOrder: group.suggestedOrder,
+    hunkCount: hunks.length,
+    staleCount: stale.length,
+    added: delta.added,
+    removed: delta.removed,
+    skippable: isSkippableGroup(groupFiles, digestByPath),
+    files: groupFiles,
   };
 }
 
 export function reviewPayload(ctx: ReviewContext): ApiReview {
-  const { document, repo, resolved, files, coverage, staleCommentPins, commits, themes } = ctx;
+  const {
+    document,
+    repo,
+    resolved,
+    files,
+    coverage,
+    staleCommentPins: pins,
+    commits,
+    themes,
+  } = ctx;
+
   const lockfiles = lockfileFiles(files);
   const digest = buildDigest(files);
-  const digestByPath = new Map(digest.files.map((item) => [item.path, item]));
+  const digestByPath = new Map(digest.files.map((entry) => [entry.path, entry]));
+  const sortedGroups = coverage.groups
+    .slice()
+    .sort((left, right) => compareGroupOrder(left.group, right.group));
+
   return {
     document: storedDocument(document),
     repo,
@@ -209,66 +284,32 @@ export function reviewPayload(ctx: ReviewContext): ApiReview {
       assignedHunks: coverage.assignedHunks,
       unassignedCount: coverage.unassigned.length,
       staleCount: coverage.stale.length,
-      staleSourceCount: staleCommentPins.length,
+      staleSourceCount: pins.length,
     },
-    groups: coverage.groups
-      .slice()
-      .sort(
-        (a, b) =>
-          a.group.suggestedOrder - b.group.suggestedOrder || a.group.id.localeCompare(b.group.id),
-      )
-      .map((group) => {
-        const { added, removed } = hunksLineDelta(group.hunks);
-        const groupFiles = uniquePaths(group.hunks);
-        return {
-          id: group.group.id,
-          title: group.group.title,
-          why: group.group.why,
-          summary: group.group.summary,
-          ...(group.group.attention === undefined ? {} : { attention: group.group.attention }),
-          questions: group.group.questions ?? [],
-          dependsOn: group.group.dependsOn ?? [],
-          part: group.group.part,
-          sources: groupSourceIds(group.group),
-          suggestedOrder: group.group.suggestedOrder,
-          hunkCount: group.hunks.length,
-          staleCount: group.stale.length,
-          added,
-          removed,
-          skippable: isSkippableGroup(groupFiles, digestByPath),
-          files: groupFiles,
-        };
-      }),
+    groups: sortedGroups.map((entry) => serializeReviewGroup(entry, digestByPath)),
     buckets: summarizeBuckets(digest.files),
     unassigned: {
       hunkCount: coverage.unassigned.length,
-      files: uniquePaths(coverage.unassigned),
+      files: [...new Set(coverage.unassigned.map((hunk) => hunk.path))],
     },
     lockfiles: {
       fileCount: lockfiles.length,
       files: lockfiles.map((file) => file.path),
     },
     stale: coverage.stale,
-    staleSources: staleCommentPins,
-    files: files.map((file) => {
-      const entry: ApiReview["files"][number] = {
-        path: file.path,
-        status: file.status,
-        binary: file.binary,
-        image: file.image,
-        hunkCount: file.hunks.length,
-      };
-      if (file.oldPath !== undefined) {
-        entry.oldPath = file.oldPath;
-      }
-      if (file.relocation !== undefined) {
-        entry.relocation = file.relocation;
-      }
-      return entry;
-    }),
+    staleSources: pins,
+    files: files.map((file) => ({
+      path: file.path,
+      ...(file.oldPath ? { oldPath: file.oldPath } : {}),
+      ...(file.relocation ? { relocation: file.relocation } : {}),
+      status: file.status,
+      binary: file.binary,
+      image: file.image,
+      hunkCount: file.hunks.length,
+    })),
     skipped: files
       .filter((file) => file.binary && !file.image)
-      .map((file) => ({ path: file.path, reason: "binary" })),
+      .map((file) => ({ path: file.path, reason: "binary" as const })),
     commits,
     themes: themes.map(({ source, theme }) => ({ source, theme })),
   };
@@ -283,21 +324,129 @@ export function reviewProblems(ctx: ReviewContext): string[] {
   ];
 }
 
-export function hunksPayload(ctx: ReviewContext, groupId: string): ApiHunks {
-  if (groupId === "") {
-    throw new ApiError(400, "missing group");
+function groupFileKind(file: DiffFile, isLockfile: boolean): FileKind {
+  if (file.image) return "image";
+  if (isLockfile) return "lockfile";
+  return "text";
+}
+
+function groupFilePatch(
+  file: DiffFile,
+  fileHunks: LiveHunk[],
+  isLockfile: boolean,
+  deferLockfile: boolean,
+): string {
+  if (deferLockfile && isLockfile) return "";
+  if (file.image) return file.headerPatch;
+  return filePatchFromGit(file, fileHunks);
+}
+
+function serializeGroupFile(
+  file: DiffFile,
+  fileHunks: LiveHunk[],
+  deferLockfile: boolean,
+): ApiGroupFile {
+  const isLockfile = isLockfilePath(file.path) && !file.binary && !file.image;
+
+  return {
+    path: file.path,
+    ...(file.oldPath ? { oldPath: file.oldPath } : {}),
+    ...(file.relocation ? { relocation: file.relocation } : {}),
+    ...(file.added !== undefined ? { added: file.added } : {}),
+    ...(file.removed !== undefined ? { removed: file.removed } : {}),
+    kind: groupFileKind(file, isLockfile),
+    status: file.status,
+    patch: groupFilePatch(file, fileHunks, isLockfile, deferLockfile),
+    complete: file.hunks.length === fileHunks.length,
+    hunks: fileHunks.map(serializeHunk),
+  };
+}
+
+function serializeGroup(files: readonly DiffFile[], hunks: LiveHunk[]): ApiHunks {
+  const { byPath } = indexFiles(files);
+  const grouped = new Map<string, { file: DiffFile; hunks: LiveHunk[] }>();
+
+  for (const hunk of hunks) {
+    const existing = grouped.get(hunk.path);
+    if (existing) {
+      existing.hunks.push(hunk);
+      continue;
+    }
+
+    const file = byPath.get(hunk.path);
+    if (file) grouped.set(hunk.path, { file, hunks: [hunk] });
   }
+
+  return {
+    hunks: hunks.map(serializeHunk),
+    files: [...grouped.values()].map(({ file, hunks: fileHunks }) =>
+      serializeGroupFile(file, fileHunks, true),
+    ),
+  };
+}
+
+export function hunksPayload(ctx: ReviewContext, groupId: string): ApiHunks {
+  if (!groupId) throw new ApiError(400, "missing group");
+
   if (groupId === REVIEW_BUCKETS.unassigned) {
     return serializeGroup(ctx.files, ctx.coverage.unassigned);
   }
   if (groupId === REVIEW_BUCKETS.lockfiles) {
-    return serializeLockfiles(ctx.files);
+    return {
+      hunks: [],
+      files: lockfileFiles(ctx.files).map((file) => serializeGroupFile(file, [], true)),
+    };
   }
-  const group = ctx.coverage.groups.find((item) => item.group.id === groupId);
-  if (group === undefined) {
-    throw new ApiError(404, `unknown group "${groupId}"`);
-  }
+
+  const group = ctx.coverage.groups.find((entry) => entry.group.id === groupId);
+  if (!group) throw new ApiError(404, `unknown group "${groupId}"`);
+
   return serializeGroup(ctx.files, group.hunks);
+}
+
+function resolveSidePath(file: DiffFile | undefined, path: string, side: FileSide): string {
+  if (!file) return path;
+  if (side === "old") return file.oldPath ?? file.path;
+  return file.path;
+}
+
+function resolveSide(
+  ctx: ReviewContext,
+  path: string,
+  side: FileSide,
+  required: boolean,
+): BlobSpec {
+  const file = lookupFile(ctx.files, path);
+  if (required && !file) throw new ApiError(404, `path is not in the live diff: ${path}`);
+
+  if (file) {
+    if (side === "old" && file.status === "added") {
+      throw new ApiError(404, "file did not exist on the base side");
+    }
+    if (side === "new" && file.status === "deleted") {
+      throw new ApiError(404, "file does not exist on the head side");
+    }
+  }
+
+  return {
+    ref: side === "old" ? ctx.mergeBaseSha : ctx.resolved.headSha,
+    path: resolveSidePath(file, path, side),
+  };
+}
+
+async function readCachedBlob(
+  cwd: string,
+  ref: string,
+  path: string,
+  blobs?: Map<string, Buffer | undefined>,
+): Promise<Buffer> {
+  const key = blobCacheKey(ref, path);
+  if (blobs?.has(key)) {
+    const cached = blobs.get(key);
+    if (!cached) throw new Error(`blob not found: ${ref}:${path}`);
+    return cached;
+  }
+  return readBlob(cwd, ref, path);
 }
 
 export async function filePayload(
@@ -306,15 +455,15 @@ export async function filePayload(
   side: FileSide,
   cache?: RenderCache,
 ): Promise<ApiFile> {
-  const { ref, path: lookup } = resolveSideLookup(ctx, path, side, true);
+  const { ref, path: resolvedPath } = resolveSide(ctx, path, side, true);
   try {
-    const bytes = await readCachedBlob(ctx.cwd, ref, lookup, cache?.blobs);
+    const blob = await readCachedBlob(ctx.cwd, ref, resolvedPath, cache?.blobs);
     return {
-      path: lookup,
+      path: resolvedPath,
       ref,
       side,
-      content: bytes.toString("utf8"),
-      language: fileLanguage(lookup),
+      content: blob.toString("utf8"),
+      language: fileLanguage(resolvedPath),
     };
   } catch (error) {
     throw new ApiError(404, error instanceof Error ? error.message : "file not found");
@@ -326,10 +475,10 @@ export async function blamePayload(
   path: string,
   side: FileSide,
 ): Promise<ApiBlame> {
-  const { ref, path: lookup } = resolveSideLookup(ctx, path, side, true);
+  const { ref, path: resolvedPath } = resolveSide(ctx, path, side, true);
   try {
-    const lines = await blameFile(ctx.cwd, ref, lookup);
-    return { path: lookup, ref, side, lines };
+    const lines = await blameFile(ctx.cwd, ref, resolvedPath);
+    return { path: resolvedPath, ref, side, lines };
   } catch (error) {
     throw new ApiError(404, error instanceof Error ? error.message : "blame not available");
   }
@@ -341,24 +490,25 @@ export async function imagePayload(
   side: FileSide,
   cache?: RenderCache,
 ): Promise<BytesSnapshot> {
-  if (!isImagePath(path)) {
-    throw new ApiError(404, "path is not an image");
-  }
+  if (!isImagePath(path)) throw new ApiError(404, "path is not an image");
+
   // An image outside the diff is read at the same commits: a changed Markdown file can show it.
-  const { ref, path: lookup } = resolveSideLookup(ctx, path, side, false);
+  const { ref, path: resolvedPath } = resolveSide(ctx, path, side, false);
+  const getCommonDir = () => {
+    if (!cache) return gitCommonDir(ctx.cwd);
+    cache.commonDir ??= gitCommonDir(ctx.cwd);
+    return cache.commonDir;
+  };
+
   try {
-    const raw = await readCachedBlob(ctx.cwd, ref, lookup, cache?.blobs);
-    const blob = await resolveImageBlob(ctx.cwd, lookup, raw, () =>
-      cachedCommonDir(ctx.cwd, cache),
-    );
-    if (!blob.ok) {
-      throw new ApiError(404, `Git LFS object sha256:${blob.oid} is not in this clone`);
+    const rawBlob = await readCachedBlob(ctx.cwd, ref, resolvedPath, cache?.blobs);
+    const resolved = await resolveImageBlob(ctx.cwd, resolvedPath, rawBlob, getCommonDir);
+    if (!resolved.ok) {
+      throw new ApiError(404, `Git LFS object sha256:${resolved.oid} is not in this clone`);
     }
-    return { encoding: "bytes", mediaType: blob.mediaType, body: blob.bytes };
+    return { encoding: "bytes", mediaType: resolved.mediaType, body: resolved.bytes };
   } catch (error) {
-    if (error instanceof ApiError) {
-      throw error;
-    }
+    if (error instanceof ApiError) throw error;
     throw new ApiError(404, error instanceof Error ? error.message : "image not found");
   }
 }
@@ -367,14 +517,63 @@ export function resourceBlobSpec(ctx: ReviewContext, resource: ApiResource): Blo
   if (resource.kind !== "file" && (resource.kind !== "image" || !isImagePath(resource.path))) {
     return undefined;
   }
+
   try {
-    return resolveSideLookup(ctx, resource.path, resource.side, resource.kind === "file");
+    return resolveSide(ctx, resource.path, resource.side, resource.kind === "file");
   } catch (error) {
-    if (error instanceof ApiError) {
-      return undefined;
-    }
+    if (error instanceof ApiError) return undefined;
     throw error;
   }
+}
+
+async function renderReviewResource(ctx: ReviewContext, review: ApiReview): Promise<JsonSnapshot> {
+  if (!ctx.previous) return { encoding: "json", body: review };
+
+  let codeChanges: CodeChanges | undefined;
+  if (ctx.previous.source.baseSha && ctx.previous.source.headSha) {
+    try {
+      const previousFiles = await readDiff(
+        ctx.cwd,
+        ctx.previous.source.baseSha,
+        ctx.previous.source.headSha,
+      );
+      codeChanges = {
+        delta: matchHunks(previousFiles, ctx.files),
+        groups: new Map(ctx.coverage.groups.map((entry) => [entry.group.id, entry.hunks])),
+      };
+    } catch (error) {
+      if (!(error instanceof GitError)) throw error;
+    }
+  }
+
+  return {
+    encoding: "json",
+    body: { ...review, changes: changesPayload(ctx.previous, ctx.document, codeChanges) },
+  };
+}
+
+async function renderPatchResource(ctx: ReviewContext, path: string): Promise<JsonSnapshot> {
+  const file = lookupFile(ctx.files, path);
+  if (!file) throw new ApiError(404, `path is not in the live diff: ${path}`);
+  if (!isLockfilePath(file.path) || file.binary || file.image) {
+    throw new ApiError(404, "path is not a deferred lockfile");
+  }
+
+  let liveFile: DiffFile | undefined;
+  try {
+    liveFile = await readPathDiff(
+      ctx.cwd,
+      ctx.resolved.baseSha,
+      ctx.resolved.headSha,
+      file.path,
+      file.oldPath,
+    );
+  } catch (error) {
+    throw new ApiError(404, error instanceof Error ? error.message : "diff not available");
+  }
+
+  if (!liveFile) throw new ApiError(404, `no live diff for ${path}`);
+  return { encoding: "json", body: serializeGroupFile(liveFile, liveFile.hunks, false) };
 }
 
 export async function renderResource(
@@ -382,33 +581,46 @@ export async function renderResource(
   resource: ApiResource,
   cache?: RenderCache,
 ): Promise<Snapshot> {
+  const getReview = () => {
+    if (!cache) return reviewPayload(ctx);
+    cache.review ??= reviewPayload(ctx);
+    return cache.review;
+  };
+
   switch (resource.kind) {
-    case "review": {
-      const changes = await reviewChanges(ctx);
-      const body = cachedReviewPayload(ctx, cache);
-      return { encoding: "json", body: changes === undefined ? body : { ...body, changes } };
-    }
+    case "review":
+      return renderReviewResource(ctx, getReview());
+
     case "agent-md": {
-      const body = agentMd(cachedReviewPayload(ctx, cache), resource);
+      const body = agentMd(getReview(), resource);
       if (body === null) {
-        const id = resource.target === "group" ? resource.group : "overview";
-        throw new ApiError(404, `unknown group "${id}"`);
+        const label = resource.target === "group" ? resource.group : "overview";
+        throw new ApiError(404, `unknown group "${label}"`);
       }
-      return { encoding: "bytes", mediaType: AGENT_MD_MEDIA_TYPE, body: Buffer.from(body, "utf8") };
+      return {
+        encoding: "bytes",
+        mediaType: AGENT_MD_MEDIA_TYPE,
+        body: Buffer.from(body, "utf8"),
+      };
     }
+
     case "hunks":
       return { encoding: "json", body: hunksPayload(ctx, resource.group) };
+
     case "file":
       return {
         encoding: "json",
         body: await filePayload(ctx, resource.path, resource.side, cache),
       };
+
     case "blame":
       return { encoding: "json", body: await blamePayload(ctx, resource.path, resource.side) };
+
     case "image":
       return imagePayload(ctx, resource.path, resource.side, cache);
+
     case "patch":
-      return { encoding: "json", body: await patchPayload(ctx, resource.path) };
+      return renderPatchResource(ctx, resource.path);
   }
 }
 
@@ -418,11 +630,12 @@ export function listResources(ctx: ReviewContext): ApiResource[] {
     { kind: "agent-md", target: "overview" },
     { kind: "hunks", group: REVIEW_BUCKETS.unassigned },
     { kind: "hunks", group: REVIEW_BUCKETS.lockfiles },
+    ...ctx.document.groups.flatMap((group): ApiResource[] => [
+      { kind: "hunks", group: group.id },
+      { kind: "agent-md", target: "group", group: group.id },
+    ]),
   ];
-  for (const group of ctx.document.groups) {
-    resources.push({ kind: "hunks", group: group.id });
-    resources.push({ kind: "agent-md", target: "group", group: group.id });
-  }
+
   for (const file of ctx.files) {
     if (file.image) {
       for (const side of sidesFor(file)) {
@@ -430,14 +643,19 @@ export function listResources(ctx: ReviewContext): ApiResource[] {
       }
       continue;
     }
+
     if (isLockfilePath(file.path) && !file.binary) {
       resources.push({ kind: "patch", path: file.path });
     }
+
     for (const side of sidesFor(file)) {
-      resources.push({ kind: "file", path: file.path, side });
-      resources.push({ kind: "blame", path: file.path, side });
+      resources.push(
+        { kind: "file", path: file.path, side },
+        { kind: "blame", path: file.path, side },
+      );
     }
   }
+
   return resources;
 }
 
@@ -451,265 +669,232 @@ export async function markdownAssets(
 ): Promise<{ fences: string[]; images: ApiResource[] }> {
   const fences = new Set<string>();
   const images = new Map<string, ApiResource>();
+
   for (const file of ctx.files) {
-    if (file.binary || !isMarkdownPath(file.path)) {
-      continue;
-    }
+    if (file.binary || !isMarkdownPath(file.path)) continue;
+
     for (const side of sidesFor(file)) {
       let payload: ApiFile;
       try {
         payload = await filePayload(ctx, file.path, side, cache);
       } catch (error) {
-        if (isUnavailableSnapshot(error)) {
-          continue;
-        }
+        if (isUnavailableSnapshot(error)) continue;
         throw error;
       }
-      for (const info of fenceInfos(payload.content)) {
-        fences.add(info);
-      }
+
+      for (const info of fenceInfos(payload.content)) fences.add(info);
+
       for (const target of imageTargets(payload.content)) {
-        const path = repositoryPath(target, payload.path);
-        if (path !== undefined && isImagePath(path) && isSafePath(path)) {
-          images.set(`${side}:${path}`, { kind: "image", path, side });
+        const repoPath = repositoryPath(target, payload.path);
+        if (repoPath && isImagePath(repoPath) && isSafePath(repoPath)) {
+          images.set(`${side}:${repoPath}`, { kind: "image", path: repoPath, side });
         }
       }
     }
   }
+
   return { fences: [...fences], images: [...images.values()] };
 }
 
-function sidesFor(file: DiffFile): FileSide[] {
-  if (file.status === "added") {
-    return ["new"];
-  }
-  if (file.status === "deleted") {
-    return ["old"];
-  }
-  return ["old", "new"];
+function emptyListChange(): ApiListChange {
+  return { added: [], removed: [] };
 }
 
-function serializeGroup(files: readonly DiffFile[], hunks: LiveHunk[]): ApiHunks {
-  const { byPath } = diffFileIndex(files);
-  const grouped = new Map<string, { file: DiffFile; hunks: LiveHunk[] }>();
-  for (const hunk of hunks) {
-    const existing = grouped.get(hunk.path);
-    if (existing !== undefined) {
-      existing.hunks.push(hunk);
-      continue;
-    }
-    const file = byPath.get(hunk.path);
-    if (file === undefined) {
-      continue;
-    }
-    grouped.set(hunk.path, { file, hunks: [hunk] });
-  }
-  const serializedFiles = [...grouped.values()].map(({ file, hunks: fileHunks }) =>
-    serializeGroupFile(file, fileHunks, true),
-  );
-  return { hunks: hunks.map(serializeHunk), files: serializedFiles };
-}
-
-function serializeLockfiles(files: readonly DiffFile[]): ApiHunks {
-  const serializedFiles = lockfileFiles(files).map((file) => serializeGroupFile(file, [], true));
-  return { hunks: [], files: serializedFiles };
-}
-
-function lockfileFiles(files: readonly DiffFile[]): DiffFile[] {
-  return files.filter((file) => isLockfilePath(file.path) && !file.binary && !file.image);
-}
-
-async function patchPayload(ctx: ReviewContext, path: string): Promise<ApiGroupFile> {
-  const file = findFile(ctx.files, path);
-  if (!isLockfilePath(file.path) || file.binary || file.image) {
-    throw new ApiError(404, "path is not a deferred lockfile");
-  }
-  const live = await readPathDiffSafe(ctx, file.path, file.oldPath);
-  if (live === undefined) {
-    throw new ApiError(404, `no live diff for ${path}`);
-  }
-  return serializeGroupFile(live, live.hunks, false);
-}
-
-async function readPathDiffSafe(
-  ctx: ReviewContext,
-  path: string,
-  oldPath?: string,
-): Promise<DiffFile | undefined> {
-  try {
-    return await readPathDiff(ctx.cwd, ctx.resolved.baseSha, ctx.resolved.headSha, path, oldPath);
-  } catch (error) {
-    throw new ApiError(404, error instanceof Error ? error.message : "diff not available");
-  }
-}
-
-function serializeGroupFile(
-  file: DiffFile,
-  fileHunks: LiveHunk[],
-  deferLockfile: boolean,
-): ApiGroupFile {
-  const lockfile = isLockfilePath(file.path) && !file.binary && !file.image;
-  const deferred = deferLockfile && lockfile;
-  const next: ApiGroupFile = {
-    path: file.path,
-    kind: file.image ? "image" : lockfile ? "lockfile" : "text",
-    status: file.status,
-    patch: deferred ? "" : file.image ? file.headerPatch : filePatchFromGit(file, fileHunks),
-    complete: file.hunks.length === fileHunks.length,
-    hunks: fileHunks.map(serializeHunk),
-  };
-  if (file.oldPath !== undefined) {
-    next.oldPath = file.oldPath;
-  }
-  if (file.relocation !== undefined) {
-    next.relocation = file.relocation;
-  }
-  if (file.added !== undefined) {
-    next.added = file.added;
-  }
-  if (file.removed !== undefined) {
-    next.removed = file.removed;
-  }
-  return next;
-}
-
-function serializeHunk(hunk: LiveHunk): ApiHunk {
+function diffStringLists(
+  before: readonly string[] = [],
+  after: readonly string[] = [],
+): ApiListChange {
+  const beforeSet = new Set(before);
+  const afterSet = new Set(after);
   return {
-    ...toHunkRef(hunk),
-    header: hunk.header,
-    language: fileLanguage(hunk.path),
-    lines: hunk.lines,
+    added: [...afterSet].filter((item) => !beforeSet.has(item)),
+    removed: [...beforeSet].filter((item) => !afterSet.has(item)),
   };
 }
 
-function findFile(files: readonly DiffFile[], path: string): DiffFile {
-  const file = lookupDiffFile(files, path);
-  if (file === undefined) {
-    throw new ApiError(404, `path is not in the live diff: ${path}`);
+function diffTextFields(
+  before: { title?: string; summary?: string; why?: string },
+  after: { title?: string; summary?: string; why?: string },
+): ApiTextChanges {
+  const changes: ApiTextChanges = {};
+  for (const field of ["title", "summary", "why"] as const) {
+    const beforeValue = before[field] ?? "";
+    const afterValue = after[field] ?? "";
+    if (beforeValue !== afterValue) {
+      changes[field] = { before: beforeValue, after: afterValue };
+    }
   }
-  return file;
+  return changes;
 }
 
-function resolveSideLookup(
-  ctx: ReviewContext,
-  path: string,
-  side: FileSide,
-  required: boolean,
-): BlobSpec {
-  const file = required ? findFile(ctx.files, path) : lookupDiffFile(ctx.files, path);
-  if (file !== undefined) {
-    assertSideExists(file, side);
+function diffAttention(before?: Attention, after?: Attention): ApiAttentionChange | undefined {
+  if (!after) {
+    return before ? { before, after: null } : undefined;
   }
-  const lookup =
-    file === undefined ? path : side === "old" ? (file.oldPath ?? file.path) : file.path;
-  const ref = side === "old" ? ctx.mergeBaseSha : ctx.resolved.headSha;
-  return { ref, path: lookup };
-}
-
-function sideExists(file: DiffFile, side: FileSide): boolean {
-  return !(
-    (side === "old" && file.status === "added") ||
-    (side === "new" && file.status === "deleted")
-  );
-}
-
-function assertSideExists(file: DiffFile, side: FileSide): void {
-  if (!sideExists(file, side)) {
-    throw new ApiError(
-      404,
-      side === "old"
-        ? "file did not exist on the base side"
-        : "file does not exist on the head side",
-    );
+  if (before?.kind === after.kind && before.note === after.note) {
+    return undefined;
   }
+  return { before: before ?? null, after };
 }
 
-function cachedReviewPayload(ctx: ReviewContext, cache?: RenderCache): ApiReview {
-  if (cache === undefined) {
-    return reviewPayload(ctx);
-  }
-  cache.review ??= reviewPayload(ctx);
-  return cache.review;
+function sortReviewGroups(groups: readonly ReviewGroup[]): ReviewGroup[] {
+  return groups.slice().sort(compareGroupOrder);
 }
 
-function cachedCommonDir(cwd: string, cache?: RenderCache): Promise<string> {
-  if (cache === undefined) {
-    return gitCommonDir(cwd);
-  }
-  cache.commonDir ??= gitCommonDir(cwd);
-  return cache.commonDir;
+function hunkKeySet(hunks: readonly LiveHunk[]): Set<string> {
+  return new Set(hunks.map(hunkKey));
 }
 
-async function readCachedBlob(
-  cwd: string,
-  ref: string,
-  path: string,
-  blobs?: Map<string, Buffer | undefined>,
-): Promise<Buffer> {
-  if (blobs !== undefined) {
-    const key = blobCacheKey(ref, path);
-    if (blobs.has(key)) {
-      const cached = blobs.get(key);
-      if (cached === undefined) {
-        throw new Error(`blob not found: ${ref}:${path}`);
+/** A directory ref lists the live paths it holds: the ones `groupsHoldingPath` gives this group. */
+function resolveGroupPaths(
+  group: ReviewGroup,
+  document: ReviewDocument,
+  liveHunks?: readonly LiveHunk[],
+): string[] {
+  const livePaths = liveHunks ? [...new Set(liveHunks.map((hunk) => hunk.path))] : undefined;
+  const resolved = new Set<string>();
+
+  for (const ref of group.hunkRefs) {
+    if (!isDirHunkRef(ref)) {
+      resolved.add(ref.path);
+      continue;
+    }
+
+    if (!livePaths) {
+      resolved.add(ref.dir);
+      continue;
+    }
+
+    for (const path of livePaths) {
+      if (path.startsWith(ref.dir) && groupsHoldingPath(document.groups, path).includes(group)) {
+        resolved.add(path);
       }
-      return cached;
     }
   }
-  return readBlob(cwd, ref, path);
+
+  return [...resolved];
 }
 
-function uniquePaths(hunks: LiveHunk[]): string[] {
-  return [...new Set(hunks.map((hunk) => hunk.path))];
-}
-
-function hunksLineDelta(hunks: readonly LiveHunk[]): { added: number; removed: number } {
-  let added = 0;
-  let removed = 0;
-  for (const hunk of hunks) {
-    const delta = lineDelta(hunk.lines);
-    added += delta.added;
-    removed += delta.removed;
-  }
-  return { added, removed };
-}
-
-function isSkippableGroup(
-  paths: readonly string[],
-  digestByPath: ReadonlyMap<string, DigestFile>,
-): boolean {
-  if (paths.length === 0) {
-    return false;
-  }
-  const files = paths
-    .map((path) => digestByPath.get(path))
-    .filter((file): file is DigestFile => file !== undefined);
-  if (files.length !== paths.length) {
-    return false;
-  }
-  if (files.every((file) => isLockfilePath(file.path) || isMechanicalFile(file))) {
+function hasGroupChanged(change: ApiGroupChange): boolean {
+  if (change.state === "added") return true;
+  if (Object.keys(change.text).length > 0) return true;
+  if (change.attention) return true;
+  if (change.questions.added.length > 0 || change.questions.removed.length > 0) return true;
+  if (change.files.added.length > 0 || change.files.removed.length > 0) return true;
+  if (change.hunks && change.hunks.new + change.hunks.changed + change.hunks.reformat > 0) {
     return true;
-  }
-  if (files.every((file) => file.mirrorOf !== undefined)) {
-    return true;
-  }
-  if (files.length >= 2) {
-    const roots = new Set(files.map((file) => file.mirrorOf ?? file.path));
-    if (roots.size === 1 && files.some((file) => file.mirrorOf !== undefined)) {
-      return true;
-    }
   }
   return false;
 }
 
-export function snapshotJson(body: unknown): string {
-  return `${JSON.stringify(body)}\n`;
+/** Compare a review with the one it was refreshed from. Groups match by id. */
+export function changesPayload(
+  previous: ReviewDocument,
+  current: ReviewDocument,
+  code: CodeChanges | undefined,
+): ApiChanges {
+  const delta = code?.delta;
+  const hunkSets = delta
+    ? {
+        added: hunkKeySet(delta.added),
+        changed: hunkKeySet(delta.changed.map((match) => match.next)),
+        reformat: hunkKeySet(delta.reformat.map((match) => match.next)),
+      }
+    : undefined;
+
+  const matched = delta ? [...delta.same, ...delta.changed, ...delta.reformat] : [];
+  const liveBefore = delta
+    ? [...matched.map((match) => match.previous), ...delta.removed]
+    : undefined;
+  const liveAfter = delta ? [...matched.map((match) => match.next), ...delta.added] : undefined;
+
+  const previousGroups = new Map(previous.groups.map((group) => [group.id, group]));
+  const currentGroupIds = new Set(current.groups.map((group) => group.id));
+  const groups: ApiGroupChange[] = [];
+
+  for (const group of sortReviewGroups(current.groups)) {
+    const previousGroup = previousGroups.get(group.id);
+    const uniqueHunkKeys = code ? [...hunkKeySet(code.groups.get(group.id) ?? [])] : undefined;
+    const hunks =
+      uniqueHunkKeys && hunkSets
+        ? {
+            new: uniqueHunkKeys.filter((key) => hunkSets.added.has(key)).length,
+            changed: uniqueHunkKeys.filter((key) => hunkSets.changed.has(key)).length,
+            reformat: uniqueHunkKeys.filter((key) => hunkSets.reformat.has(key)).length,
+          }
+        : undefined;
+
+    const attention = diffAttention(previousGroup?.attention, group.attention);
+    const files = previousGroup
+      ? diffStringLists(
+          resolveGroupPaths(previousGroup, previous, liveBefore),
+          resolveGroupPaths(group, current, liveAfter),
+        )
+      : emptyListChange();
+
+    const groupChange: ApiGroupChange = {
+      id: group.id,
+      state: previousGroup ? "kept" : "added",
+      title: group.title,
+      text: previousGroup ? diffTextFields(previousGroup, group) : {},
+      ...(attention ? { attention } : {}),
+      questions: diffStringLists(previousGroup?.questions, group.questions),
+      files,
+      ...(hunks ? { hunks } : {}),
+    };
+
+    if (hasGroupChanged(groupChange)) groups.push(groupChange);
+  }
+
+  for (const group of sortReviewGroups(previous.groups)) {
+    if (currentGroupIds.has(group.id)) continue;
+    groups.push({
+      id: group.id,
+      state: "removed",
+      title: group.title,
+      text: {},
+      questions: emptyListChange(),
+      files: emptyListChange(),
+    });
+  }
+
+  const previousSources = new Map(
+    (previous.sources ?? []).map((source) => [source.id, source.label]),
+  );
+  const currentSources = new Map(
+    (current.sources ?? []).map((source) => [source.id, source.label]),
+  );
+
+  return {
+    since: { baseSha: previous.source.baseSha, headSha: previous.source.headSha },
+    text: diffTextFields(previous, current),
+    lookFor: diffStringLists(previous.lookFor, current.lookFor),
+    sources: {
+      added: [...currentSources]
+        .filter(([id]) => !previousSources.has(id))
+        .map(([, label]) => label),
+      removed: [...previousSources]
+        .filter(([id]) => !currentSources.has(id))
+        .map(([, label]) => label),
+    },
+    groups,
+    ...(delta
+      ? {
+          hunks: {
+            new: delta.added.length,
+            changed: delta.changed.length,
+            reformat: delta.reformat.length,
+            gone: delta.removed.length,
+          },
+        }
+      : {}),
+  };
 }
+
+export const snapshotJson = (body: unknown) => `${JSON.stringify(body)}\n`;
 
 /** 404 (and transient git failures) mean the live object moved. Skip it in export. 400 is a bad request, not a skip. */
 export function isUnavailableSnapshot(error: unknown): boolean {
-  if (error instanceof ApiError) {
-    return error.status === 404;
-  }
+  if (error instanceof ApiError) return error.status === 404;
   return error instanceof GitError;
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
-import { recolorTheme } from "./syntax-theme.ts";
+import { recolorTheme } from "./theme.ts";
 
 describe("recolorTheme", () => {
   it("repaints each rule once from its original colour and keeps numbers coloured", () => {

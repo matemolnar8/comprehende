@@ -17,53 +17,66 @@ export function partSummary(
   listed: readonly { name: string; summary: string }[] | undefined,
   name: string | undefined,
 ): string | undefined {
-  if (name === undefined) {
-    return undefined;
-  }
-  return listed?.find((item) => item.name === name)?.summary;
+  return name === undefined ? undefined : listed?.find((part) => part.name === name)?.summary;
 }
 
 export function groupParts(groups: readonly PartGroup[]): Part[] {
   const byId = new Map(groups.map((group, index) => [group.id, { group, index }] as const));
-  const named = groups.some((group) => group.part !== undefined);
-  if (!named) {
-    return [
-      {
-        colorIndex: 0,
-        groupIds: sortIds(
-          groups.map((group) => group.id),
-          byId,
-        ),
-      },
-    ];
+  const orderOf = (id: string) => {
+    const entry = byId.get(id);
+    return entry?.group.suggestedOrder ?? entry?.index ?? 0;
+  };
+  const sortIds = (ids: string[]) => {
+    const idSet = new Set(ids);
+    const remaining = new Set(ids);
+    const indegree = new Map(
+      ids.map((id) => [
+        id,
+        (byId.get(id)?.group.dependsOn ?? []).filter((dep) => idSet.has(dep)).length,
+      ]),
+    );
+    const byOrder = (a: string, b: string) => orderOf(a) - orderOf(b) || a.localeCompare(b);
+    const out: string[] = [];
+    while (remaining.size > 0) {
+      const pick = [...remaining].filter((id) => (indegree.get(id) ?? 0) === 0).sort(byOrder)[0];
+      if (pick === undefined) {
+        out.push(...[...remaining].sort(byOrder));
+        break;
+      }
+      out.push(pick);
+      remaining.delete(pick);
+      for (const id of remaining) {
+        if ((byId.get(id)?.group.dependsOn ?? []).includes(pick)) {
+          indegree.set(id, Math.max(0, (indegree.get(id) ?? 1) - 1));
+        }
+      }
+    }
+    return out;
+  };
+  if (!groups.some((group) => group.part !== undefined)) {
+    return [{ colorIndex: 0, groupIds: sortIds(groups.map((group) => group.id)) }];
   }
-
   const buckets = new Map<string, string[]>();
   for (const group of groups) {
     const key = group.part ?? `\0${group.id}`;
-    const bucket = buckets.get(key) ?? [];
-    bucket.push(group.id);
-    buckets.set(key, bucket);
+    const list = buckets.get(key) ?? [];
+    list.push(group.id);
+    buckets.set(key, list);
   }
-
-  const parts = [...buckets.entries()].map(([key, groupIds]) => {
-    const ids = sortIds(groupIds, byId);
-    return {
-      title: key.startsWith("\0") ? undefined : key,
-      groupIds: ids,
-      minOrder: Math.min(
-        ...groupIds.map((id) => {
-          const entry = byId.get(id);
-          return suggestedOrder(entry?.group, entry?.index ?? 0);
-        }),
-      ),
-      sortKey: ids[0] ?? "",
-    };
-  });
-  parts.sort(
-    (a, b) => a.minOrder - b.minOrder || (a.title ?? a.sortKey).localeCompare(b.title ?? b.sortKey),
-  );
-
+  const parts = [...buckets.entries()]
+    .map(([key, groupIds]) => {
+      const ids = sortIds(groupIds);
+      return {
+        title: key.startsWith("\0") ? undefined : key,
+        groupIds: ids,
+        minOrder: Math.min(...groupIds.map(orderOf)),
+        sortKey: ids[0] ?? "",
+      };
+    })
+    .sort(
+      (a, b) =>
+        a.minOrder - b.minOrder || (a.title ?? a.sortKey).localeCompare(b.title ?? b.sortKey),
+    );
   return parts.map((part, index) => ({
     colorIndex: index % PART_PALETTE_SIZE,
     groupIds: part.groupIds,
@@ -72,26 +85,14 @@ export function groupParts(groups: readonly PartGroup[]): Part[] {
 }
 
 export function groupOrderIndex(parts: readonly Part[], id: string): number {
-  let index = 0;
-  for (const part of parts) {
-    for (const groupId of part.groupIds) {
-      index += 1;
-      if (groupId === id) {
-        return index;
-      }
-    }
-  }
-  return 0;
+  const index = parts.flatMap((part) => part.groupIds).indexOf(id);
+  return index === -1 ? 0 : index + 1;
 }
 
 export function colorIndexByGroupId(parts: readonly Part[]): Map<string, number> {
-  const map = new Map<string, number>();
-  for (const part of parts) {
-    for (const id of part.groupIds) {
-      map.set(id, part.colorIndex);
-    }
-  }
-  return map;
+  return new Map(
+    parts.flatMap((part) => part.groupIds.map((id) => [id, part.colorIndex] as const)),
+  );
 }
 
 export function partColor(colorIndex: number): string {
@@ -102,42 +103,22 @@ export function isMixedReview(parts: readonly Part[]): boolean {
   return parts.length > 1;
 }
 
-function suggestedOrder(group: PartGroup | undefined, index: number): number {
-  return group?.suggestedOrder ?? index;
-}
+export type StoryGroup = { id: string; title: string; dependsOn?: readonly string[] };
+export type StoryHop = { id: string; title: string };
+export type StoryNav = { dependsOn: StoryHop[]; dependents: StoryHop[] };
 
-function sortIds(ids: string[], byId: Map<string, { group: PartGroup; index: number }>): string[] {
-  const idSet = new Set(ids);
-  const remaining = new Set(ids);
-  const indegree = new Map<string, number>();
-  for (const id of ids) {
-    const deps = (byId.get(id)?.group.dependsOn ?? []).filter((dep) => idSet.has(dep));
-    indegree.set(id, deps.length);
-  }
-  const result: string[] = [];
-  const byOrder = (a: string, b: string): number => {
-    const left = byId.get(a);
-    const right = byId.get(b);
-    return (
-      suggestedOrder(left?.group, left?.index ?? 0) -
-        suggestedOrder(right?.group, right?.index ?? 0) || a.localeCompare(b)
-    );
+export function storyNav(groups: readonly StoryGroup[], groupId: string): StoryNav {
+  const byId = new Map(groups.map((group) => [group.id, group]));
+  const group = byId.get(groupId);
+  if (group === undefined) return { dependsOn: [], dependents: [] };
+  const hop = (id: string) => {
+    const found = byId.get(id);
+    return found === undefined ? [] : [{ id, title: found.title }];
   };
-
-  while (remaining.size > 0) {
-    const ready = [...remaining].filter((id) => (indegree.get(id) ?? 0) === 0).sort(byOrder);
-    const pick = ready[0];
-    if (pick === undefined) {
-      result.push(...[...remaining].sort(byOrder));
-      break;
-    }
-    result.push(pick);
-    remaining.delete(pick);
-    for (const id of remaining) {
-      if ((byId.get(id)?.group.dependsOn ?? []).includes(pick)) {
-        indegree.set(id, Math.max(0, (indegree.get(id) ?? 1) - 1));
-      }
-    }
-  }
-  return result;
+  return {
+    dependsOn: (group.dependsOn ?? []).flatMap(hop),
+    dependents: groups.flatMap((candidate) =>
+      (candidate.dependsOn ?? []).includes(groupId) ? hop(candidate.id) : [],
+    ),
+  };
 }

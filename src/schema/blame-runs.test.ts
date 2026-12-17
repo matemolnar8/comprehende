@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
-import { groupBlameRuns } from "./blame-runs.ts";
+import { groupBlameRuns } from "./hunk-meta.ts";
 
 describe("groupBlameRuns", () => {
   it("collapses consecutive lines from the same commit", () => {

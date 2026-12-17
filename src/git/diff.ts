@@ -9,24 +9,165 @@ import type {
   Relocation,
   ReviewSource,
 } from "../schema/types.ts";
+import { generatedPaths } from "./blob.ts";
 import { git } from "./exec.ts";
-import { generatedPaths } from "./generated.ts";
 import { markMovedLines } from "./moved.ts";
-import {
-  parseNameStatus,
-  parseNumstat,
-  type NameStatusEntry,
-  type NumstatEntry,
-} from "./name-status.ts";
-import { readQuotedGitPath, unquoteGitPath } from "./quote.ts";
 import { assertSafePath, rangeLabel, resolveCommitPair } from "./repo.ts";
 
 const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
+const FULL_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+const DIFF_ARGS = [
+  "diff",
+  "--find-renames",
+  "--find-copies",
+  "-U3",
+  "--no-color",
+  "--no-ext-diff",
+  "--end-of-options",
+];
 
-export type ReadDiffOptions = {
-  moved?: boolean;
-  generated?: boolean;
+const C_ESCAPES: Record<string, number> = {
+  a: 7,
+  b: 8,
+  t: 9,
+  n: 10,
+  v: 11,
+  f: 12,
+  r: 13,
+  '"': 34,
+  "\\": 92,
 };
+
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder();
+const DIFF_CACHE_LIMIT = 4;
+const diffCache = new Map<string, Promise<readonly DiffFile[]>>();
+
+export type ReadDiffOptions = { moved?: boolean; generated?: boolean };
+
+export type NameStatusEntry = {
+  status: FileStatus;
+  path: string;
+  oldPath?: string;
+  /** Similarity index from `R075` / `C100`. */
+  similarity?: number;
+  /** True when the status letter is `C` (copy), not `R` (rename). */
+  copy?: boolean;
+};
+
+export type NumstatEntry = {
+  path: string;
+  oldPath?: string;
+  added: number | null;
+  removed: number | null;
+};
+
+/**
+ * Reads the C-style quoted path that starts at `text[start]`, as git writes it for names with `"`,
+ * a backslash, or control characters. Octal escapes are raw bytes, so `\303\251` is UTF-8 "é".
+ */
+export function readQuotedGitPath(
+  text: string,
+  start = 0,
+): { path: string; end: number } | undefined {
+  if (text[start] !== '"') return undefined;
+  const bytes: number[] = [];
+
+  for (let i = start + 1; i < text.length;) {
+    const char = String.fromCodePoint(text.codePointAt(i) ?? 0);
+    if (char === '"') {
+      return { path: textDecoder.decode(new Uint8Array(bytes)), end: i + 1 };
+    }
+    if (char !== "\\") {
+      bytes.push(...textEncoder.encode(char));
+      i += char.length;
+      continue;
+    }
+
+    const octal = /^[0-3][0-7]{2}/.exec(text.slice(i + 1, i + 4));
+    if (octal) {
+      bytes.push(Number.parseInt(octal[0], 8));
+      i += 4;
+      continue;
+    }
+
+    const escaped = C_ESCAPES[text[i + 1] ?? ""];
+    if (escaped === undefined) return undefined;
+    bytes.push(escaped);
+    i += 2;
+  }
+
+  return undefined;
+}
+
+/** A path from a git diff header line: quoted as a whole, or as is. */
+export function unquoteGitPath(raw: string): string {
+  const quoted = readQuotedGitPath(raw);
+  return quoted && quoted.end === raw.length ? quoted.path : raw;
+}
+
+function statusFromCode(code: string): FileStatus {
+  if (code.startsWith("A")) return "added";
+  if (code.startsWith("D")) return "deleted";
+  return "modified";
+}
+
+export function parseNameStatus(stdout: string): NameStatusEntry[] {
+  const parts = stdout.split("\0").filter(Boolean);
+  const entries: NameStatusEntry[] = [];
+
+  for (let i = 0; i < parts.length;) {
+    const code = parts[i++];
+    if (!code) break;
+
+    if (code.startsWith("R") || code.startsWith("C")) {
+      const oldPath = parts[i++];
+      const path = parts[i++];
+      if (!oldPath || !path) break;
+      const score = /^[RC](\d+)/.exec(code)?.[1];
+      entries.push({
+        status: "renamed",
+        path,
+        oldPath,
+        ...(score ? { similarity: Number(score) } : {}),
+        ...(code.startsWith("C") ? { copy: true } : {}),
+      });
+    } else {
+      const path = parts[i++];
+      if (!path) break;
+      entries.push({ status: statusFromCode(code), path });
+    }
+  }
+
+  return entries;
+}
+
+/** Git `--numstat -z`: `added\tdeleted\tpath\0`, or `added\tdeleted\t\0old\0new\0` for a rename. */
+export function parseNumstat(stdout: string): Map<string, NumstatEntry> {
+  const parts = stdout.split("\0");
+  const stats = new Map<string, NumstatEntry>();
+
+  for (let i = 0; i < parts.length;) {
+    const field = parts[i++];
+    if (!field) continue;
+
+    const match = /^(-|\d+)\t(-|\d+)\t(.*)$/.exec(field);
+    if (!match?.[1] || !match[2] || match[3] === undefined) break;
+
+    const added = match[1] === "-" ? null : Number(match[1]);
+    const removed = match[2] === "-" ? null : Number(match[2]);
+    if (match[3]) {
+      stats.set(match[3], { path: match[3], added, removed });
+    } else {
+      const oldPath = parts[i++];
+      const path = parts[i++];
+      if (!oldPath || !path) break;
+      stats.set(path, { path, oldPath, added, removed });
+    }
+  }
+
+  return stats;
+}
 
 export async function resolveSource(
   cwd: string,
@@ -41,10 +182,6 @@ export async function resolveSource(
   };
 }
 
-const FULL_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
-const DIFF_CACHE_LIMIT = 4;
-const diffCache = new Map<string, Promise<readonly DiffFile[]>>();
-
 /**
  * A diff between two commit SHAs never changes, and `serve` asks for the same pinned pair on every
  * request. With hundreds of binaries, rename and copy detection costs about a second per call.
@@ -56,159 +193,173 @@ export function readDiff(
   headRef: string,
   options?: ReadDiffOptions,
 ): Promise<readonly DiffFile[]> {
-  const moved = options?.moved ?? true;
-  const generated = options?.generated ?? true;
-  const resolvedOptions = { moved, generated };
+  const resolvedOptions: Required<ReadDiffOptions> = {
+    moved: options?.moved ?? true,
+    generated: options?.generated ?? true,
+  };
   if (!FULL_SHA.test(baseRef) || !FULL_SHA.test(headRef)) {
-    return readDiffUncached(cwd, baseRef, headRef, resolvedOptions);
+    return resolveCommitPair(cwd, baseRef, headRef).then(([baseSha, headSha]) =>
+      readDiffAt(cwd, baseSha, headSha, resolvedOptions),
+    );
   }
-  const key = `${cwd}\0${baseRef}\0${headRef}\0${moved ? 1 : 0}\0${generated ? 1 : 0}`;
+
+  const key = `${cwd}\0${baseRef}\0${headRef}\0${resolvedOptions.moved ? 1 : 0}\0${resolvedOptions.generated ? 1 : 0}`;
   const cached = diffCache.get(key);
-  if (cached !== undefined) {
+  if (cached) {
     diffCache.delete(key);
     diffCache.set(key, cached);
     return cached;
   }
+
   const read = readDiffAt(cwd, baseRef, headRef, resolvedOptions);
   diffCache.set(key, read);
   read.catch(() => {
-    if (diffCache.get(key) === read) {
-      diffCache.delete(key);
-    }
+    if (diffCache.get(key) === read) diffCache.delete(key);
   });
   if (diffCache.size > DIFF_CACHE_LIMIT) {
-    const leastRecent = diffCache.keys().next().value;
-    if (leastRecent !== undefined) {
-      diffCache.delete(leastRecent);
-    }
+    const oldestKey = diffCache.keys().next().value;
+    if (oldestKey !== undefined) diffCache.delete(oldestKey);
   }
   return read;
 }
 
-async function readDiffUncached(
+function buildLockfileStub(entry: NameStatusEntry, stat: NumstatEntry | undefined): DiffFile {
+  const counts =
+    stat !== undefined && stat.added !== null && stat.removed !== null
+      ? { added: stat.added, removed: stat.removed }
+      : undefined;
+  return {
+    path: entry.path,
+    ...(entry.oldPath ? { oldPath: entry.oldPath } : {}),
+    status: entry.status,
+    binary: counts === undefined,
+    image: false,
+    headerPatch: "",
+    patch: "",
+    hunks: [],
+    ...(entry.status === "renamed" && entry.oldPath
+      ? {
+          relocation: {
+            kind: entry.copy ? ("copy" as const) : ("rename" as const),
+            ...(entry.similarity !== undefined ? { similarity: entry.similarity } : {}),
+          },
+        }
+      : {}),
+    ...counts,
+  };
+}
+
+function mergeLockfileStubs(
+  entries: readonly NameStatusEntry[],
+  lockEntries: readonly NameStatusEntry[],
+  parsed: readonly DiffFile[],
+  numstatOut: string,
+): DiffFile[] {
+  const stats = parseNumstat(numstatOut);
+  const byPath = new Map(parsed.map((file) => [file.path, file]));
+  const stubs = new Map(
+    lockEntries.map((entry) => [entry.path, buildLockfileStub(entry, stats.get(entry.path))]),
+  );
+
+  const merged: DiffFile[] = [];
+  const seen = new Set<string>();
+  for (const entry of entries) {
+    const file = stubs.get(entry.path) ?? byPath.get(entry.path);
+    if (!file || seen.has(file.path)) continue;
+    seen.add(file.path);
+    merged.push(file);
+  }
+  for (const file of parsed) {
+    if (!seen.has(file.path)) merged.push(file);
+  }
+  return merged;
+}
+
+async function readDiffAt(
   cwd: string,
   baseRef: string,
   headRef: string,
   options: Required<ReadDiffOptions>,
 ): Promise<DiffFile[]> {
-  const [baseSha, headSha] = await resolveCommitPair(cwd, baseRef, headRef);
-  return readDiffAt(cwd, baseSha, headSha, options);
-}
-
-/** Diff endpoints the caller already resolved. */
-async function readDiffAt(
-  cwd: string,
-  baseRef: string,
-  headRef: string,
-  options: Required<ReadDiffOptions> = { moved: true, generated: true },
-): Promise<DiffFile[]> {
   const range = `${baseRef}...${headRef}`;
-  const changedPaths = (
-    await git(cwd, ["diff", "--no-renames", "--name-only", "-z", "--end-of-options", range])
-  )
-    .split("\0")
-    .filter((path) => path !== "");
-  if (changedPaths.length === 0) {
-    return [];
-  }
-
-  const diffArgs = [
+  const nameOnlyOutput = await git(cwd, [
     "diff",
-    "--find-renames",
-    "--find-copies",
-    "-U3",
-    "--no-color",
-    "--no-ext-diff",
+    "--no-renames",
+    "--name-only",
+    "-z",
     "--end-of-options",
     range,
-  ];
-  const hasLockfile = changedPaths.some((path) => isLockfilePath(path));
+  ]);
+  const changed = nameOnlyOutput.split("\0").filter(Boolean);
+  if (changed.length === 0) return [];
+
   let entries: NameStatusEntry[] = [];
-  let lockEntries: NameStatusEntry[] = [];
-  if (hasLockfile) {
-    entries = parseNameStatus(
-      await git(cwd, [
-        "diff",
-        "--find-renames",
-        "--find-copies",
-        "--name-status",
-        "-z",
-        "--end-of-options",
-        range,
-      ]),
-    );
-    lockEntries = entries.filter((entry) => isLockfilePath(entry.path));
-  }
-
-  if (lockEntries.length === 0) {
-    const files = classifyDiffFiles(parseUnifiedDiff(await git(cwd, diffArgs))).filter(
-      (file) => !isLockfilePath(file.path),
-    );
-    if (options.moved) {
-      markMovedLines(files);
-    }
-    if (options.generated) {
-      await markGenerated(cwd, headRef, files);
-    }
-    return files;
-  }
-
-  const excludes = [
-    ...new Set(
-      lockEntries.flatMap((entry) => {
-        const paths = [`:(exclude)${entry.path}`];
-        if (entry.oldPath !== undefined) {
-          paths.push(`:(exclude)${entry.oldPath}`);
-        }
-        return paths;
-      }),
-    ),
-  ];
-  diffArgs.push("--", ".", ...excludes);
-
-  const [diffStdout, numstatStdout] = await Promise.all([
-    git(cwd, diffArgs),
-    git(cwd, [
+  if (changed.some(isLockfilePath)) {
+    const nameStatusOutput = await git(cwd, [
       "diff",
       "--find-renames",
       "--find-copies",
-      "--numstat",
+      "--name-status",
       "-z",
       "--end-of-options",
       range,
-      "--",
-      ...lockEntries.map((entry) => entry.path),
-    ]),
-  ]);
-  const files = classifyDiffFiles(parseUnifiedDiff(diffStdout)).filter(
+    ]);
+    entries = parseNameStatus(nameStatusOutput);
+  }
+
+  const lockEntries = entries.filter((entry) => isLockfilePath(entry.path));
+  const excludes = [
+    ...new Set(
+      lockEntries.flatMap((entry) => [
+        `:(exclude)${entry.path}`,
+        ...(entry.oldPath ? [`:(exclude)${entry.oldPath}`] : []),
+      ]),
+    ),
+  ];
+
+  const diffArgs = [...DIFF_ARGS, range, ...(excludes.length > 0 ? ["--", ".", ...excludes] : [])];
+  const numstatPromise =
+    lockEntries.length > 0
+      ? git(cwd, [
+          "diff",
+          "--find-renames",
+          "--find-copies",
+          "--numstat",
+          "-z",
+          "--end-of-options",
+          range,
+          "--",
+          ...lockEntries.map((entry) => entry.path),
+        ])
+      : Promise.resolve("");
+
+  const [diffOutput, numstatOutput] = await Promise.all([git(cwd, diffArgs), numstatPromise]);
+  const parsed = classifyDiffFiles(parseUnifiedDiff(diffOutput)).filter(
     (file) => !isLockfilePath(file.path),
   );
-  const stats = parseNumstat(numstatStdout);
-  const stubs = lockEntries.map((entry) => lockfileDiffFile(entry, stats.get(entry.path)));
-  const merged = mergeDiffFiles(entries, files, stubs);
-  if (options.moved) {
-    markMovedLines(merged);
-  }
-  if (options.generated) {
-    await markGenerated(cwd, headRef, merged);
-  }
-  return merged;
-}
 
-async function markGenerated(cwd: string, headRef: string, files: DiffFile[]): Promise<void> {
-  const candidates = files.filter(
-    (file) => !file.binary && file.status !== "deleted" && !isLockfilePath(file.path),
-  );
-  const generated = await generatedPaths(
-    cwd,
-    headRef,
-    candidates.map((file) => file.path),
-  );
-  for (const file of candidates) {
-    if (generated.has(file.path)) {
-      file.generated = true;
+  const files =
+    lockEntries.length === 0
+      ? parsed
+      : mergeLockfileStubs(entries, lockEntries, parsed, numstatOutput);
+
+  if (options.moved) markMovedLines(files);
+
+  if (options.generated) {
+    const candidates = files.filter(
+      (file) => !file.binary && file.status !== "deleted" && !isLockfilePath(file.path),
+    );
+    const generated = await generatedPaths(
+      cwd,
+      headRef,
+      candidates.map((file) => file.path),
+    );
+    for (const file of candidates) {
+      if (generated.has(file.path)) file.generated = true;
     }
   }
+
+  return files;
 }
 
 export async function readPathDiff(
@@ -220,63 +371,41 @@ export async function readPathDiff(
   options?: Pick<ReadDiffOptions, "moved">,
 ): Promise<DiffFile | undefined> {
   assertSafePath(path);
-  if (oldPath !== undefined) {
-    assertSafePath(oldPath);
-  }
+  if (oldPath !== undefined) assertSafePath(oldPath);
+
   const [baseSha, headSha] =
     FULL_SHA.test(baseRef) && FULL_SHA.test(headRef)
       ? [baseRef, headRef]
       : await resolveCommitPair(cwd, baseRef, headRef);
-  const paths = oldPath !== undefined && oldPath !== path ? [oldPath, path] : [path];
-  const stdout = await git(cwd, [
-    "diff",
-    "--find-renames",
-    "--find-copies",
-    "-U3",
-    "--no-color",
-    "--no-ext-diff",
-    "--end-of-options",
-    `${baseSha}...${headSha}`,
-    "--",
-    ...paths,
-  ]);
-  const files = classifyDiffFiles(parseUnifiedDiff(stdout));
-  if (options?.moved ?? true) {
-    markMovedLines(files);
-  }
+
+  const pathArgs = oldPath && oldPath !== path ? [oldPath, path] : [path];
+  const diffOutput = await git(cwd, [...DIFF_ARGS, `${baseSha}...${headSha}`, "--", ...pathArgs]);
+  const files = classifyDiffFiles(parseUnifiedDiff(diffOutput));
+
+  if (options?.moved ?? true) markMovedLines(files);
   return findDiffFile(files, path);
 }
 
 /** Exact path wins. A copy's old path is the file it came from, which may still be in the diff. */
-export function findDiffFile<T extends { path: string; oldPath?: string }>(
+export const findDiffFile = <T extends { path: string; oldPath?: string }>(
   files: readonly T[],
   path: string,
-): T | undefined {
-  return files.find((file) => file.path === path) ?? files.find((file) => file.oldPath === path);
-}
+) => files.find((file) => file.path === path) ?? files.find((file) => file.oldPath === path);
 
 export function hunkIndexFromFiles(source: ReviewSource, files: readonly DiffFile[]): HunkIndex {
   const hunks: HunkRef[] = [];
   const skipped: HunkIndex["skipped"] = [];
+
   for (const file of files) {
-    if (file.image) {
-      for (const hunk of file.hunks) {
-        hunks.push(toHunkRef(hunk));
-      }
-      continue;
-    }
-    if (file.binary) {
+    if (file.binary && !file.image) {
       skipped.push({ path: file.path, reason: "binary" });
-      continue;
-    }
-    if (isLockfilePath(file.path)) {
+    } else if (!file.image && isLockfilePath(file.path)) {
       skipped.push({ path: file.path, reason: "lockfile" });
-      continue;
-    }
-    for (const hunk of file.hunks) {
-      hunks.push(toHunkRef(hunk));
+    } else {
+      hunks.push(...file.hunks.map(toHunkRef));
     }
   }
+
   return { source, hunks, skipped };
 }
 
@@ -290,295 +419,27 @@ export async function readHunkIndex(
   return hunkIndexFromFiles(source, files);
 }
 
-export function toHunkRef(hunk: HunkRef): HunkRef {
-  const ref: HunkRef = {
-    path: hunk.path,
-    oldStart: hunk.oldStart,
-    oldLines: hunk.oldLines,
-    newStart: hunk.newStart,
-    newLines: hunk.newLines,
-  };
-  if (hunk.oldPath !== undefined) {
-    ref.oldPath = hunk.oldPath;
-  }
-  return ref;
-}
-
-export function parseUnifiedDiff(text: string): DiffFile[] {
-  const files: DiffFile[] = [];
-  let current: FileBuilder | undefined;
-  let offset = 0;
-  while (offset < text.length) {
-    const newline = text.indexOf("\n", offset);
-    const lineEnd = newline === -1 ? text.length : newline;
-    const line = text.slice(offset, lineEnd);
-    const rawLine = text.slice(offset, newline === -1 ? text.length : newline + 1);
-    if (line.startsWith("diff --git ")) {
-      if (current !== undefined) {
-        files.push(current.finish());
-      }
-      current = new FileBuilder(line, rawLine);
-    } else if (current !== undefined) {
-      current.consume(line, rawLine);
-    }
-    offset = newline === -1 ? text.length : newline + 1;
-  }
-  if (current !== undefined) {
-    files.push(current.finish());
-  }
-  return files;
-}
+export const toHunkRef = (hunk: HunkRef): HunkRef => ({
+  path: hunk.path,
+  ...(hunk.oldPath !== undefined ? { oldPath: hunk.oldPath } : {}),
+  oldStart: hunk.oldStart,
+  oldLines: hunk.oldLines,
+  newStart: hunk.newStart,
+  newLines: hunk.newLines,
+});
 
 export function filePatchFromGit(file: DiffFile, hunks: LiveHunk[]): string {
-  if (hunks.length === 0) {
-    return "";
-  }
+  if (hunks.length === 0) return "";
   const selected = new Set(hunks);
-  if (file.hunks.length === selected.size && file.hunks.every((hunk) => selected.has(hunk))) {
-    return file.patch;
-  }
-  return `${file.headerPatch}${hunks.map((hunk) => hunk.patch).join("")}`;
+  const isWholeFile =
+    file.hunks.length === selected.size && file.hunks.every((hunk) => selected.has(hunk));
+  return isWholeFile
+    ? file.patch
+    : `${file.headerPatch}${hunks.map((hunk) => hunk.patch).join("")}`;
 }
 
-class FileBuilder {
-  path = "";
-  oldPath: string | undefined;
-  status: FileStatus = "modified";
-  binary = false;
-  hunks: LiveHunk[] = [];
-  private oldFile: string | undefined;
-  private newFile: string | undefined;
-  private renameFrom: string | undefined;
-  private renameTo: string | undefined;
-  private origin: Relocation["kind"] | undefined;
-  private similarity: number | undefined;
-  private activeHunk: LiveHunk | undefined;
-  private hunkRaw = "";
-  private headerPatch: string;
-  private patch: string;
-  private oldCursor = 0;
-  private newCursor = 0;
-
-  constructor(diffGitLine: string, rawLine: string) {
-    const parsed = parseDiffGitLine(diffGitLine);
-    this.oldPath = parsed.oldPath;
-    this.path = parsed.newPath;
-    this.headerPatch = rawLine;
-    this.patch = rawLine;
-  }
-
-  consume(line: string, rawLine: string): void {
-    this.patch += rawLine;
-    const hunkMatch = HUNK_HEADER.exec(line);
-    if (hunkMatch) {
-      this.closeHunk();
-      this.startHunk(line, hunkMatch, rawLine);
-      return;
-    }
-    if (this.activeHunk !== undefined) {
-      this.hunkRaw += rawLine;
-      if (!line.startsWith("\\")) {
-        this.pushHunkLine(line);
-      }
-      return;
-    }
-    this.headerPatch += rawLine;
-    if (line.startsWith("similarity index ")) {
-      const score = /^similarity index (\d+)%$/.exec(line);
-      if (score?.[1] !== undefined) {
-        this.similarity = Number(score[1]);
-      }
-      return;
-    }
-    if (line.startsWith("rename from ")) {
-      this.renameFrom = unquoteGitPath(line.slice("rename from ".length));
-      this.origin = "rename";
-      return;
-    }
-    if (line.startsWith("copy from ")) {
-      this.renameFrom = unquoteGitPath(line.slice("copy from ".length));
-      this.origin = "copy";
-      return;
-    }
-    if (line.startsWith("rename to ")) {
-      this.renameTo = unquoteGitPath(line.slice("rename to ".length));
-      this.origin = "rename";
-      this.status = "renamed";
-      return;
-    }
-    if (line.startsWith("copy to ")) {
-      this.renameTo = unquoteGitPath(line.slice("copy to ".length));
-      this.origin = "copy";
-      this.status = "renamed";
-      return;
-    }
-    if (line.startsWith("new file mode")) {
-      this.status = "added";
-      return;
-    }
-    if (line.startsWith("deleted file mode")) {
-      this.status = "deleted";
-      return;
-    }
-    if (line.startsWith("Binary files ") || line.startsWith("GIT binary patch")) {
-      this.binary = true;
-      return;
-    }
-    if (line.startsWith("--- ")) {
-      this.oldFile = stripDiffPath(line.slice(4));
-      return;
-    }
-    if (line.startsWith("+++ ")) {
-      this.newFile = stripDiffPath(line.slice(4));
-    }
-  }
-
-  finish(): DiffFile {
-    this.closeHunk();
-    const path = this.renameTo ?? this.newFile ?? this.path;
-    const oldCandidate = this.renameFrom ?? this.oldFile;
-    const oldPath = oldCandidate !== undefined && oldCandidate !== path ? oldCandidate : undefined;
-    let status = this.status;
-    if (status === "modified") {
-      if (this.oldFile === undefined && this.newFile !== undefined) {
-        status = "added";
-      } else if (this.newFile === undefined && this.oldFile !== undefined) {
-        status = "deleted";
-      } else if (oldPath !== undefined) {
-        status = "renamed";
-      }
-    }
-    let hunks = this.binary
-      ? []
-      : this.hunks.map((hunk) => {
-          const next: LiveHunk = { ...hunk, path };
-          if (oldPath !== undefined) {
-            next.oldPath = oldPath;
-          }
-          return next;
-        });
-    if (!this.binary && hunks.length === 0 && oldPath !== undefined && this.origin !== undefined) {
-      const marker: LiveHunk = {
-        path,
-        oldPath,
-        oldStart: 0,
-        oldLines: 0,
-        newStart: 0,
-        newLines: 0,
-        header: "relocation",
-        lines: [],
-        patch: "",
-      };
-      hunks = [marker];
-    }
-    const file: DiffFile = {
-      path,
-      status,
-      binary: this.binary,
-      image: false,
-      headerPatch: this.headerPatch,
-      patch: this.patch,
-      hunks,
-    };
-    if (oldPath !== undefined) {
-      file.oldPath = oldPath;
-    }
-    if (this.origin !== undefined && oldPath !== undefined) {
-      const relocation: Relocation = { kind: this.origin };
-      if (this.similarity !== undefined) {
-        relocation.similarity = this.similarity;
-      }
-      file.relocation = relocation;
-    }
-    return file;
-  }
-
-  private startHunk(header: string, match: RegExpExecArray, rawLine: string): void {
-    const oldStart = Number(match[1]);
-    const oldLines = match[2] === undefined ? 1 : Number(match[2]);
-    const newStart = Number(match[3]);
-    const newLines = match[4] === undefined ? 1 : Number(match[4]);
-    this.oldCursor = oldStart;
-    this.newCursor = newStart;
-    this.hunkRaw = rawLine;
-    this.activeHunk = {
-      path: this.path,
-      oldStart,
-      oldLines,
-      newStart,
-      newLines,
-      header,
-      lines: [],
-      patch: "",
-    };
-  }
-
-  private pushHunkLine(line: string): void {
-    const hunk = this.activeHunk;
-    if (hunk === undefined) {
-      return;
-    }
-    const prefix = line[0];
-    const text = prefix === "+" || prefix === "-" || prefix === " " ? line.slice(1) : line;
-    if (prefix === "+") {
-      hunk.lines.push({ kind: "add", oldNumber: null, newNumber: this.newCursor, text });
-      this.newCursor += 1;
-      return;
-    }
-    if (prefix === "-") {
-      hunk.lines.push({ kind: "del", oldNumber: this.oldCursor, newNumber: null, text });
-      this.oldCursor += 1;
-      return;
-    }
-    hunk.lines.push({ kind: "ctx", oldNumber: this.oldCursor, newNumber: this.newCursor, text });
-    this.oldCursor += 1;
-    this.newCursor += 1;
-  }
-
-  private closeHunk(): void {
-    if (this.activeHunk !== undefined) {
-      this.activeHunk.patch = this.hunkRaw;
-      this.hunks.push(this.activeHunk);
-      this.activeHunk = undefined;
-      this.hunkRaw = "";
-    }
-  }
-}
-
-function parseDiffGitLine(line: string): { oldPath: string; newPath: string } {
-  const rest = line.slice("diff --git ".length);
-  const quoted = splitQuotedPair(rest);
-  if (quoted !== undefined) {
-    return { oldPath: stripPrefix(quoted.oldName), newPath: stripPrefix(quoted.newName) };
-  }
-  const match = /^a\/(.*) b\/(.*)$/.exec(rest);
-  if (!match || match[1] === undefined || match[2] === undefined) {
-    return { oldPath: rest, newPath: rest };
-  }
-  if (match[1] === match[2]) {
-    return { oldPath: match[1], newPath: match[2] };
-  }
-  const equal = /^a\/(.*) b\/\1$/.exec(rest);
-  if (equal && equal[1] !== undefined) {
-    return { oldPath: equal[1], newPath: equal[1] };
-  }
-  return { oldPath: match[1], newPath: match[2] };
-}
-
-/** `"a/x" "b/y"`, `"a/x" b/y`, or `a/x "b/y"`. A name with no quotes has no `"` in it. */
-function splitQuotedPair(rest: string): { oldName: string; newName: string } | undefined {
-  const first = readQuotedGitPath(rest);
-  if (first !== undefined) {
-    return rest[first.end] === " "
-      ? { oldName: first.path, newName: unquoteGitPath(rest.slice(first.end + 1)) }
-      : undefined;
-  }
-  const split = rest.indexOf(' "');
-  const second = split === -1 ? undefined : readQuotedGitPath(rest, split + 1);
-  return second !== undefined && second.end === rest.length
-    ? { oldName: rest.slice(0, split), newName: second.path }
-    : undefined;
-}
+const stripPrefix = (name: string) =>
+  name.startsWith("a/") || name.startsWith("b/") ? name.slice(2) : name;
 
 /** A `---` or `+++` path: git appends a tab to unquoted names with spaces. */
 function stripDiffPath(raw: string): string | undefined {
@@ -586,150 +447,264 @@ function stripDiffPath(raw: string): string | undefined {
   return name === "/dev/null" ? undefined : stripPrefix(name);
 }
 
-function stripPrefix(name: string): string {
-  return name.startsWith("a/") || name.startsWith("b/") ? name.slice(2) : name;
-}
-
-export function flattenHunks(files: readonly DiffFile[]): LiveHunk[] {
-  const hunks: LiveHunk[] = [];
-  for (const file of files) {
-    if (file.binary && !file.image) {
-      continue;
-    }
-    if (isLockfilePath(file.path)) {
-      continue;
-    }
-    hunks.push(...file.hunks);
+/** `"a/x" "b/y"`, `"a/x" b/y`, or `a/x "b/y"`. A name with no quotes has no `"` in it. */
+function parseDiffGitLine(line: string): string {
+  const rest = line.slice(11);
+  const first = readQuotedGitPath(rest);
+  if (first && rest[first.end] === " ") {
+    return stripPrefix(unquoteGitPath(rest.slice(first.end + 1)));
   }
-  return hunks;
+
+  const split = rest.indexOf(' "');
+  const second = split === -1 ? undefined : readQuotedGitPath(rest, split + 1);
+  if (second && second.end === rest.length) return stripPrefix(second.path);
+
+  const match = /^a\/(.*) b\/\1$/.exec(rest) ?? /^a\/.* b\/(.*)$/.exec(rest);
+  return match?.[1] ?? rest;
 }
 
-export function classifyDiffFiles(files: DiffFile[]): DiffFile[] {
-  return files.map(classifyDiffFile);
+type DiffParserState = {
+  path: string;
+  status: FileStatus;
+  binary: boolean;
+  hunks: LiveHunk[];
+  oldFile?: string;
+  newFile?: string;
+  renameFrom?: string;
+  renameTo?: string;
+  origin?: Relocation["kind"];
+  similarity?: number;
+  active?: LiveHunk;
+  hunkRaw: string;
+  headerPatch: string;
+  patch: string;
+  oldLine: number;
+  newLine: number;
+};
+
+function closeActiveHunk(state: DiffParserState): void {
+  if (!state.active) return;
+  state.active.patch = state.hunkRaw;
+  state.hunks.push(state.active);
+  state.active = undefined;
+  state.hunkRaw = "";
 }
 
-function classifyDiffFile(file: DiffFile): DiffFile {
-  if (!isImagePath(file.path) && (file.oldPath === undefined || !isImagePath(file.oldPath))) {
-    return file;
+function finalizeDiffFile(state: DiffParserState): DiffFile {
+  closeActiveHunk(state);
+
+  const path = state.renameTo ?? state.newFile ?? state.path;
+  const oldCandidate = state.renameFrom ?? state.oldFile;
+  const oldPath = oldCandidate && oldCandidate !== path ? oldCandidate : undefined;
+
+  let status = state.status;
+  if (status === "modified") {
+    if (!state.oldFile && state.newFile) status = "added";
+    else if (!state.newFile && state.oldFile) status = "deleted";
+    else if (oldPath) status = "renamed";
   }
-  return asImageFile(file);
-}
 
-function asImageFile(file: DiffFile): DiffFile {
-  return { ...file, image: true, hunks: [imageLiveHunk(file.path, file.oldPath)] };
-}
+  let hunks = state.binary
+    ? []
+    : state.hunks.map((hunk) => ({ ...hunk, path, ...(oldPath ? { oldPath } : {}) }));
+  if (!state.binary && hunks.length === 0 && oldPath && state.origin) {
+    hunks = [markerHunk(path, oldPath, "relocation")];
+  }
 
-export function imageLiveHunk(path: string, oldPath?: string): LiveHunk {
-  const hunk: LiveHunk = {
+  return {
     path,
-    oldStart: 0,
-    oldLines: 0,
-    newStart: 0,
-    newLines: 0,
-    header: "image",
-    lines: [],
-    patch: "",
-  };
-  if (oldPath !== undefined) {
-    hunk.oldPath = oldPath;
-  }
-  return hunk;
-}
-
-function lockfileDiffFile(entry: NameStatusEntry, stat: NumstatEntry | undefined): DiffFile {
-  const binary = stat === undefined || stat.added === null || stat.removed === null;
-  const file: DiffFile = {
-    path: entry.path,
-    status: entry.status,
-    binary,
+    ...(oldPath ? { oldPath } : {}),
+    status,
+    binary: state.binary,
     image: false,
-    headerPatch: "",
-    patch: "",
-    hunks: [],
+    headerPatch: state.headerPatch,
+    patch: state.patch,
+    hunks,
+    ...(state.origin && oldPath
+      ? {
+          relocation: {
+            kind: state.origin,
+            ...(state.similarity !== undefined ? { similarity: state.similarity } : {}),
+          },
+        }
+      : {}),
   };
-  if (entry.oldPath !== undefined) {
-    file.oldPath = entry.oldPath;
-  }
-  if (entry.status === "renamed" && entry.oldPath !== undefined) {
-    const relocation: Relocation = { kind: entry.copy === true ? "copy" : "rename" };
-    if (entry.similarity !== undefined) {
-      relocation.similarity = entry.similarity;
-    }
-    file.relocation = relocation;
-  }
-  if (!binary && stat !== undefined && stat.added !== null && stat.removed !== null) {
-    file.added = stat.added;
-    file.removed = stat.removed;
-  }
-  return file;
 }
 
-function mergeDiffFiles(
-  entries: NameStatusEntry[],
-  files: DiffFile[],
-  stubs: DiffFile[],
-): DiffFile[] {
-  const filesByPath = new Map(files.map((file) => [file.path, file]));
-  const stubsByPath = new Map(stubs.map((file) => [file.path, file]));
-  const out: DiffFile[] = [];
-  const seen = new Set<string>();
-  for (const entry of entries) {
-    const file = stubsByPath.get(entry.path) ?? filesByPath.get(entry.path);
-    if (file === undefined || seen.has(file.path)) {
+function appendHunkLine(state: DiffParserState, line: string): void {
+  if (!state.active || line.startsWith("\\")) return;
+
+  const marker = line[0];
+  const body = marker === "+" || marker === "-" || marker === " " ? line.slice(1) : line;
+  if (marker === "+") {
+    state.active.lines.push({
+      kind: "add",
+      oldNumber: null,
+      newNumber: state.newLine++,
+      text: body,
+    });
+  } else if (marker === "-") {
+    state.active.lines.push({
+      kind: "del",
+      oldNumber: state.oldLine++,
+      newNumber: null,
+      text: body,
+    });
+  } else {
+    state.active.lines.push({
+      kind: "ctx",
+      oldNumber: state.oldLine++,
+      newNumber: state.newLine++,
+      text: body,
+    });
+  }
+}
+
+function applyHeaderLine(state: DiffParserState, line: string): void {
+  if (line.startsWith("similarity index ")) {
+    const similarityMatch = /^similarity index (\d+)%$/.exec(line);
+    if (similarityMatch?.[1] !== undefined) state.similarity = Number(similarityMatch[1]);
+  } else if (line.startsWith("rename from ") || line.startsWith("copy from ")) {
+    state.origin = line.startsWith("copy") ? "copy" : "rename";
+    state.renameFrom = unquoteGitPath(line.slice(line.indexOf("from ") + 5));
+  } else if (line.startsWith("rename to ") || line.startsWith("copy to ")) {
+    state.origin = line.startsWith("copy") ? "copy" : "rename";
+    state.renameTo = unquoteGitPath(line.slice(line.indexOf("to ") + 3));
+    state.status = "renamed";
+  } else if (line.startsWith("new file mode")) {
+    state.status = "added";
+  } else if (line.startsWith("deleted file mode")) {
+    state.status = "deleted";
+  } else if (line.startsWith("Binary files ") || line.startsWith("GIT binary patch")) {
+    state.binary = true;
+  } else if (line.startsWith("--- ")) {
+    state.oldFile = stripDiffPath(line.slice(4));
+  } else if (line.startsWith("+++ ")) {
+    state.newFile = stripDiffPath(line.slice(4));
+  }
+}
+
+export function parseUnifiedDiff(text: string): DiffFile[] {
+  const files: DiffFile[] = [];
+  let state: DiffParserState | undefined;
+
+  for (let offset = 0; offset < text.length;) {
+    const newlineIndex = text.indexOf("\n", offset);
+    const lineEnd = newlineIndex === -1 ? text.length : newlineIndex;
+    const rawEnd = newlineIndex === -1 ? text.length : newlineIndex + 1;
+    const line = text.slice(offset, lineEnd);
+    const raw = text.slice(offset, rawEnd);
+    offset = rawEnd;
+
+    if (line.startsWith("diff --git ")) {
+      if (state) files.push(finalizeDiffFile(state));
+      state = {
+        path: parseDiffGitLine(line),
+        status: "modified",
+        binary: false,
+        hunks: [],
+        hunkRaw: "",
+        headerPatch: raw,
+        patch: raw,
+        oldLine: 0,
+        newLine: 0,
+      };
       continue;
     }
-    seen.add(file.path);
-    out.push(file);
-  }
-  for (const file of files) {
-    if (!seen.has(file.path)) {
-      out.push(file);
+
+    if (!state) continue;
+    state.patch += raw;
+
+    const headerMatch = HUNK_HEADER.exec(line);
+    if (headerMatch) {
+      closeActiveHunk(state);
+      const oldStart = Number(headerMatch[1]);
+      const oldLines = headerMatch[2] ? Number(headerMatch[2]) : 1;
+      const newStart = Number(headerMatch[3]);
+      const newLines = headerMatch[4] ? Number(headerMatch[4]) : 1;
+
+      state.oldLine = oldStart;
+      state.newLine = newStart;
+      state.hunkRaw = raw;
+      state.active = {
+        path: state.path,
+        oldStart,
+        oldLines,
+        newStart,
+        newLines,
+        header: line,
+        lines: [],
+        patch: "",
+      };
+      continue;
     }
+
+    if (state.active) {
+      state.hunkRaw += raw;
+      appendHunkLine(state, line);
+      continue;
+    }
+
+    state.headerPatch += raw;
+    applyHeaderLine(state, line);
   }
-  return out;
+
+  if (state) files.push(finalizeDiffFile(state));
+  return files;
 }
+
+const markerHunk = (path: string, oldPath: string | undefined, header: string): LiveHunk => ({
+  path,
+  ...(oldPath ? { oldPath } : {}),
+  oldStart: 0,
+  oldLines: 0,
+  newStart: 0,
+  newLines: 0,
+  header,
+  lines: [],
+  patch: "",
+});
+
+export const imageLiveHunk = (path: string, oldPath?: string) => markerHunk(path, oldPath, "image");
+
+export const flattenHunks = (files: readonly DiffFile[]) =>
+  files.flatMap((file) =>
+    (file.binary && !file.image) || isLockfilePath(file.path) ? [] : file.hunks,
+  );
+
+export const classifyDiffFiles = (files: DiffFile[]) =>
+  files.map((file) =>
+    isImagePath(file.path) || (file.oldPath !== undefined && isImagePath(file.oldPath))
+      ? { ...file, image: true, hunks: [imageLiveHunk(file.path, file.oldPath)] }
+      : file,
+  );
+
+const EXT_LANGUAGES: Record<string, string> = {
+  ts: "typescript",
+  mts: "typescript",
+  cts: "typescript",
+  tsx: "tsx",
+  js: "javascript",
+  mjs: "javascript",
+  cjs: "javascript",
+  jsx: "jsx",
+  json: "json",
+  css: "css",
+  html: "html",
+  htm: "html",
+  md: "markdown",
+  mdx: "markdown",
+  yml: "yaml",
+  yaml: "yaml",
+  py: "python",
+  go: "go",
+  rs: "rust",
+  sh: "bash",
+  bash: "bash",
+};
 
 export function fileLanguage(path: string): string {
-  if (isImagePath(path)) {
-    return "image";
-  }
-  const ext = path.split(".").pop()?.toLowerCase();
-  switch (ext) {
-    case "ts":
-    case "mts":
-    case "cts":
-      return "typescript";
-    case "tsx":
-      return "tsx";
-    case "js":
-    case "mjs":
-    case "cjs":
-      return "javascript";
-    case "jsx":
-      return "jsx";
-    case "json":
-      return "json";
-    case "css":
-      return "css";
-    case "html":
-    case "htm":
-      return "html";
-    case "md":
-    case "mdx":
-      return "markdown";
-    case "yml":
-    case "yaml":
-      return "yaml";
-    case "py":
-      return "python";
-    case "go":
-      return "go";
-    case "rs":
-      return "rust";
-    case "sh":
-    case "bash":
-      return "bash";
-    default:
-      return "plaintext";
-  }
+  if (isImagePath(path)) return "image";
+  const ext = path.split(".").pop()?.toLowerCase() ?? "";
+  return EXT_LANGUAGES[ext] ?? "plaintext";
 }

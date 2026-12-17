@@ -47,6 +47,7 @@ export function filesFromPayload(
   let firstIndex = 0;
   return files.map((file) => {
     const delta = lineDelta(file.hunks.flatMap((hunk) => hunk.lines));
+    const hunkCount = Math.max(file.hunks.length, 1);
     const next: GroupFile = {
       path: file.path,
       kind: file.kind ?? "text",
@@ -54,23 +55,19 @@ export function filesFromPayload(
       patch: file.patch,
       added: file.added ?? delta.added,
       removed: file.removed ?? delta.removed,
-      hunkCount: Math.max(file.hunks.length, 1),
+      hunkCount,
       firstIndex,
       complete: file.complete !== false,
       hunks: file.hunks,
+      ...(file.oldPath !== undefined ? { oldPath: file.oldPath } : {}),
+      ...(file.relocation !== undefined ? { relocation: file.relocation } : {}),
     };
-    if (file.oldPath !== undefined) {
-      next.oldPath = file.oldPath;
-    }
-    if (file.relocation !== undefined) {
-      next.relocation = file.relocation;
-    }
-    firstIndex += next.hunkCount;
+    firstIndex += hunkCount;
     return next;
   });
 }
 
-export function fileIndexAtHunk(files: GroupFile[], hunkIndex: number): number {
+export function fileIndexAtHunk(files: readonly GroupFile[], hunkIndex: number): number {
   return files.findIndex(
     (file) => hunkIndex >= file.firstIndex && hunkIndex < file.firstIndex + file.hunkCount,
   );

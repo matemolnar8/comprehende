@@ -5,8 +5,7 @@ import { describe, it } from "vite-plus/test";
 import { parseUnifiedDiff } from "../../git/diff.ts";
 import type { DiffLine, FocusRange } from "../../schema/types.ts";
 import type { LiveHunk } from "../api.ts";
-import { fileFocus, focusBlocks, toggleHunk } from "./focus.ts";
-import { hunkGaps } from "./hunk-gaps.ts";
+import { fileFocus, focusBlocks, toggleHunk, hunkGaps } from "./focus.ts";
 import { markNodes, type Mark } from "./markdown-diff.ts";
 
 function buildPatchAndHunks(specs: readonly { lines: readonly ("ctx" | "add" | "del")[] }[]): {

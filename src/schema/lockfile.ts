@@ -36,6 +36,6 @@ const LOCKFILE_NAMES = new Set([
 ]);
 
 export function isLockfilePath(path: string): boolean {
-  const base = basename(path);
-  return LOCKFILE_NAMES.has(base) || base.endsWith(".gradle.lockfile");
+  const name = basename(path);
+  return LOCKFILE_NAMES.has(name) || name.endsWith(".gradle.lockfile");
 }

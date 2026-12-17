@@ -37,19 +37,17 @@ export function runViewTransition(update: () => void, kind: MotionKind | null): 
   const root = document.documentElement;
   const token = ++motionGeneration;
   root.dataset.motion = kind;
-  try {
-    const done = start(() => {
-      flushSync(update);
-    });
-    void done.finished.finally(() => {
-      if (token === motionGeneration) {
-        delete root.dataset.motion;
-      }
-    });
-  } catch {
+  const clear = () => {
     if (token === motionGeneration) {
       delete root.dataset.motion;
     }
+  };
+  try {
+    void start(() => {
+      flushSync(update);
+    }).finished.finally(clear);
+  } catch {
+    clear();
     update();
   }
 }
