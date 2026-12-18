@@ -1,8 +1,19 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import {
   CheckIcon,
   ChevronRightIcon,
   FileIcon,
+  GripHorizontalIcon,
   PanelRightCloseIcon,
   PanelRightOpenIcon,
 } from "lucide-react";
@@ -19,6 +30,17 @@ import {
   scrollDeltaToShow,
   writeStoredRailCollapsed,
 } from "../lib/file-nav.ts";
+import {
+  FILES_PANE_RESIZE_KEYS,
+  filesPaneBounds,
+  nextFilesPaneRatioForKey,
+  ratioForFilesHeightPx,
+  readStoredFilesPaneRatio,
+  resolveFilesHeightPx,
+  sameFilesPaneBounds,
+  writeStoredFilesPaneRatio,
+  type FilesPaneBounds,
+} from "../lib/files-pane.ts";
 import { fileIndexAtHunk, IMAGE_STATUS, IMAGE_TONE_CLASS } from "../lib/group-files.ts";
 import { isPureRelocation, relocationWord } from "../lib/relocation.ts";
 import { useReview } from "../lib/review-ctx.tsx";
@@ -26,7 +48,7 @@ import { useScrollEdges } from "../lib/scroll-edges.ts";
 import { cn } from "../lib/utils.ts";
 import { readingStatus } from "../lib/viewed-files.ts";
 import { DiffStat } from "./DiffStat.tsx";
-import { labelText, scrollFade, splitStacked } from "./Kicker.tsx";
+import { labelText, scrollFade, splitStacked, splitWide } from "./Kicker.tsx";
 import { ReadingMark } from "./ReadingMark.tsx";
 
 export function FileStrip({ children }: { children: ReactNode }) {
@@ -201,35 +223,285 @@ export function FileRail({ children }: { children: ReactNode }) {
   );
 }
 
+const EMPTY_BOUNDS: FilesPaneBounds = {
+  availableHeight: 0,
+  minFilesPx: 0,
+  maxFilesPx: 0,
+  canResize: false,
+};
+
+function parsePx(value: string): number {
+  const n = Number.parseFloat(value);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function measureFilesPaneBounds(els: {
+  asideCol: HTMLElement | null;
+  brief: HTMLElement | null;
+  briefContent: HTMLElement | null;
+  nav: HTMLElement | null;
+  header: HTMLElement | null;
+  list: HTMLElement | null;
+  listContent: HTMLElement | null;
+}): FilesPaneBounds {
+  const { asideCol, brief, briefContent, nav, header, list, listContent } = els;
+  if (
+    asideCol === null ||
+    brief === null ||
+    briefContent === null ||
+    nav === null ||
+    header === null ||
+    list === null ||
+    listContent === null
+  ) {
+    return EMPTY_BOUNDS;
+  }
+  const maxHeight = Number.parseFloat(getComputedStyle(asideCol).maxHeight);
+  if (!Number.isFinite(maxHeight) || maxHeight <= 0) {
+    return EMPTY_BOUNDS;
+  }
+  const briefStyle = getComputedStyle(brief);
+  const briefContentHeight =
+    briefContent.getBoundingClientRect().height +
+    parsePx(briefStyle.paddingTop) +
+    parsePx(briefStyle.paddingBottom);
+  const navStyle = getComputedStyle(nav);
+  const headerStyle = getComputedStyle(header);
+  const listStyle = getComputedStyle(list);
+  const filesContentHeight =
+    parsePx(navStyle.paddingTop) +
+    parsePx(navStyle.paddingBottom) +
+    parsePx(navStyle.borderTopWidth) +
+    parsePx(navStyle.borderBottomWidth) +
+    header.getBoundingClientRect().height +
+    parsePx(headerStyle.marginTop) +
+    parsePx(headerStyle.marginBottom) +
+    parsePx(listStyle.paddingTop) +
+    parsePx(listStyle.paddingBottom) +
+    listContent.getBoundingClientRect().height;
+  return filesPaneBounds({
+    columnMaxHeight: maxHeight,
+    briefContentHeight,
+    filesContentHeight,
+    handleHeight: 1,
+  });
+}
+
+type FilesDragState = {
+  startY: number;
+  startFilesPx: number;
+  bounds: FilesPaneBounds;
+  moved: boolean;
+  latestRatio: number | null;
+};
+
 /** The files of a group in the sticky context column. Wide stages only; see `splitWide`. */
-export function FileList({ className }: { className?: string }) {
+export function FileList({
+  className,
+  asideColRef,
+  briefRef,
+  briefContentRef,
+}: {
+  className?: string;
+  asideColRef: RefObject<HTMLElement | null>;
+  briefRef: RefObject<HTMLElement | null>;
+  briefContentRef: RefObject<HTMLElement | null>;
+}) {
   const { files, activeHunk, viewedPaths } = useReview();
   const activeIndex = Math.max(0, fileIndexAtHunk(files, activeHunk));
   const paths = files.map((file) => file.path);
   const reading = readingStatus(paths, viewedPaths);
+  const navRef = useRef<HTMLElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const listContentRef = useRef<HTMLUListElement>(null);
+  const dragRef = useRef<FilesDragState | null>(null);
+  const [ratio, setRatio] = useState<number | null>(readStoredFilesPaneRatio);
+  const [bounds, setBounds] = useState<FilesPaneBounds>(EMPTY_BOUNDS);
+  const [dragging, setDragging] = useState(false);
+
+  const measure = useCallback(() => {
+    const next = measureFilesPaneBounds({
+      asideCol: asideColRef.current,
+      brief: briefRef.current,
+      briefContent: briefContentRef.current,
+      nav: navRef.current,
+      header: headerRef.current,
+      list: listRef.current,
+      listContent: listContentRef.current,
+    });
+    setBounds((current) => (sameFilesPaneBounds(current, next) ? current : next));
+    return next;
+  }, [asideColRef, briefContentRef, briefRef]);
+
+  useLayoutEffect(() => {
+    measure();
+    const resize = new ResizeObserver(measure);
+    for (const el of [asideColRef.current, briefContentRef.current, listContentRef.current]) {
+      if (el !== null) resize.observe(el);
+    }
+    window.addEventListener("resize", measure);
+    return () => {
+      resize.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [asideColRef, briefContentRef, files, measure]);
+
   useActiveRowInView(listRef, activeIndex);
   useScrollEdges(listRef);
+
+  const resolvedHeightPx = resolveFilesHeightPx(ratio, bounds);
+  const currentFilesPx = resolvedHeightPx ?? bounds.minFilesPx;
+
+  const commitRatio = (next: number | null) => {
+    setRatio(next);
+    writeStoredFilesPaneRatio(next);
+  };
+
+  const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    const nav = navRef.current;
+    if (nav === null) return;
+    const freshBounds = measure();
+    if (!freshBounds.canResize) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDragging(true);
+    dragRef.current = {
+      startY: event.clientY,
+      startFilesPx: nav.getBoundingClientRect().height,
+      bounds: freshBounds,
+      moved: false,
+      latestRatio: ratio,
+    };
+  };
+
+  const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (drag === null) return;
+    const deltaUp = drag.startY - event.clientY;
+    if (deltaUp === 0 && !drag.moved) return;
+    drag.moved = true;
+    const nextRatio = ratioForFilesHeightPx(drag.startFilesPx + deltaUp, drag.bounds);
+    drag.latestRatio = nextRatio;
+    setRatio(nextRatio);
+  };
+
+  const finishDrag = () => {
+    const drag = dragRef.current;
+    dragRef.current = null;
+    setDragging(false);
+    if (drag !== null && drag.moved) {
+      writeStoredFilesPaneRatio(drag.latestRatio);
+    }
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (!FILES_PANE_RESIZE_KEYS.has(event.key)) return;
+    const freshBounds = measure();
+    const liveFilesPx =
+      resolveFilesHeightPx(ratio, freshBounds) ??
+      navRef.current?.getBoundingClientRect().height ??
+      freshBounds.minFilesPx;
+    const next = nextFilesPaneRatioForKey(event.key, liveFilesPx, freshBounds);
+    if (next === undefined) return;
+    event.preventDefault();
+    commitRatio(next);
+  };
+
   return (
-    <nav
-      aria-label={reading === null ? "Files" : `Files, ${reading.filesLabel}`}
-      className={cn("min-h-32 flex-1 flex-col", className)}
-    >
-      <div className="mb-1.5 flex shrink-0 items-center gap-2">
-        <FilesHeading count={files.length} />
-        <ReadingMark paths={paths} viewed={viewedPaths} />
-      </div>
-      {/* Pull rows left so names align with the label; never right, or the sticky column scrolls sideways. */}
-      <div
-        ref={listRef}
-        className={cn(
-          "-ml-2 min-h-0 flex-1 snap-y snap-proximity overflow-y-auto overscroll-contain [scrollbar-color:var(--border)_transparent] [scrollbar-gutter:stable] [scrollbar-width:thin]",
-          scrollFade,
-        )}
+    <>
+      <FilesResizeHandle
+        bounds={bounds}
+        currentFilesPx={currentFilesPx}
+        dragging={dragging}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onFinishDrag={finishDrag}
+        onDoubleClick={() => commitRatio(null)}
+        onKeyDown={handleKeyDown}
+      />
+      <nav
+        ref={navRef}
+        aria-label={reading === null ? "Files" : `Files, ${reading.filesLabel}`}
+        className={cn("min-h-32 flex-1 flex-col", className)}
+        style={
+          resolvedHeightPx !== null ? { minHeight: `${Math.round(resolvedHeightPx)}px` } : undefined
+        }
       >
-        <FileRows activeIndex={activeIndex} />
+        <div ref={headerRef} className="mb-1.5 flex shrink-0 items-center gap-2">
+          <FilesHeading count={files.length} />
+          <ReadingMark paths={paths} viewed={viewedPaths} />
+        </div>
+        {/* Pull rows left so names align with the label; never right, or the sticky column scrolls sideways. */}
+        <div
+          ref={listRef}
+          className={cn(
+            "-ml-2 min-h-0 flex-1 snap-y snap-proximity overflow-y-auto overscroll-contain [scrollbar-color:var(--border)_transparent] [scrollbar-gutter:stable] [scrollbar-width:thin]",
+            scrollFade,
+          )}
+        >
+          <FileRows activeIndex={activeIndex} listContentRef={listContentRef} />
+        </div>
+      </nav>
+    </>
+  );
+}
+
+function FilesResizeHandle({
+  bounds,
+  currentFilesPx,
+  dragging,
+  onPointerDown,
+  onPointerMove,
+  onFinishDrag,
+  onDoubleClick,
+  onKeyDown,
+}: {
+  bounds: FilesPaneBounds;
+  currentFilesPx: number;
+  dragging: boolean;
+  onPointerDown: (event: PointerEvent<HTMLDivElement>) => void;
+  onPointerMove: (event: PointerEvent<HTMLDivElement>) => void;
+  onFinishDrag: () => void;
+  onDoubleClick: () => void;
+  onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
+}) {
+  if (!bounds.canResize) {
+    return <div aria-hidden className={cn(splitWide, "h-px w-full shrink-0 bg-border")} />;
+  }
+  const pct = (px: number) =>
+    bounds.availableHeight > 0 ? Math.round((px / bounds.availableHeight) * 100) : 0;
+  return (
+    <div
+      role="separator"
+      aria-orientation="horizontal"
+      aria-label="Resize files section"
+      aria-valuemin={pct(bounds.minFilesPx)}
+      aria-valuemax={pct(bounds.maxFilesPx)}
+      aria-valuenow={pct(currentFilesPx)}
+      tabIndex={0}
+      data-dragging={dragging ? "" : undefined}
+      className={cn(
+        splitWide,
+        "group/resize relative z-10 h-px w-full shrink-0 cursor-row-resize touch-none items-center justify-center bg-border select-none",
+        "after:absolute after:inset-x-0 after:top-1/2 after:h-4 after:-translate-y-1/2",
+        "hover:bg-primary/70 focus-visible:bg-primary focus-visible:outline-none data-dragging:bg-primary",
+        "motion-safe:transition-colors",
+      )}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onFinishDrag}
+      onPointerCancel={onFinishDrag}
+      onLostPointerCapture={onFinishDrag}
+      onDoubleClick={onDoubleClick}
+      onKeyDown={onKeyDown}
+    >
+      <div className="z-10 flex h-3 w-4 items-center justify-center rounded-xs border bg-border text-foreground/70 transition-colors group-hover/resize:border-primary/50 group-hover/resize:text-foreground group-focus-visible/resize:border-primary group-focus-visible/resize:ring-2 group-focus-visible/resize:ring-ring/50 group-data-dragging/resize:border-primary group-data-dragging/resize:text-foreground">
+        <GripHorizontalIcon aria-hidden className="size-2.5" />
       </div>
-    </nav>
+    </div>
   );
 }
 
@@ -250,11 +522,17 @@ const FilesHeading = ({ count, className }: { count: number; className?: string 
   </Tip>
 );
 
-function FileRows({ activeIndex }: { activeIndex: number }) {
+function FileRows({
+  activeIndex,
+  listContentRef,
+}: {
+  activeIndex: number;
+  listContentRef?: RefObject<HTMLUListElement | null>;
+}) {
   const { files, viewedPaths, onScrollToHunk } = useReview();
   const repeated = repeatedNameFolders(files.map((file) => file.path));
   return (
-    <ul className="m-0 list-none space-y-0.5 p-0">
+    <ul ref={listContentRef} className="m-0 list-none space-y-0.5 p-0">
       {files.map((file, index) => {
         const viewed = viewedPaths.has(file.path);
         const active = index === activeIndex;
