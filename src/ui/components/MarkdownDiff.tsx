@@ -1,8 +1,11 @@
-import type { ElementContent } from "hast";
+import type { SelectedLineRange } from "@pierre/diffs";
+import type { Element, ElementContent } from "hast";
 import { toJsxRuntime, type Components } from "hast-util-to-jsx-runtime";
+import { PlusIcon } from "lucide-react";
 import {
   createContext,
   Fragment,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -16,33 +19,51 @@ import { defaultUrlTransform } from "react-markdown";
 import { repositoryPath } from "../../api/markdown.ts";
 import type { FileSide } from "../../api/types.ts";
 import { fetchFile, resourceHref } from "../api.ts";
-import { PierreSnippet, PierreSnippetDiff, SplitResizeHandle } from "../PierreDiff.tsx";
+import {
+  PierreSnippet,
+  PierreSnippetDiff,
+  SplitResizeHandle,
+  type SnippetCommentContext,
+} from "../PierreDiff.tsx";
 import type { LetteredNote } from "../lib/focus.ts";
 import type { GroupFile } from "../lib/group-files.ts";
 import {
   cellPins,
+  codeLineSpan,
+  markdownLineTarget,
+  partitionCodePins,
   patchChanges,
   patchSpans,
+  rangeOverlapsDraft,
   rowGap,
   rowsInSpans,
+  tableDraftRowIndex,
+  tableRowPins,
   type CellPins,
   type MdCell,
   type MdContainer,
   type MdRow,
+  type MdTableRow,
 } from "../lib/markdown-diff.ts";
 import MarkdownWorker from "../lib/markdown.worker.ts?worker";
 import type { MarkdownJob, MarkdownReply, MarkdownRequest } from "../lib/markdown.worker.ts";
 import { movedMarkLabel, type MovedMark } from "../lib/relocation.ts";
-import { lineCommentsOn, useReviewComments } from "../lib/review-comments.ts";
+import {
+  lineCommentsOn,
+  lineRangeLabel,
+  lineTargetFromRange,
+  useReviewComments,
+  type LineTarget,
+} from "../lib/review-comments.ts";
 import type { FileComment } from "../lib/source-display.ts";
 import { setMarkdownView, useMarkdownView } from "../lib/theme.ts";
 import { Segmented, SegmentedItem } from "@/components/ui/segmented.tsx";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
+import { Tip, Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/utils.ts";
 import { CommentPin, HunkGap, NotePin } from "./NotePin.tsx";
 import { HintWithKey } from "./Kicker.tsx";
 import { MovedChip } from "./MovedChip.tsx";
-import { YourComment } from "./YourComments.tsx";
+import { CommentThread } from "./YourComments.tsx";
 import styles from "./MarkdownDiff.module.css";
 
 let mdWorker: Worker | undefined;
@@ -159,6 +180,8 @@ export function MarkdownDiff(props: {
   oldPath?: string;
   rows: readonly MdRow[];
   patch: string;
+  /** All visible diff-block patches for this file (when focus cuts slice one file into blocks). */
+  siblingPatches?: readonly string[];
   split: boolean;
   wrap: boolean;
   splitRatio: number;
@@ -173,6 +196,7 @@ export function MarkdownDiff(props: {
     path,
     oldPath,
     patch,
+    siblingPatches,
     split,
     wrap,
     splitRatio,
@@ -183,16 +207,34 @@ export function MarkdownDiff(props: {
     focusCommentId,
   } = props;
   const spans = useMemo(() => patchSpans(patch), [patch]);
+  const allSpans = useMemo(
+    () => (siblingPatches === undefined ? spans : siblingPatches.flatMap(patchSpans)),
+    [siblingPatches, spans],
+  );
   const rows = useMemo(() => rowsInSpans(props.rows, spans), [props.rows, spans]);
   const { comments: allYours } = useReviewComments();
-  // The rendered view shows the user's line comments; the Source view's "+" adds them.
   const yours = useMemo(
     () => lineCommentsOn(allYours, { path, oldPath }),
     [allYours, oldPath, path],
   );
+  const [draft, setDraft] = useState<LineTarget | null>(null);
+  useEffect(() => setDraft(null), [path]);
+  const onSelectBlock = useCallback(
+    (side: FileSide, start: number, end: number, shiftKey: boolean) => {
+      setDraft((current) =>
+        markdownLineTarget({ path, oldPath }, side, start, end, shiftKey ? current : null),
+      );
+    },
+    [oldPath, path],
+  );
+  const onSelectSnippetRange = useCallback(
+    (range: SelectedLineRange) => setDraft(lineTargetFromRange({ path, oldPath }, range)),
+    [oldPath, path],
+  );
+  const onDone = useCallback(() => setDraft(null), []);
   const pins = useMemo(
-    () => cellPins(rows, spans, { notes, comments, yours, moves }),
-    [comments, moves, notes, rows, spans, yours],
+    () => cellPins(rows, spans, { notes, comments, yours, moves }, allSpans),
+    [allSpans, comments, moves, notes, rows, spans, yours],
   );
   // Blank lines belong to no block, so a hunk that only changes them has no change row.
   const blankOnly = useMemo(
@@ -208,16 +250,29 @@ export function MarkdownDiff(props: {
     [oldPath, path],
   );
 
-  const renderCell = (item: MdCell, tone: Tone, itemPins = pins.get(item)) => (
+  const renderCell = (
+    item: MdCell,
+    tone: Tone,
+    side: FileSide,
+    itemPins = pins.get(item),
+    contextOld?: MdCell,
+  ) => (
     <Cell
-      key={`${tone}:${item.unit.index}`}
+      key={`${side}:${tone}:${item.unit.index}`}
       cell={item}
+      contextOld={contextOld}
+      side={side}
       tone={tone}
       wash={!(added && tone === "add")}
       wrap={wrap}
       path={path}
-      origin={origins[tone === "del" ? "old" : "new"]}
+      oldPath={oldPath}
+      origin={origins[side]}
       pins={itemPins}
+      draft={draft}
+      onComment={onSelectBlock}
+      onSnippetComment={onSelectSnippetRange}
+      onDone={onDone}
       focusCommentId={focusCommentId}
     />
   );
@@ -250,13 +305,19 @@ export function MarkdownDiff(props: {
         <Cell
           cell={row.new}
           codeBefore={row.old}
+          side="new"
           split={twoSided}
           tone="context"
           wash
           wrap={wrap}
           path={path}
+          oldPath={oldPath}
           origin={origins.new}
           pins={bothPins(row)}
+          draft={draft}
+          onComment={onSelectBlock}
+          onSnippetComment={onSelectSnippetRange}
+          onDone={onDone}
           focusCommentId={focusCommentId}
         />
       );
@@ -266,12 +327,15 @@ export function MarkdownDiff(props: {
       // A block that renders as nothing and did not change has nothing to show but a pin.
       if (row.new.unit.silent === true && !mergedPins) return null;
       if (twoSided) {
-        return renderSplitColumns(renderCell(row.old, "context"), renderCell(row.new, "context"));
+        return renderSplitColumns(
+          renderCell(row.old, "context", "old"),
+          renderCell(row.new, "context", "new"),
+        );
       }
-      return renderCell(row.new, "context", mergedPins);
+      return renderCell(row.new, "context", "new", mergedPins, row.old);
     }
-    const oldCells = row.old.map((item) => renderCell(item, "del"));
-    const newCells = row.new.map((item) => renderCell(item, "add"));
+    const oldCells = row.old.map((item) => renderCell(item, "del", "old"));
+    const newCells = row.new.map((item) => renderCell(item, "add", "new"));
     if (twoSided) {
       return renderSplitColumns(oldCells, newCells);
     }
@@ -341,6 +405,7 @@ export function MarkdownFile({
           <Cell
             key={row.new.unit.index}
             cell={row.new}
+            side={side}
             tone="context"
             wash
             wrap={wrap}
@@ -354,88 +419,564 @@ export function MarkdownFile({
   );
 }
 
+type TableSection = {
+  tag: "thead" | "tbody";
+  rows: { element: Element; line: MdTableRow; index: number }[];
+};
+
+function extractTableParts(
+  nodes: readonly ElementContent[],
+  tableRows: readonly MdTableRow[] | undefined,
+): { sections: TableSection[]; colCount: number } | undefined {
+  if (tableRows === undefined || tableRows.length === 0 || nodes.length !== 1) return undefined;
+  const table = nodes[0];
+  if (table?.type !== "element" || table.tagName !== "table") return undefined;
+  const sections: TableSection[] = [];
+  let index = 0;
+  let colCount = 1;
+  for (const child of table.children) {
+    if (child.type !== "element" || (child.tagName !== "thead" && child.tagName !== "tbody")) {
+      continue;
+    }
+    const rows: TableSection["rows"] = [];
+    for (const tr of child.children) {
+      if (tr.type !== "element" || tr.tagName !== "tr") continue;
+      const line = tableRows[index];
+      if (line === undefined) return undefined;
+      const cells = tr.children.filter((node) => node.type === "element").length;
+      if (cells > colCount) colCount = cells;
+      rows.push({ element: tr, line, index });
+      index += 1;
+    }
+    if (rows.length > 0) sections.push({ tag: child.tagName, rows });
+  }
+  return index === tableRows.length ? { sections, colCount } : undefined;
+}
+
+const NOOP = () => undefined;
+
 function Cell({
   cell,
   codeBefore,
+  contextOld,
+  side,
   split = false,
   tone,
   wash,
   wrap,
   path,
+  oldPath,
   origin,
   pins,
+  draft = null,
+  onComment,
+  onSnippetComment,
+  onDone = NOOP,
   focusCommentId,
 }: {
   cell: MdCell;
   codeBefore?: MdCell;
+  /** The base-side cell when a context row is rendered once in unified view. */
+  contextOld?: MdCell;
+  side: FileSide;
   split?: boolean;
   tone: Tone;
   wash: boolean;
   wrap: boolean;
   path: string;
+  oldPath?: string;
   origin: Origin;
   pins: CellPins | undefined;
+  draft?: LineTarget | null;
+  onComment?: (side: FileSide, start: number, end: number, shiftKey: boolean) => void;
+  onSnippetComment?: (range: SelectedLineRange) => void;
+  onDone?: () => void;
   focusCommentId?: string;
 }) {
+  const canComment = onComment !== undefined;
   const code = cell.unit.code;
   const isCode = code !== undefined;
-  const content = useMemo(() => (isCode ? null : rendered(cell.nodes)), [cell.nodes, isCode]);
+  const codeSpan = useMemo(
+    () => (code ? codeLineSpan(code, cell.unit.end) : undefined),
+    [cell.unit.end, code],
+  );
+  const beforeCodeSpan = useMemo(
+    () =>
+      codeBefore?.unit.code ? codeLineSpan(codeBefore.unit.code, codeBefore.unit.end) : undefined,
+    [codeBefore?.unit.code, codeBefore?.unit.end],
+  );
+  const snippetCommentable =
+    canComment &&
+    onSnippetComment !== undefined &&
+    isCode &&
+    (codeBefore?.unit.code !== undefined || codeSpan !== undefined);
+
+  const tableParts = useMemo(
+    () => (canComment && !isCode ? extractTableParts(cell.nodes, cell.unit.tableRows) : undefined),
+    [canComment, cell.nodes, cell.unit.tableRows, isCode],
+  );
+  const tableOwnsGutter = tableParts !== undefined && cell.unit.containers.length === 0;
+
+  const partitionedCode = useMemo(
+    () =>
+      snippetCommentable && code !== undefined
+        ? partitionCodePins({
+            code,
+            unitEnd: cell.unit.end,
+            side,
+            pins,
+            beforeCode: codeBefore?.unit.code,
+            beforeUnitEnd: codeBefore?.unit.end,
+            contextOldCode: contextOld?.unit.code,
+            contextOldUnitEnd: contextOld?.unit.end,
+          })
+        : undefined,
+    [
+      cell.unit.end,
+      code,
+      codeBefore?.unit.code,
+      codeBefore?.unit.end,
+      contextOld?.unit.code,
+      contextOld?.unit.end,
+      pins,
+      side,
+      snippetCommentable,
+    ],
+  );
+
+  const snippetCommenting = useMemo<SnippetCommentContext | undefined>(() => {
+    if (!snippetCommentable || partitionedCode === undefined || onSnippetComment === undefined) {
+      return undefined;
+    }
+    const spans =
+      codeBefore?.unit.code !== undefined
+        ? { old: beforeCodeSpan, new: codeSpan }
+        : side === "old"
+          ? { old: codeSpan }
+          : { new: codeSpan };
+    return {
+      pins: partitionedCode.inside,
+      draft,
+      spans,
+      onComment: onSnippetComment,
+      onDone,
+      focusCommentId,
+    };
+  }, [
+    beforeCodeSpan,
+    codeBefore?.unit.code,
+    codeSpan,
+    draft,
+    focusCommentId,
+    onDone,
+    onSnippetComment,
+    partitionedCode,
+    side,
+    snippetCommentable,
+  ]);
+
+  const draftInSnippet = useMemo(() => {
+    if (snippetCommenting === undefined || draft === null) return false;
+    const span = snippetCommenting.spans[draft.side];
+    return span !== undefined && draft.end >= span.start && draft.end <= span.end;
+  }, [draft, snippetCommenting]);
+
+  const content = useMemo(
+    () => (isCode || tableParts !== undefined ? null : rendered(cell.nodes)),
+    [cell.nodes, isCode, tableParts],
+  );
   const lines = useMemo(() => (cell.source ? rendered(cell.source) : null), [cell.source]);
+
+  const cellTarget = useMemo(
+    () => markdownLineTarget({ path, oldPath }, side, cell.unit.start, cell.unit.end),
+    [cell.unit.end, cell.unit.start, oldPath, path, side],
+  );
+  const showCellButton =
+    canComment && tableParts === undefined && (!snippetCommentable || cell.source !== undefined);
+  const draftOnCell =
+    canComment &&
+    tableParts === undefined &&
+    !draftInSnippet &&
+    draft !== null &&
+    ((draft.side === side && draft.end >= cell.unit.start && draft.end <= cell.unit.end) ||
+      (contextOld !== undefined &&
+        draft.side === "old" &&
+        draft.end >= contextOld.unit.start &&
+        draft.end <= contextOld.unit.end));
+  const cellSelected =
+    canComment &&
+    tableParts === undefined &&
+    !draftInSnippet &&
+    (rangeOverlapsDraft(draft, side, cell.unit.start, cell.unit.end) ||
+      (codeBefore !== undefined &&
+        rangeOverlapsDraft(draft, "old", codeBefore.unit.start, codeBefore.unit.end)) ||
+      (contextOld !== undefined &&
+        rangeOverlapsDraft(draft, "old", contextOld.unit.start, contextOld.unit.end)));
+
+  const cellPinsToRender = partitionedCode ? partitionedCode.outside : pins;
+  const lineAttr =
+    cell.unit.start === cell.unit.end
+      ? String(cell.unit.start)
+      : `${cell.unit.start}-${cell.unit.end}`;
+
   const inner =
-    code === undefined ? (
-      content
-    ) : (
+    code !== undefined ? (
       <div className={styles.code}>
         {codeBefore?.unit.code ? (
-          <PierreSnippetDiff before={codeBefore.unit.code} after={code} split={split} wrap={wrap} />
+          <PierreSnippetDiff
+            before={codeBefore.unit.code}
+            after={code}
+            split={split}
+            wrap={wrap}
+            commenting={snippetCommenting}
+          />
         ) : (
-          <PierreSnippet code={code} wrap={wrap} />
+          <PierreSnippet
+            code={code}
+            wrap={wrap}
+            side={side}
+            plainNumbers={tone === "context" || cell.moved}
+            commenting={snippetCommenting}
+          />
         )}
       </div>
+    ) : tableParts !== undefined && onComment !== undefined ? (
+      <TableDiff
+        parts={tableParts}
+        tableRows={cell.unit.tableRows!}
+        oldTableRows={contextOld?.unit.tableRows}
+        unitStart={cell.unit.start}
+        unitEnd={cell.unit.end}
+        side={side}
+        path={path}
+        oldPath={oldPath}
+        tone={tone}
+        moved={cell.moved}
+        ownsGutter={tableOwnsGutter}
+        pins={pins}
+        draft={draft}
+        onComment={onComment}
+        onDone={onDone}
+        focusCommentId={focusCommentId}
+      />
+    ) : (
+      content
     );
+
   return (
     <div
       data-md-tone={tone}
+      data-md-side={side}
+      data-md-lines={lineAttr}
+      data-md-selected={cellSelected ? "" : undefined}
       className={cn(
-        "flex border-l-[3px] pr-4",
+        "group/md-cell flex border-l-[3px] pr-4",
         // The sign sits on the first text line of the block, at any heading size. A code block
         // has no text line of its own, so there the sign sits at the top.
         isCode ? "items-start" : "items-baseline",
         cell.unit.containers.length > 0 ? "py-0.5" : "py-1.5",
         cellToneClass(tone, cell.moved, wash),
+        cellSelected && styles.selected,
       )}
     >
-      <span
-        aria-hidden
-        className={cn(
-          "w-7 shrink-0 text-center font-mono text-xs select-none",
-          isCode && "pt-2",
-          signToneClass(tone, cell.moved),
-        )}
-      >
-        {SIGN[tone]}
-      </span>
+      {tableOwnsGutter ? null : (
+        <div
+          className={cn(
+            "relative flex w-7 shrink-0 items-center justify-center font-mono text-xs select-none",
+            showCellButton &&
+              "pointer-coarse:w-11 pointer-coarse:justify-between pointer-coarse:px-1",
+            isCode && "pt-2",
+            signToneClass(tone, cell.moved),
+          )}
+        >
+          <span aria-hidden className="pointer-coarse:w-3 pointer-coarse:text-center">
+            {SIGN[tone] ?? "\u00a0"}
+          </span>
+          {showCellButton ? (
+            <LineCommentButton
+              target={cellTarget}
+              active={cellSelected}
+              onClick={(shiftKey) => onComment(side, cell.unit.start, cell.unit.end, shiftKey)}
+              className={cn(
+                "pointer-fine:absolute pointer-fine:inset-0 pointer-fine:z-[1] pointer-fine:m-auto",
+                !cellSelected &&
+                  "pointer-fine:opacity-0 pointer-fine:group-hover/md-cell:opacity-100 pointer-fine:focus-visible:opacity-100",
+              )}
+            />
+          ) : null}
+        </div>
+      )}
       <div className="min-w-0 flex-1">
-        {pins?.moved ? (
-          <div className="pb-1">
-            <MovedChip label={movedMarkLabel(path, pins.moved)} />
+        {cellPinsToRender?.moved ? (
+          <div className={cn("pb-1", tableOwnsGutter && "pl-7")}>
+            <MovedChip label={movedMarkLabel(path, cellPinsToRender.moved)} />
           </div>
         ) : null}
         <OriginContext value={origin}>
           <div className={styles.prose} data-wrap={wrap ? "" : undefined}>
             {cell.unit.containers.reduceRight<ReactNode>(inContainer, inner)}
-            {lines ? <div data-source>{lines}</div> : null}
+            {lines ? (
+              <div data-source className={cn(tableOwnsGutter && "pl-7")}>
+                {lines}
+              </div>
+            ) : null}
           </div>
         </OriginContext>
-        {pins?.notes.length ? <NotePin notes={pins.notes} /> : null}
-        {pins?.comments.length ? (
-          <CommentPin comments={pins.comments} focusId={focusCommentId} />
+        {tableParts === undefined ? (
+          <PinStack
+            pins={cellPinsToRender}
+            target={draftOnCell && draft !== null ? draft : cellTarget}
+            composing={draftOnCell}
+            onDone={onDone}
+            focusCommentId={focusCommentId}
+            threadClassName="mt-1"
+          />
         ) : null}
-        {pins?.yours.map((comment) => (
-          <YourComment key={comment.id} comment={comment} />
-        ))}
       </div>
     </div>
+  );
+}
+
+function TableDiff({
+  parts,
+  tableRows,
+  oldTableRows,
+  unitStart,
+  unitEnd,
+  side,
+  path,
+  oldPath,
+  tone,
+  moved,
+  ownsGutter,
+  pins,
+  draft,
+  onComment,
+  onDone,
+  focusCommentId,
+}: {
+  parts: { sections: TableSection[]; colCount: number };
+  tableRows: readonly MdTableRow[];
+  oldTableRows?: readonly MdTableRow[];
+  unitStart: number;
+  unitEnd: number;
+  side: FileSide;
+  path: string;
+  oldPath?: string;
+  tone: Tone;
+  moved: boolean;
+  ownsGutter: boolean;
+  pins: CellPins | undefined;
+  draft: LineTarget | null;
+  onComment: (side: FileSide, start: number, end: number, shiftKey: boolean) => void;
+  onDone: () => void;
+  focusCommentId?: string;
+}) {
+  const byRow = useMemo(
+    () => tableRowPins(tableRows, pins, oldTableRows),
+    [oldTableRows, pins, tableRows],
+  );
+  const draftRowIndex = useMemo(() => {
+    const direct = tableDraftRowIndex(tableRows, side, draft, unitStart, unitEnd);
+    if (direct !== undefined) return direct;
+    if (
+      oldTableRows !== undefined &&
+      oldTableRows.length === tableRows.length &&
+      draft?.side === "old"
+    ) {
+      const first = oldTableRows[0];
+      const last = oldTableRows.at(-1);
+      if (first && last) {
+        return tableDraftRowIndex(oldTableRows, "old", draft, first.start, last.end);
+      }
+    }
+    return undefined;
+  }, [draft, oldTableRows, side, tableRows, unitEnd, unitStart]);
+
+  const renderedSections = useMemo(
+    () =>
+      parts.sections.map((section) => ({
+        tag: section.tag,
+        rows: section.rows.map((row) => ({
+          ...row,
+          // Drop formatting whitespace text nodes so they are never placed directly inside `<tr>`.
+          cells: rendered(
+            row.element.children.filter((child): child is Element => child.type === "element"),
+          ),
+        })),
+      })),
+    [parts.sections],
+  );
+
+  const hasAnyAnnotation =
+    draftRowIndex !== undefined ||
+    byRow.some(
+      (entry) => entry.notes.length > 0 || entry.comments.length > 0 || entry.yours.length > 0,
+    );
+
+  return (
+    <div className={styles.tableWrap}>
+      <table className={cn(hasAnyAnnotation && "min-w-full")}>
+        {renderedSections.map((section) => {
+          const Section = section.tag;
+          return (
+            <Section key={section.tag}>
+              {section.rows.map((row) => {
+                const rowTarget = markdownLineTarget(
+                  { path, oldPath },
+                  side,
+                  row.line.start,
+                  row.line.end,
+                );
+                const oldRow = oldTableRows?.[row.index];
+                const selected =
+                  rangeOverlapsDraft(draft, side, row.line.start, row.line.end) ||
+                  (oldRow !== undefined &&
+                    rangeOverlapsDraft(draft, "old", oldRow.start, oldRow.end));
+                const rowPins = byRow[row.index];
+                const composingHere = draftRowIndex === row.index;
+                const hasAnnotations =
+                  composingHere ||
+                  (rowPins !== undefined &&
+                    (rowPins.notes.length > 0 ||
+                      rowPins.comments.length > 0 ||
+                      rowPins.yours.length > 0));
+                const lineAttr =
+                  row.line.start === row.line.end
+                    ? String(row.line.start)
+                    : `${row.line.start}-${row.line.end}`;
+                return (
+                  <Fragment key={row.index}>
+                    <tr
+                      className="group/md-row"
+                      data-md-side={side}
+                      data-md-row-lines={lineAttr}
+                      data-md-selected={selected ? "" : undefined}
+                    >
+                      <td data-md-row-gutter={ownsGutter ? "owns" : "nested"}>
+                        <div
+                          className={cn(
+                            "relative flex items-center justify-center font-mono text-xs font-normal select-none",
+                            ownsGutter && "pointer-coarse:justify-between pointer-coarse:px-1",
+                            signToneClass(tone, moved),
+                          )}
+                        >
+                          {ownsGutter ? (
+                            <span
+                              aria-hidden
+                              className="pointer-coarse:w-3 pointer-coarse:text-center"
+                            >
+                              {row.index === 0 ? (SIGN[tone] ?? "\u00a0") : "\u00a0"}
+                            </span>
+                          ) : null}
+                          <LineCommentButton
+                            target={rowTarget}
+                            active={selected}
+                            onClick={(shiftKey) =>
+                              onComment(side, row.line.start, row.line.end, shiftKey)
+                            }
+                            className={cn(
+                              ownsGutter &&
+                                "pointer-fine:absolute pointer-fine:inset-0 pointer-fine:z-[1] pointer-fine:m-auto",
+                              !selected &&
+                                "pointer-fine:opacity-0 pointer-fine:group-hover/md-row:opacity-100 pointer-fine:focus-visible:opacity-100",
+                            )}
+                          />
+                        </div>
+                      </td>
+                      {row.cells}
+                    </tr>
+                    {hasAnnotations ? (
+                      <tr data-md-comment-row="">
+                        <td data-md-row-gutter={ownsGutter ? "owns" : "nested"} aria-hidden />
+                        <td data-md-comment-cell="" colSpan={parts.colCount}>
+                          <div className="max-w-[52rem]">
+                            <PinStack
+                              pins={rowPins}
+                              target={composingHere && draft !== null ? draft : rowTarget}
+                              composing={composingHere}
+                              onDone={onDone}
+                              focusCommentId={focusCommentId}
+                            />
+                          </div>
+                        </td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
+                );
+              })}
+            </Section>
+          );
+        })}
+      </table>
+    </div>
+  );
+}
+
+function PinStack({
+  pins,
+  target,
+  composing,
+  onDone,
+  focusCommentId,
+  threadClassName,
+}: {
+  pins: CellPins | undefined;
+  target: LineTarget;
+  composing: boolean;
+  onDone: () => void;
+  focusCommentId?: string;
+  threadClassName?: string;
+}) {
+  return (
+    <>
+      {pins?.notes.length ? <NotePin notes={pins.notes} /> : null}
+      {pins?.comments.length ? (
+        <CommentPin comments={pins.comments} focusId={focusCommentId} />
+      ) : null}
+      <CommentThread
+        target={target}
+        comments={pins?.yours ?? []}
+        composing={composing}
+        onDone={onDone}
+        className={threadClassName}
+        showLine
+      />
+    </>
+  );
+}
+
+function LineCommentButton({
+  target,
+  active,
+  onClick,
+  className,
+}: {
+  target: Pick<LineTarget, "side" | "start" | "end">;
+  active: boolean;
+  onClick: (shiftKey: boolean) => void;
+  className?: string;
+}) {
+  const label = `Comment on ${lineRangeLabel(target, false)}`;
+  return (
+    <Tip label={`${label} (Shift+click for range)`}>
+      <button
+        type="button"
+        data-md-comment-btn=""
+        aria-label={label}
+        onClick={(event) => onClick(event.shiftKey)}
+        className={cn(
+          "relative flex size-5 items-center justify-center rounded transition-opacity focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring",
+          "after:absolute after:-inset-1.5 pointer-coarse:after:-inset-2.5",
+          active
+            ? "bg-primary text-primary-foreground opacity-100 shadow-xs"
+            : "bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 pointer-coarse:border pointer-coarse:border-border pointer-coarse:bg-card pointer-coarse:text-muted-foreground pointer-coarse:shadow-none",
+          className,
+        )}
+      >
+        <PlusIcon aria-hidden className="size-3.5 stroke-[2.25]" />
+      </button>
+    </Tip>
   );
 }
 

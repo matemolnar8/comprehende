@@ -40,6 +40,7 @@ import { cn } from "@/lib/utils.ts";
 import {
   commentLabel,
   commentsPrompt,
+  lineRangeLabel,
   readStoredCommentsPromptMode,
   useReviewComments,
   writeStoredCommentsPromptMode,
@@ -63,10 +64,13 @@ const IS_APPLE = /Mac|iPhone|iPad/.test(navigator.userAgent);
 /** A small Markdown box: write or preview, three marks, Ctrl or Cmd + Enter saves, Escape cancels. */
 export function CommentComposer({
   initial,
+  targetLabel,
   onSave,
   onCancel,
 }: {
   initial?: string;
+  /** Optional source location shown in the header when no line gutter is visible beside the box. */
+  targetLabel?: string;
   onSave: (body: string) => void;
   onCancel: () => void;
 }) {
@@ -125,7 +129,12 @@ export function CommentComposer({
             Preview
           </SegmentedItem>
         </Segmented>
-        <span className="ml-auto flex">
+        {targetLabel !== undefined ? (
+          <span className="min-w-0 truncate px-1 font-mono text-[11px] text-muted-foreground tabular-nums">
+            {targetLabel}
+          </span>
+        ) : null}
+        <span className="ml-auto flex shrink-0">
           {MARKS.map(([label, Icon, before, after]) => (
             <Button
               key={label}
@@ -185,13 +194,31 @@ export function CommentComposer({
 }
 
 /** One of the user's comments, with edit and delete. */
-export function YourComment({ comment }: { comment: ReviewComment }) {
+export function YourComment({
+  comment,
+  showLine = false,
+}: {
+  comment: ReviewComment;
+  /** Show the source line even for single-line targets (used in rendered Markdown, where no gutter shows line numbers). */
+  showLine?: boolean;
+}) {
   const { edit, remove } = useReviewComments();
   const [editing, setEditing] = useState(false);
+  const lineWho =
+    comment.target.kind === "lines"
+      ? showLine
+        ? lineRangeLabel(comment.target, false)
+        : comment.target.start !== comment.target.end
+          ? `lines ${comment.target.start}–${comment.target.end}`
+          : undefined
+      : undefined;
   if (editing) {
     return (
       <CommentComposer
         initial={comment.body}
+        targetLabel={
+          showLine && comment.target.kind === "lines" ? lineRangeLabel(comment.target) : undefined
+        }
         onSave={(body) => {
           edit(comment.id, body);
           setEditing(false);
@@ -205,16 +232,7 @@ export function YourComment({ comment }: { comment: ReviewComment }) {
       tone="person"
       label="Your comment"
       icon={UserPenIcon}
-      kicker={
-        <PinKicker
-          kind="Your comment"
-          who={
-            comment.target.kind === "lines" && comment.target.start !== comment.target.end
-              ? `lines ${comment.target.start}–${comment.target.end}`
-              : undefined
-          }
-        />
-      }
+      kicker={<PinKicker kind="Your comment" who={lineWho} />}
       action={
         <span className="flex gap-1">
           <IconAction label="Edit comment" onClick={() => setEditing(true)} icon={PencilIcon} />
@@ -234,22 +252,25 @@ export function CommentThread({
   composing,
   onDone,
   className,
+  showLine = false,
 }: {
   target: CommentTarget;
   comments: readonly ReviewComment[];
   composing: boolean;
   onDone: () => void;
   className?: string;
+  showLine?: boolean;
 }) {
   const { add } = useReviewComments();
   if (comments.length === 0 && !composing) return null;
   return (
     <div className={cn("flex flex-col gap-1", className)}>
       {comments.map((comment) => (
-        <YourComment key={comment.id} comment={comment} />
+        <YourComment key={comment.id} comment={comment} showLine={showLine} />
       ))}
       {composing ? (
         <CommentComposer
+          targetLabel={showLine && target.kind === "lines" ? lineRangeLabel(target) : undefined}
           onSave={(body) => {
             add(target, body);
             onDone();

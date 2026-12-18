@@ -4,14 +4,21 @@ import { describe, it } from "vite-plus/test";
 import type { DiffLine } from "../../schema/types.ts";
 import {
   cellPins,
+  codeLineSpan,
   markNodes,
   markdownFileRows,
+  markdownLineTarget,
   markdownRows,
   markdownUnits,
+  partitionCodePins,
   patchChanges,
   patchSpans,
+  rangeOverlapsDraft,
   rowGap,
   rowsInSpans,
+  tableDraftRowIndex,
+  tableRowIndexForLine,
+  tableRowPins,
   wordMarks,
   type MdCell,
   type MdRow,
@@ -170,15 +177,53 @@ describe("markdownUnits", () => {
     );
   });
 
-  it("keeps the text and the language of a code block", () => {
-    const units = markdownUnits(["```ts", "const a = 1;", "```", "", "    plain"].join("\n"));
+  it("keeps the text, language, and first content line of a code block", () => {
+    const units = markdownUnits(
+      [
+        "```ts",
+        "const a = 1;",
+        "```",
+        "",
+        "    plain",
+        "",
+        "- ```sh",
+        "  echo hi",
+        "  ```",
+        "",
+        ">     quoted indented",
+      ].join("\n"),
+    );
     assert.deepEqual(
       units.map((unit) => unit.code),
       [
-        { lang: "ts", value: "const a = 1;" },
-        { lang: null, value: "plain" },
+        { lang: "ts", value: "const a = 1;", startLine: 2 },
+        { lang: null, value: "plain", startLine: 5 },
+        { lang: "sh", value: "echo hi", startLine: 8 },
+        { lang: null, value: "quoted indented", startLine: 11 },
       ],
     );
+  });
+
+  it("records source line spans for each row of a GFM table", () => {
+    const units = markdownUnits(
+      [
+        "# Heading",
+        "",
+        "| Name | Role |",
+        "| --- | --- |",
+        "| Alice | Admin |",
+        "| Bob | User |",
+      ].join("\n"),
+    );
+    const table = units[1];
+    assert.ok(table !== undefined);
+    assert.equal(table.start, 3);
+    assert.equal(table.end, 6);
+    assert.deepEqual(table.tableRows, [
+      { start: 3, end: 3 },
+      { start: 5, end: 5 },
+      { start: 6, end: 6 },
+    ]);
   });
 });
 
@@ -469,6 +514,240 @@ describe("a patch that shows part of the file", () => {
     assert.deepEqual(
       pins.get(four)?.notes.map((item) => item.line),
       [7],
+    );
+  });
+
+  it("keeps a pin on a multi-line block whose tail is sliced off by a focus cut", () => {
+    const wrapped = ["Line one", "line two", "line three", "line four", "", "After."].join("\n");
+    const wrappedRows = markdownRows(wrapped, wrapped.replace("After.", "After!"), [
+      hunk(1, 1, [
+        " Line one",
+        " line two",
+        " line three",
+        " line four",
+        " ",
+        "-After.",
+        "+After!",
+      ]),
+    ]);
+    // Focus cut shows lines 1..2, which still renders the whole 1..4 paragraph.
+    const cutSpans = patchSpans("@@ -1,2 +1,2 @@\n");
+    const cutRows = rowsInSpans(wrappedRows, cutSpans);
+    const comment = {
+      id: "1",
+      target: { kind: "lines" as const, path: "a.md", side: "new" as const, start: 1, end: 4 },
+      body: "Wrap differently.",
+    };
+    const pins = cellPins(cutRows, cutSpans, { yours: [comment] });
+    const first = cutRows[0]?.kind === "context" ? cutRows[0].new : undefined;
+    assert.ok(first !== undefined);
+    assert.deepEqual(
+      pins.get(first)?.yours.map((c) => c.id),
+      ["1"],
+    );
+  });
+
+  it("does not duplicate user comments across two focus cuts or leak hidden-line notes onto a cut block", () => {
+    const wrapped = ["Line 1", "Line 2", "Line 3", "Line 4", "Line 5", "Line 6"].join("\n");
+    const wrappedRows = markdownRows(wrapped, wrapped.replace("Line 2", "Line 2!"), [
+      hunk(1, 1, [" Line 1", "-Line 2", "+Line 2!", " Line 3", " Line 4", " Line 5", " Line 6"]),
+    ]);
+    const cut1 = patchSpans("@@ -1,2 +1,2 @@\n");
+    const cut2 = patchSpans("@@ -4,2 +4,2 @@\n");
+    const allSpans = [...cut1, ...cut2];
+    const shown1 = rowsInSpans(wrappedRows, cut1);
+    const shown2 = rowsInSpans(wrappedRows, cut2);
+    const hiddenNote = {
+      path: "a.md",
+      side: "new" as const,
+      line: 3,
+      body: "Hidden line note",
+      letter: "A",
+    };
+    const commentOn5 = {
+      id: "c5",
+      target: { kind: "lines" as const, path: "a.md", side: "new" as const, start: 1, end: 5 },
+      body: "Ends in cut 2.",
+    };
+    const pins1 = cellPins(shown1, cut1, { notes: [hiddenNote], yours: [commentOn5] }, allSpans);
+    const pins2 = cellPins(shown2, cut2, { notes: [hiddenNote], yours: [commentOn5] }, allSpans);
+    const cell1 = shown1[0]?.kind === "change" ? shown1[0].new[0] : undefined;
+    const cell2 = shown2[0]?.kind === "change" ? shown2[0].new[0] : undefined;
+    assert.ok(cell1 !== undefined && cell2 !== undefined);
+    // Cut 1 must not show the hidden-line note or duplicate the comment owned by cut 2.
+    assert.equal(pins1.get(cell1), undefined);
+    assert.deepEqual(
+      pins2.get(cell2)?.yours.map((c) => c.id),
+      ["c5"],
+    );
+    assert.deepEqual(pins2.get(cell2)?.notes, []);
+
+    // Even when `end` (line 6) is hidden in both cuts, only the last overlapping cut owns it.
+    const commentOn6 = {
+      id: "c6",
+      target: { kind: "lines" as const, path: "a.md", side: "new" as const, start: 1, end: 6 },
+      body: "Hidden in both cuts.",
+    };
+    const hiddenPins1 = cellPins(shown1, cut1, { yours: [commentOn6] }, allSpans);
+    const hiddenPins2 = cellPins(shown2, cut2, { yours: [commentOn6] }, allSpans);
+    assert.equal(hiddenPins1.get(cell1), undefined);
+    assert.deepEqual(
+      hiddenPins2.get(cell2)?.yours.map((c) => c.id),
+      ["c6"],
+    );
+  });
+});
+
+describe("rendered markdown comment helpers", () => {
+  it("builds targets with renamed oldPath and Shift+click range extension on the same side", () => {
+    const file = { path: "docs/new.md", oldPath: "docs/old.md" };
+    const first = markdownLineTarget(file, "new", 5, 5);
+    assert.deepEqual(first, { kind: "lines", path: "docs/new.md", side: "new", start: 5, end: 5 });
+
+    // Extending forward or backward on the same side spans both targets.
+    assert.deepEqual(markdownLineTarget(file, "new", 8, 10, first), {
+      kind: "lines",
+      path: "docs/new.md",
+      side: "new",
+      start: 5,
+      end: 10,
+    });
+    assert.deepEqual(markdownLineTarget(file, "new", 2, 3, first), {
+      kind: "lines",
+      path: "docs/new.md",
+      side: "new",
+      start: 2,
+      end: 5,
+    });
+
+    // Extending across sides starts fresh on the clicked side and uses oldPath for base.
+    const oldTarget = markdownLineTarget(file, "old", 3, 4, first);
+    assert.deepEqual(oldTarget, {
+      kind: "lines",
+      path: "docs/old.md",
+      side: "old",
+      start: 3,
+      end: 4,
+    });
+    assert.equal(rangeOverlapsDraft(oldTarget, "old", 4, 6), true);
+    assert.equal(rangeOverlapsDraft(oldTarget, "new", 3, 4), false);
+  });
+
+  it("maps table row pins including delimiter-row pins and shifted unified context rows", () => {
+    const newRows = [
+      { start: 10, end: 10 },
+      { start: 12, end: 12 },
+      { start: 13, end: 13 },
+    ];
+    const oldRows = [
+      { start: 3, end: 3 },
+      { start: 5, end: 5 },
+      { start: 6, end: 6 },
+    ];
+    assert.equal(tableRowIndexForLine(newRows, 10), 0);
+    // Delimiter row (line 11) attaches to the header row above it.
+    assert.equal(tableRowIndexForLine(newRows, 11), 0);
+    assert.equal(tableRowIndexForLine(newRows, 12), 1);
+    assert.equal(tableRowIndexForLine(newRows, 14), 2);
+
+    const distributed = tableRowPins(
+      newRows,
+      {
+        notes: [],
+        comments: [],
+        yours: [
+          {
+            id: "delim",
+            target: { kind: "lines", path: "a.md", side: "new", start: 11, end: 11 },
+            body: "Alignment.",
+          },
+          {
+            id: "row2-old",
+            target: { kind: "lines", path: "a.md", side: "old", start: 5, end: 5 },
+            body: "Old row.",
+          },
+          {
+            id: "row3-new",
+            target: { kind: "lines", path: "a.md", side: "new", start: 13, end: 13 },
+            body: "New row.",
+          },
+        ],
+      },
+      oldRows,
+    );
+    assert.deepEqual(
+      distributed.map((entry) => entry.yours.map((c) => c.id)),
+      [["delim"], ["row2-old"], ["row3-new"]],
+    );
+    assert.equal(
+      tableDraftRowIndex(
+        newRows,
+        "new",
+        { kind: "lines", path: "a.md", side: "new", start: 2, end: 12 },
+        10,
+        13,
+      ),
+      1,
+    );
+    assert.equal(
+      tableDraftRowIndex(
+        newRows,
+        "new",
+        { kind: "lines", path: "a.md", side: "old", start: 12, end: 12 },
+        10,
+        13,
+      ),
+      undefined,
+    );
+  });
+
+  it("partitions code block pins between inner code lines and fence overflow lines", () => {
+    const code = { lang: "ts", value: "const a = 1;\nconst b = 2;", startLine: 11 };
+    assert.deepEqual(codeLineSpan(code, 13), { start: 11, end: 12 });
+    assert.equal(codeLineSpan({ lang: "ts", value: "", startLine: 2 }, 2), undefined);
+
+    const partitioned = partitionCodePins({
+      code,
+      unitEnd: 13,
+      side: "new",
+      contextOldCode: { lang: "ts", value: "const a = 1;\nconst b = 2;", startLine: 5 },
+      contextOldUnitEnd: 7,
+      pins: {
+        notes: [{ path: "a.md", side: "new", line: 10, body: "Fence note", letter: "A" }],
+        comments: [],
+        yours: [
+          {
+            id: "inner-new",
+            target: { kind: "lines", path: "a.md", side: "new", start: 12, end: 12 },
+            body: "Inner new.",
+          },
+          {
+            id: "inner-old",
+            target: { kind: "lines", path: "a.md", side: "old", start: 5, end: 5 },
+            body: "Shifted old.",
+          },
+          {
+            id: "closing-fence",
+            target: { kind: "lines", path: "a.md", side: "new", start: 13, end: 13 },
+            body: "Closing fence.",
+          },
+        ],
+      },
+    });
+    assert.deepEqual(
+      partitioned.inside.yours.map((p) => [p.item.id, p.side, p.line]),
+      [
+        ["inner-new", "new", 12],
+        ["inner-old", "new", 11],
+      ],
+    );
+    assert.deepEqual(
+      partitioned.outside.notes.map((n) => n.line),
+      [10],
+    );
+    assert.deepEqual(
+      partitioned.outside.yours.map((c) => c.id),
+      ["closing-fence"],
     );
   });
 });

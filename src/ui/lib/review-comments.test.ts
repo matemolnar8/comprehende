@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
 import {
+  anchorLineInHunks,
   commentsPrompt,
   lineCommentsOn,
+  lineRangeLabel,
   lineTargetFromRange,
   parseCommentsPromptMode,
   parseStoredComments,
@@ -151,5 +153,41 @@ describe("lineCommentsOn", () => {
       lineCommentsOn([...all, comments[2]!], file).map((comment) => comment.id),
       ["a.ts:new", "old/a.ts:old"],
     );
+  });
+});
+
+describe("lineRangeLabel", () => {
+  it("formats single and multi-line targets for both sides and casings", () => {
+    assert.equal(lineRangeLabel({ side: "new", start: 5, end: 5 }), "Line 5");
+    assert.equal(lineRangeLabel({ side: "new", start: 5, end: 8 }), "Lines 5–8");
+    assert.equal(lineRangeLabel({ side: "old", start: 3, end: 3 }), "Base line 3");
+    assert.equal(lineRangeLabel({ side: "old", start: 3, end: 6 }), "Base lines 3–6");
+    assert.equal(lineRangeLabel({ side: "new", start: 5, end: 5 }, false), "line 5");
+    assert.equal(lineRangeLabel({ side: "old", start: 3, end: 6 }, false), "base lines 3–6");
+  });
+});
+
+describe("anchorLineInHunks", () => {
+  const hunks = [
+    { deletionStart: 1, deletionCount: 5, additionStart: 1, additionCount: 5 },
+    { deletionStart: 20, deletionCount: 4, additionStart: 21, additionCount: 4 },
+  ];
+
+  it("keeps target.end when visible, clamps an overlapping block to its last visible line, and leaves disjoint targets untouched", () => {
+    assert.equal(anchorLineInHunks(hunks, { side: "new", start: 2, end: 4 }), 4);
+    // 10-line wrapped paragraph starting at line 1 whose hunk ends at line 5 anchors on line 5.
+    assert.equal(anchorLineInHunks(hunks, { side: "new", start: 1, end: 10 }), 5);
+    assert.equal(anchorLineInHunks(hunks, { side: "old", start: 1, end: 10 }), 5);
+    // Range spanning both hunks anchors on the last visible line inside [start, end].
+    assert.equal(anchorLineInHunks(hunks, { side: "new", start: 3, end: 22 }), 22);
+    assert.equal(anchorLineInHunks(hunks, { side: "new", start: 3, end: 30 }), 24);
+    // Wholly outside every hunk: returned unchanged so Pierre ignores it in unrelated slices.
+    assert.equal(anchorLineInHunks(hunks, { side: "new", start: 12, end: 14 }), 14);
+    // Across focus-sliced siblings, only the slice with the last overlapping line owns the comment.
+    const cut1 = [{ deletionStart: 1, deletionCount: 2, additionStart: 1, additionCount: 2 }];
+    const cut2 = [{ deletionStart: 9, deletionCount: 2, additionStart: 9, additionCount: 2 }];
+    const allCuts = [...cut1, ...cut2];
+    assert.equal(anchorLineInHunks(cut1, { side: "new", start: 1, end: 10 }, allCuts), undefined);
+    assert.equal(anchorLineInHunks(cut2, { side: "new", start: 1, end: 10 }, allCuts), 10);
   });
 });

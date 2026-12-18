@@ -95,6 +95,10 @@ export function HunkView({
     () => focusBlocks(patch, file.hunks, hunkFocus, open, lineNotes),
     [file.hunks, hunkFocus, lineNotes, open, patch],
   );
+  const allDiffPatches = useMemo(
+    () => blocks?.flatMap((block) => (block.kind === "diff" ? [block.patch] : [])),
+    [blocks],
+  );
   const gaps = useMemo(() => hunkGaps(blocks ?? [], file.hunks), [blocks, file.hunks]);
   const digits = useMemo(() => gutterDigits(file.hunks), [file.hunks]);
   const markdown = file.kind === "text" && !pure && isMarkdownPath(file.path);
@@ -297,6 +301,7 @@ export function HunkView({
             rendered={rendered}
             markdownRows={markdownRows}
             blocks={blocks}
+            allDiffPatches={allDiffPatches}
             gaps={gaps}
             digits={digits}
             diffCommon={diffCommon}
@@ -330,6 +335,7 @@ function HunkBody({
   rendered,
   markdownRows,
   blocks,
+  allDiffPatches,
   gaps,
   digits,
   diffCommon,
@@ -345,6 +351,7 @@ function HunkBody({
   rendered: boolean;
   markdownRows: ReturnType<typeof useMarkdownRows>;
   blocks: ReturnType<typeof focusBlocks>;
+  allDiffPatches: readonly string[] | undefined;
   gaps: ReturnType<typeof hunkGaps>;
   digits: number;
   diffCommon: {
@@ -389,6 +396,7 @@ function HunkBody({
             {gap !== undefined ? <HunkGap lines={gap} /> : null}
             <HunkBlockView
               block={block}
+              allDiffPatches={allDiffPatches}
               fileComplete={file.complete}
               hasFocusBlocks={blocks !== undefined}
               digits={digits}
@@ -407,6 +415,7 @@ function HunkBody({
 
 function HunkBlockView({
   block,
+  allDiffPatches,
   fileComplete,
   hasFocusBlocks,
   digits,
@@ -417,6 +426,7 @@ function HunkBlockView({
   onShowHidden,
 }: {
   block: NonNullable<ReturnType<typeof focusBlocks>>[number];
+  allDiffPatches: readonly string[] | undefined;
   fileComplete: boolean;
   hasFocusBlocks: boolean;
   digits: number;
@@ -451,12 +461,20 @@ function HunkBlockView({
     );
   }
   if (rendered && markdownRows !== undefined && markdownRows !== null) {
-    return <MarkdownDiff {...diffCommon} rows={markdownRows} patch={block.patch} />;
+    return (
+      <MarkdownDiff
+        {...diffCommon}
+        rows={markdownRows}
+        patch={block.patch}
+        siblingPatches={allDiffPatches}
+      />
+    );
   }
   return (
     <PierreFileDiff
       {...diffCommon}
       patch={block.patch}
+      siblingPatches={allDiffPatches}
       hydrate={!hasFocusBlocks && fileComplete}
       excerpt={hasFocusBlocks}
       gutterDigits={hasFocusBlocks ? digits : undefined}
