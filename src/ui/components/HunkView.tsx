@@ -25,7 +25,12 @@ import { waitCopy } from "../lib/wait.ts";
 import { DiffStat } from "./DiffStat.tsx";
 import { ImageDiff, ImageModeControl } from "./ImageDiff.tsx";
 import { InlineMd } from "./InlineMd.tsx";
-import { MarkdownDiff, MarkdownViewControl, useMarkdownRows } from "./MarkdownDiff.tsx";
+import {
+  MarkdownDiff,
+  MarkdownViewControl,
+  useMarkdownRows,
+  type MarkdownDraft,
+} from "./MarkdownDiff.tsx";
 import { FocusBar, HiddenLines, HunkGap } from "./NotePin.tsx";
 import { ViewedToggle } from "./ViewedToggle.tsx";
 import { WaitMark } from "./WaitMark.tsx";
@@ -91,9 +96,15 @@ export function HunkView({
     [file, focus],
   );
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
+  const [mdDraft, setMdDraft] = useState<MarkdownDraft | null>(null);
+  useEffect(() => setMdDraft(null), [file.path]);
   const blocks = useMemo(
     () => focusBlocks(patch, file.hunks, hunkFocus, open, lineNotes),
     [file.hunks, hunkFocus, lineNotes, open, patch],
+  );
+  const allDiffPatches = useMemo(
+    () => blocks?.flatMap((block) => (block.kind === "diff" ? [block.patch] : [])),
+    [blocks],
   );
   const gaps = useMemo(() => hunkGaps(blocks ?? [], file.hunks), [blocks, file.hunks]);
   const digits = useMemo(() => gutterDigits(file.hunks), [file.hunks]);
@@ -296,7 +307,10 @@ export function HunkView({
             deferred={deferred}
             rendered={rendered}
             markdownRows={markdownRows}
+            mdDraft={mdDraft}
+            onMdDraftChange={setMdDraft}
             blocks={blocks}
+            allDiffPatches={allDiffPatches}
             gaps={gaps}
             digits={digits}
             diffCommon={diffCommon}
@@ -329,7 +343,10 @@ function HunkBody({
   deferred,
   rendered,
   markdownRows,
+  mdDraft,
+  onMdDraftChange,
   blocks,
+  allDiffPatches,
   gaps,
   digits,
   diffCommon,
@@ -344,7 +361,12 @@ function HunkBody({
   deferred: boolean;
   rendered: boolean;
   markdownRows: ReturnType<typeof useMarkdownRows>;
+  mdDraft: MarkdownDraft | null;
+  onMdDraftChange: (
+    next: MarkdownDraft | null | ((current: MarkdownDraft | null) => MarkdownDraft | null),
+  ) => void;
   blocks: ReturnType<typeof focusBlocks>;
+  allDiffPatches: readonly string[] | undefined;
   gaps: ReturnType<typeof hunkGaps>;
   digits: number;
   diffCommon: {
@@ -389,11 +411,14 @@ function HunkBody({
             {gap !== undefined ? <HunkGap lines={gap} /> : null}
             <HunkBlockView
               block={block}
+              allDiffPatches={allDiffPatches}
               fileComplete={file.complete}
               hasFocusBlocks={blocks !== undefined}
               digits={digits}
               rendered={rendered}
               markdownRows={markdownRows}
+              mdDraft={mdDraft}
+              onMdDraftChange={onMdDraftChange}
               diffCommon={diffCommon}
               onToggleHunk={onToggleHunk}
               onShowHidden={onShowHidden}
@@ -407,21 +432,29 @@ function HunkBody({
 
 function HunkBlockView({
   block,
+  allDiffPatches,
   fileComplete,
   hasFocusBlocks,
   digits,
   rendered,
   markdownRows,
+  mdDraft,
+  onMdDraftChange,
   diffCommon,
   onToggleHunk,
   onShowHidden,
 }: {
   block: NonNullable<ReturnType<typeof focusBlocks>>[number];
+  allDiffPatches: readonly string[] | undefined;
   fileComplete: boolean;
   hasFocusBlocks: boolean;
   digits: number;
   rendered: boolean;
   markdownRows: ReturnType<typeof useMarkdownRows>;
+  mdDraft: MarkdownDraft | null;
+  onMdDraftChange: (
+    next: MarkdownDraft | null | ((current: MarkdownDraft | null) => MarkdownDraft | null),
+  ) => void;
   diffCommon: {
     path: string;
     oldPath: string | undefined;
@@ -451,12 +484,22 @@ function HunkBlockView({
     );
   }
   if (rendered && markdownRows !== undefined && markdownRows !== null) {
-    return <MarkdownDiff {...diffCommon} rows={markdownRows} patch={block.patch} />;
+    return (
+      <MarkdownDiff
+        {...diffCommon}
+        rows={markdownRows}
+        patch={block.patch}
+        siblingPatches={allDiffPatches}
+        draft={mdDraft}
+        onDraftChange={onMdDraftChange}
+      />
+    );
   }
   return (
     <PierreFileDiff
       {...diffCommon}
       patch={block.patch}
+      siblingPatches={allDiffPatches}
       hydrate={!hasFocusBlocks && fileComplete}
       excerpt={hasFocusBlocks}
       gutterDigits={hasFocusBlocks ? digits : undefined}

@@ -10,7 +10,7 @@ import { gfm } from "micromark-extension-gfm";
 import type { DiffLine } from "../../schema/types.ts";
 import type { LetteredNote } from "./focus.ts";
 import type { MovedMark } from "./relocation.ts";
-import type { LineComment } from "./review-comments.ts";
+import type { LineComment, LineTarget } from "./review-comments.ts";
 import type { FileComment } from "./source-display.ts";
 
 export type MdContainer =
@@ -23,7 +23,14 @@ export type MdContainer =
       first: boolean;
     }
   | { kind: "quote" };
-export type MdCode = { lang: string | null; value: string };
+export type MdCode = {
+  lang: string | null;
+  value: string;
+  /** First 1-based source line of `value` inside the file (past the opening fence, if fenced). */
+  startLine: number;
+};
+/** One row of a GFM table with its 1-based source line span in the Markdown file. */
+export type MdTableRow = { start: number; end: number };
 /** The smallest block that reads alone: a paragraph, a heading, a code block, a table. */
 export type MdUnit = {
   /** Place in the file's unit list. */
@@ -35,8 +42,10 @@ export type MdUnit = {
   /** The lists and quotes around the block, outermost first. */
   containers: MdContainer[];
   nodes: ElementContent[];
-  /** Set on a code block: its text without the fence, and the language the fence names. */
+  /** Set on a code block: its text without the fence, the language, and its first content line. */
   code?: MdCode;
+  /** Set on a GFM table: source line span of each row (header first, then body rows). */
+  tableRows?: readonly MdTableRow[];
   /**
    * The block renders as nothing: a comment, a link definition, a tag with no text of its own.
    * Its nodes are its source. It shows only where it changed, so a tag in the diff is never lost.
@@ -136,7 +145,13 @@ export function markdownUnits(source: string): MdUnit[] {
   });
   const defs = tree.children.filter((node) => node.type === "definition");
   const units: MdUnit[] = [];
-  const push = (node: RootContent, start: number, end: number, containers: MdContainer[]) => {
+  const push = (
+    node: RootContent,
+    start: number,
+    end: number,
+    containers: MdContainer[],
+    codeStartLine?: number,
+  ) => {
     const text = lines.slice(start - 1, end).join("\n");
     // HTML in the Markdown is parsed into the same tree, then cut down to the tags and attributes
     // GitHub allows: no script, no style, no event handler.
@@ -151,6 +166,16 @@ export function markdownUnits(source: string): MdUnit[] {
         child.type === "element" || (child.type === "text" && child.value.trim() !== ""),
     );
     const shows = node.type === "html" ? hasContent(rendered) : rendered.length > 0;
+    const code =
+      node.type === "code"
+        ? {
+            lang: node.lang ?? null,
+            value: node.value,
+            startLine:
+              codeStartLine ?? codeContentStartLine(lines, start, node.position?.start.column),
+          }
+        : undefined;
+    const tableRows = node.type === "table" ? extractTableRows(node) : undefined;
     units.push({
       index: units.length,
       start,
@@ -158,11 +183,18 @@ export function markdownUnits(source: string): MdUnit[] {
       source: text,
       containers,
       ...(shows ? { nodes: rendered } : { nodes: [codeBlock(text)], silent: true }),
-      ...(node.type === "code" ? { code: { lang: node.lang ?? null, value: node.value } } : {}),
+      ...(code !== undefined ? { code } : {}),
+      ...(tableRows !== undefined ? { tableRows } : {}),
     });
   };
   if (fmEnd > 0) {
-    push({ type: "code", lang: "yaml", value: lines.slice(1, fmEnd - 1).join("\n") }, 1, fmEnd, []);
+    push(
+      { type: "code", lang: "yaml", value: lines.slice(1, fmEnd - 1).join("\n") },
+      1,
+      fmEnd,
+      [],
+      2,
+    );
   }
   const walk = (nodes: readonly RootContent[], containers: MdContainer[]) => {
     for (const node of nodes) {
@@ -543,10 +575,45 @@ export const rowsInSpans = (rows: readonly MdRow[], spans: readonly Region[]): M
     ),
   );
 
+const inRegionList = (list: readonly Region[], side: Side, line: number) =>
+  list.some((span) => line >= span[side].from && line < span[side].to);
+
+const lastOverlapInRegions = (
+  list: readonly Region[],
+  side: Side,
+  unitStart: number,
+  unitEnd: number,
+): number =>
+  list.reduce((best, span) => {
+    const hi = Math.min(unitEnd, span[side].to - 1);
+    return hi >= Math.max(unitStart, span[side].from) ? Math.max(best, hi) : best;
+  }, -1);
+
+/**
+ * True when a focus slice (`spans`) owns a pin or draft ending at `line` on a block spanning
+ * `[unitStart, unitEnd]`. A slice that directly covers `line` owns it; if every visible slice hides
+ * `line` (tail of a cut block), only the last visible slice overlapping the block owns it.
+ */
+export function sliceOwnsLine(
+  spans: readonly Region[],
+  allSpans: readonly Region[],
+  side: Side,
+  line: number,
+  unitStart: number,
+  unitEnd: number,
+): boolean {
+  if (inRegionList(spans, side, line)) return true;
+  if (inRegionList(allSpans, side, line)) return false;
+  const overall = lastOverlapInRegions(allSpans, side, unitStart, unitEnd);
+  return overall >= 0 && lastOverlapInRegions(spans, side, unitStart, unitEnd) === overall;
+}
+
 /**
  * What hangs on each block: the notes and comments pinned to its lines, and the mark of a move
- * that starts in it. A pin on a line between two blocks hangs on the block above it. A pin on a
- * line outside the spans belongs to another part of the file.
+ * that starts in it. A pin on a line between two blocks hangs on the block above it. Notes and PR
+ * comments stay strictly inside `spans` (so hidden-lines bars never duplicate them). A user comment
+ * on a shown multi-line block whose tail extends past a focus cut still hangs on that block unless
+ * another visible cut in `allSpans` already covers its end line.
  */
 export function cellPins(
   rows: readonly MdRow[],
@@ -557,14 +624,14 @@ export function cellPins(
     yours?: readonly LineComment[];
     moves?: readonly MovedMark[];
   },
+  allSpans: readonly Region[] = spans,
 ): Map<MdCell, CellPins> {
   const cells = {
     old: rows.flatMap((row) => cellsOf(row, "old")),
     new: rows.flatMap((row) => cellsOf(row, "new")),
   };
   const pins = new Map<MdCell, CellPins>();
-  const inSpans = (side: Side, line: number) =>
-    spans.some((span) => line >= span[side].from && line < span[side].to);
+  const inSpans = (side: Side, line: number) => inRegionList(spans, side, line);
   const ensureEntry = (cell: MdCell | undefined): CellPins | undefined => {
     if (!cell) return undefined;
     let found = pins.get(cell);
@@ -578,11 +645,20 @@ export function cellPins(
     inSpans(side, line)
       ? ensureEntry(cells[side].findLast((cell) => cell.unit.start <= line) ?? cells[side][0])
       : undefined;
+  const userEntryAt = (side: Side, line: number) => {
+    const direct = entryAt(side, line);
+    if (direct !== undefined) return direct;
+    const covering = cells[side].find((cell) => cell.unit.start <= line && line <= cell.unit.end);
+    if (!covering) return undefined;
+    return sliceOwnsLine(spans, allSpans, side, line, covering.unit.start, covering.unit.end)
+      ? ensureEntry(covering)
+      : undefined;
+  };
   for (const note of pinned.notes ?? []) entryAt(note.side, note.line)?.notes.push(note);
   for (const comment of pinned.comments ?? [])
     entryAt(comment.side, comment.line)?.comments.push(comment);
   for (const comment of pinned.yours ?? []) {
-    entryAt(comment.target.side, comment.target.end)?.yours.push(comment);
+    userEntryAt(comment.target.side, comment.target.end)?.yours.push(comment);
   }
   for (const move of pinned.moves ?? []) {
     // A move can start on a blank line. Its mark goes on the first block of the move.
@@ -609,4 +685,187 @@ export function rowGap(above: MdRow, below: MdRow): Span | undefined {
   return last && first && first.unit.index - last.unit.index > 1
     ? { from: last.unit.end + 1, to: first.unit.start - 1 }
     : undefined;
+}
+
+/** First 1-based line of a code block's content: past the fence if fenced, else the block's first line. */
+function codeContentStartLine(
+  lines: readonly string[],
+  start: number,
+  startColumn: number | undefined,
+): number {
+  const line = (lines[start - 1] ?? "").slice((startColumn ?? 1) - 1);
+  return /^ {0,3}(`{3,}|~{3,})/.test(line) ? start + 1 : start;
+}
+
+function extractTableRows(node: Extract<RootContent, { type: "table" }>): MdTableRow[] | undefined {
+  if (node.children.length === 0) return undefined;
+  const rows: MdTableRow[] = [];
+  for (const row of node.children) {
+    if (row.position === undefined) return undefined;
+    rows.push({ start: row.position.start.line, end: row.position.end.line });
+  }
+  return rows;
+}
+
+/** Builds a source-line comment target from a rendered Markdown span, optionally extending an open draft on the same side. */
+export function markdownLineTarget(
+  file: { path: string; oldPath?: string },
+  side: Side,
+  start: number,
+  end: number,
+  extendFrom?: LineTarget | null,
+): LineTarget {
+  const path = side === "old" ? (file.oldPath ?? file.path) : file.path;
+  const lo = Math.min(start, end);
+  const hi = Math.max(start, end);
+  if (extendFrom != null && extendFrom.side === side && extendFrom.path === path) {
+    return {
+      kind: "lines",
+      path,
+      side,
+      start: Math.min(extendFrom.start, lo),
+      end: Math.max(extendFrom.end, hi),
+    };
+  }
+  return { kind: "lines", path, side, start: lo, end: hi };
+}
+
+/** True when `draft` targets `side` and overlaps `[start, end]`. */
+export function rangeOverlapsDraft(
+  draft: LineTarget | null,
+  side: Side,
+  start: number,
+  end: number,
+): boolean {
+  return draft !== null && draft.side === side && draft.start <= end && draft.end >= start;
+}
+
+/** 1-based inclusive source line span of a non-empty code block's content lines, or undefined when empty. */
+export function codeLineSpan(code: MdCode, unitEnd: number): MdTableRow | undefined {
+  if (code.value.length === 0 || code.startLine > unitEnd) return undefined;
+  const lineCount = code.value.split("\n").length;
+  return { start: code.startLine, end: code.startLine + lineCount - 1 };
+}
+
+/** Row index in a GFM table for a source line; a line between rows (such as the delimiter row) attaches to the row above it. */
+export function tableRowIndexForLine(rows: readonly MdTableRow[], line: number): number {
+  let found = 0;
+  for (let i = 0; i < rows.length; i++) {
+    if (rows[i]!.start <= line) found = i;
+    else break;
+  }
+  return found;
+}
+
+/** Distributes a table cell's pins across its rows. In unified context, `oldRows` maps base-side pins to the same row. */
+export function tableRowPins(
+  rows: readonly MdTableRow[],
+  pins: CellPins | undefined,
+  oldRows?: readonly MdTableRow[],
+): CellPins[] {
+  const byRow: CellPins[] = rows.map(() => ({ notes: [], comments: [], yours: [] }));
+  if (!pins || rows.length === 0) return byRow;
+  const rowFor = (side: Side, line: number) => {
+    const source = side === "old" && oldRows && oldRows.length === rows.length ? oldRows : rows;
+    return byRow[tableRowIndexForLine(source, line)]!;
+  };
+  for (const note of pins.notes) rowFor(note.side, note.line).notes.push(note);
+  for (const comment of pins.comments) rowFor(comment.side, comment.line).comments.push(comment);
+  for (const comment of pins.yours)
+    rowFor(comment.target.side, comment.target.end).yours.push(comment);
+  return byRow;
+}
+
+/** Row index where an open draft composer should mount inside a table, or undefined if the draft targets elsewhere. */
+export function tableDraftRowIndex(
+  rows: readonly MdTableRow[],
+  side: Side,
+  draft: LineTarget | null,
+  unitStart: number,
+  unitEnd: number,
+): number | undefined {
+  if (draft === null || draft.side !== side || rows.length === 0) return undefined;
+  if (draft.end < unitStart || draft.end > unitEnd) return undefined;
+  return tableRowIndexForLine(rows, draft.end);
+}
+
+export type PlacedPin<T> = { item: T; side: Side; line: number };
+export type CodeBlockPins = {
+  inside: {
+    notes: PlacedPin<LetteredNote>[];
+    comments: PlacedPin<FileComment>[];
+    yours: PlacedPin<LineComment>[];
+  };
+  outside: CellPins;
+};
+
+/**
+ * Splits a code block's pins into lines inside the syntax-highlighted body (rendered inline by Pierre)
+ * and overflow pins on the fence or trailing blank lines (rendered under the cell so nothing is lost).
+ */
+export function partitionCodePins(opts: {
+  code: MdCode;
+  unitEnd: number;
+  side: Side;
+  pins: CellPins | undefined;
+  beforeCode?: MdCode;
+  beforeUnitEnd?: number;
+  contextOldCode?: MdCode;
+  contextOldUnitEnd?: number;
+}): CodeBlockPins {
+  const inside: CodeBlockPins["inside"] = { notes: [], comments: [], yours: [] };
+  const outside: CellPins = { notes: [], comments: [], yours: [], moved: opts.pins?.moved };
+  if (!opts.pins) return { inside, outside };
+
+  const mainSpan = codeLineSpan(opts.code, opts.unitEnd);
+  const beforeSpan =
+    opts.beforeCode !== undefined && opts.beforeUnitEnd !== undefined
+      ? codeLineSpan(opts.beforeCode, opts.beforeUnitEnd)
+      : undefined;
+  const ctxOldSpan =
+    opts.contextOldCode !== undefined && opts.contextOldUnitEnd !== undefined
+      ? codeLineSpan(opts.contextOldCode, opts.contextOldUnitEnd)
+      : undefined;
+
+  const place = (pinSide: Side, pinLine: number): { side: Side; line: number } | undefined => {
+    if (opts.beforeCode !== undefined) {
+      if (pinSide === "old") {
+        return beforeSpan && pinLine >= beforeSpan.start && pinLine <= beforeSpan.end
+          ? { side: "old", line: pinLine }
+          : undefined;
+      }
+      return mainSpan && pinLine >= mainSpan.start && pinLine <= mainSpan.end
+        ? { side: "new", line: pinLine }
+        : undefined;
+    }
+    if (pinSide === opts.side) {
+      return mainSpan && pinLine >= mainSpan.start && pinLine <= mainSpan.end
+        ? { side: opts.side, line: pinLine }
+        : undefined;
+    }
+    if (pinSide === "old" && opts.side === "new" && ctxOldSpan && mainSpan) {
+      if (pinLine >= ctxOldSpan.start && pinLine <= ctxOldSpan.end) {
+        const mapped = mainSpan.start + (pinLine - ctxOldSpan.start);
+        if (mapped <= mainSpan.end) return { side: "new", line: mapped };
+      }
+    }
+    return undefined;
+  };
+
+  for (const note of opts.pins.notes) {
+    const at = place(note.side, note.line);
+    if (at) inside.notes.push({ item: note, ...at });
+    else outside.notes.push(note);
+  }
+  for (const comment of opts.pins.comments) {
+    const at = place(comment.side, comment.line);
+    if (at) inside.comments.push({ item: comment, ...at });
+    else outside.comments.push(comment);
+  }
+  for (const comment of opts.pins.yours) {
+    const at = place(comment.target.side, comment.target.end);
+    if (at) inside.yours.push({ item: comment, ...at });
+    else outside.yours.push(comment);
+  }
+  return { inside, outside };
 }

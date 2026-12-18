@@ -29,6 +29,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { LetteredNote } from "@/lib/focus.ts";
 import { EXPANSION_LINE_COUNT, GAP_CSS, GAP_SEPARATOR } from "@/lib/gap-style.ts";
 import { canHydrateDiff, loadDiffFilesWith, splitHasTwoSides } from "@/lib/load-diff-files.ts";
+import { patchSpans, type CodeBlockPins } from "@/lib/markdown-diff.ts";
 import {
   gapSeparator,
   isPlainDownClick,
@@ -38,6 +39,7 @@ import {
 } from "@/lib/pin-gap-expand.ts";
 import { movedMarkLabel, type MovedLabel, type MovedMark } from "@/lib/relocation.ts";
 import {
+  anchorLineInHunks,
   lineCommentsOn,
   lineTargetFromRange,
   selectedRange,
@@ -169,6 +171,32 @@ const ADDED_FILE_CSS = `
 }
 `;
 
+/** Single-side Markdown code blocks inherit their tone from the outer Cell, while keeping Pierre's selection highlight intact. */
+const SNIPPET_PLAIN_CSS = `
+[data-diff] {
+  --diffs-bg-addition-override: transparent;
+  --diffs-bg-addition-number-override: transparent;
+  --diffs-bg-addition-hover-override: var(--diff-hover);
+  --diffs-bg-deletion-override: transparent;
+  --diffs-bg-deletion-number-override: transparent;
+  --diffs-bg-deletion-hover-override: var(--diff-hover);
+}
+[data-line-type="change-addition"]:not([data-selected-line]),
+[data-line-type="change-deletion"]:not([data-selected-line]),
+[data-line-type="change-addition"][data-column-number]:not([data-selected-line]),
+[data-line-type="change-deletion"][data-column-number]:not([data-selected-line]) {
+  background-color: transparent !important;
+}
+`;
+
+/** Unchanged or moved single-side code blocks keep neutral gutter numbers instead of green/red. */
+const SNIPPET_NEUTRAL_NUMBERS_CSS = `
+[data-line-type="change-addition"][data-column-number]:not([data-selected-line]),
+[data-line-type="change-deletion"][data-column-number]:not([data-selected-line]) {
+  color: var(--diffs-fg-number) !important;
+}
+`;
+
 const BASE_OPTIONS = { theme: DIFF_THEMES, disableFileHeader: true, stickyHeader: false } as const;
 const SNIPPET_OPTIONS = {
   ...BASE_OPTIONS,
@@ -184,7 +212,17 @@ const STAMP_DATE = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
 });
 
-export type Snippet = { lang: string | null; value: string };
+export type Snippet = { lang: string | null; value: string; startLine?: number };
+export type SnippetCommentContext = {
+  pins: CodeBlockPins["inside"];
+  draft: LineTarget | null;
+  draftBody?: string;
+  onDraftBodyChange?: (body: string) => void;
+  spans: { old?: { start: number; end: number }; new?: { start: number; end: number } };
+  onComment: (range: SelectedLineRange) => void;
+  onDone: () => void;
+  focusCommentId?: string;
+};
 export type FileAnnotation = {
   lineNumber: number;
   metadata: {
@@ -205,7 +243,10 @@ type YourLineThread = {
   target: LineTarget;
   comments: LineComment[];
   composing: boolean;
+  draftBody?: string;
+  onDraftBodyChange?: (body: string) => void;
   onDone: () => void;
+  showLine?: boolean;
 };
 type RowMeta = {
   comments?: FileComment[];
@@ -214,6 +255,76 @@ type RowMeta = {
   notes?: LetteredNote[];
   yours?: YourLineThread;
 };
+
+type Placed<T> = { item: T; side: "old" | "new"; line: number };
+
+function buildRowAnnotations(opts: {
+  notes?: readonly Placed<LetteredNote>[];
+  comments?: readonly Placed<FileComment>[];
+  yours?: readonly Placed<LineComment>[];
+  draft?: {
+    target: LineTarget;
+    side: "old" | "new";
+    line: number;
+    body?: string;
+    onBodyChange?: (body: string) => void;
+  } | null;
+  moves?: readonly { side: "old" | "new"; anchor: number; label: MovedLabel }[];
+  focusCommentId?: string;
+  onDone: () => void;
+}): DiffLineAnnotation<RowMeta>[] | undefined {
+  const byKey = new Map<string, DiffLineAnnotation<RowMeta>>();
+  const slot = (side: "old" | "new", lineNumber: number) => {
+    const key = `${side}:${lineNumber}`;
+    let entry = byKey.get(key);
+    if (entry === undefined) {
+      entry = { side: side === "old" ? "deletions" : "additions", lineNumber, metadata: {} };
+      byKey.set(key, entry);
+    }
+    return entry.metadata;
+  };
+  for (const placed of opts.notes ?? []) {
+    const meta = slot(placed.side, placed.line);
+    meta.notes ??= [];
+    meta.notes.push(placed.item);
+  }
+  for (const placed of opts.comments ?? []) {
+    const meta = slot(placed.side, placed.line);
+    meta.comments ??= [];
+    meta.comments.push(placed.item);
+    meta.focusId = opts.focusCommentId;
+  }
+  for (const placed of opts.yours ?? []) {
+    const meta = slot(placed.side, placed.line);
+    const remapped =
+      placed.item.target.side !== placed.side || placed.item.target.end !== placed.line;
+    meta.yours ??= {
+      target: placed.item.target,
+      comments: [],
+      composing: false,
+      onDone: opts.onDone,
+      showLine: remapped,
+    };
+    if (remapped) meta.yours.showLine = true;
+    meta.yours.comments.push(placed.item);
+  }
+  if (opts.draft != null) {
+    const meta = slot(opts.draft.side, opts.draft.line);
+    meta.yours = {
+      target: opts.draft.target,
+      comments: meta.yours?.comments ?? [],
+      composing: true,
+      draftBody: opts.draft.body,
+      onDraftBodyChange: opts.draft.onBodyChange,
+      onDone: opts.onDone,
+      showLine: meta.yours?.showLine,
+    };
+  }
+  for (const move of opts.moves ?? []) {
+    slot(move.side, move.anchor).movedLabel = move.label;
+  }
+  return byKey.size === 0 ? undefined : [...byKey.values()];
+}
 
 export const clampSplitRatio = (ratio: number) => Math.min(0.8, Math.max(0.2, ratio));
 
@@ -442,6 +553,8 @@ export function PierreFileDiff(props: {
   /** The base path of a renamed file. Comments on its old side name this path. */
   oldPath?: string;
   patch: string;
+  /** All visible diff-block patches for this file (when focus cuts slice one file into blocks). */
+  siblingPatches?: readonly string[];
   split: boolean;
   wrap: boolean;
   splitRatio: number;
@@ -463,6 +576,7 @@ export function PierreFileDiff(props: {
     path,
     oldPath,
     patch,
+    siblingPatches,
     split,
     wrap,
     splitRatio,
@@ -539,46 +653,68 @@ export function PierreFileDiff(props: {
   const [draft, setDraft] = useState<LineTarget | null>(null);
   // Pierre's "+" grows its current selection, so clear selectedLines when the draft closes.
   const draftLines = useMemo(() => (draft === null ? null : selectedRange(draft)), [draft]);
+  const siblingHunks = useMemo(
+    () =>
+      siblingPatches === undefined
+        ? undefined
+        : siblingPatches.flatMap((sibling) =>
+            patchSpans(sibling).map((span) => ({
+              deletionStart: span.old.from,
+              deletionCount: span.old.to - span.old.from,
+              additionStart: span.new.from,
+              additionCount: span.new.to - span.new.from,
+            })),
+          ),
+    [siblingPatches],
+  );
+
   const annotations = useMemo(() => {
-    const byKey = new Map<string, DiffLineAnnotation<RowMeta>>();
-    const slot = (side: "old" | "new", lineNumber: number) => {
-      const key = `${side}:${lineNumber}`;
-      let entry = byKey.get(key);
-      if (entry === undefined) {
-        entry = { side: side === "old" ? "deletions" : "additions", lineNumber, metadata: {} };
-        byKey.set(key, entry);
-      }
-      return entry.metadata;
-    };
-    for (const note of notes ?? []) {
-      const meta = slot(note.side, note.line);
-      meta.notes ??= [];
-      meta.notes.push(note);
-    }
-    for (const list of comments ? commentsByLine(comments).values() : []) {
-      const firstComment = list[0];
-      if (firstComment) {
-        Object.assign(slot(firstComment.side, firstComment.line), {
-          comments: list,
-          focusId: focusCommentId,
-        });
-      }
-    }
     const onDone = () => setDraft(null);
-    for (const comment of lineCommentsOn(yourComments, { path, oldPath })) {
-      const meta = slot(comment.target.side, comment.target.end);
-      meta.yours ??= { target: comment.target, comments: [], composing: false, onDone };
-      meta.yours.comments.push(comment);
-    }
-    if (draft !== null) {
-      const meta = slot(draft.side, draft.end);
-      meta.yours = { target: draft, comments: meta.yours?.comments ?? [], composing: true, onDone };
-    }
-    for (const mark of moves ?? []) {
-      slot(mark.side, mark.anchor).movedLabel = movedMarkLabel(path, mark);
-    }
-    return byKey.size === 0 ? undefined : [...byKey.values()];
-  }, [comments, draft, focusCommentId, moves, notes, oldPath, path, yourComments]);
+    const hunks = fileDiff?.hunks ?? [];
+    const placedNotes = (notes ?? []).map((note) => ({
+      item: note,
+      side: note.side,
+      line: note.line,
+    }));
+    const placedComments = comments
+      ? [...commentsByLine(comments).values()].flatMap((list) =>
+          list.map((comment) => ({ item: comment, side: comment.side, line: comment.line })),
+        )
+      : [];
+    const placedYours = lineCommentsOn(yourComments, { path, oldPath }).flatMap((comment) => {
+      const line = anchorLineInHunks(hunks, comment.target, siblingHunks);
+      return line === undefined ? [] : [{ item: comment, side: comment.target.side, line }];
+    });
+    const placedMoves = (moves ?? []).map((mark) => ({
+      side: mark.side,
+      anchor: mark.anchor,
+      label: movedMarkLabel(path, mark),
+    }));
+    const draftLine = draft === null ? undefined : anchorLineInHunks(hunks, draft, siblingHunks);
+    return buildRowAnnotations({
+      notes: placedNotes,
+      comments: placedComments,
+      yours: placedYours,
+      draft:
+        draft !== null && draftLine !== undefined
+          ? { target: draft, side: draft.side, line: draftLine }
+          : null,
+      moves: placedMoves,
+      focusCommentId,
+      onDone,
+    });
+  }, [
+    comments,
+    draft,
+    fileDiff?.hunks,
+    focusCommentId,
+    moves,
+    notes,
+    oldPath,
+    path,
+    siblingHunks,
+    yourComments,
+  ]);
 
   const onCommentRef = useRef((range: SelectedLineRange) =>
     setDraft(lineTargetFromRange({ path, oldPath }, range)),
@@ -656,24 +792,110 @@ export function PierreFileDiff(props: {
   );
 }
 
-const snippetFile = (code: Snippet, contents = code.value) => ({
+const snippetFile = (code: Snippet, contents = code.value, salt = "") => ({
   name: "code",
   contents,
   lang:
     (code.lang === null ? undefined : fenceLanguage(code.lang, EXTENSION_TO_FILE_FORMAT)) ?? "text",
-  cacheKey: `snippet:${code.lang ?? ""}:${patchKey(contents)}`,
+  cacheKey: `snippet:${salt}:${code.lang ?? ""}:${patchKey(contents)}`,
 });
+
+const snippetLineCount = (value: string) => (value === "" ? 0 : value.split("\n").length);
+
+function shiftHunkLines(
+  diff: FileDiffMetadata,
+  delShift: number,
+  addShift: number,
+): FileDiffMetadata {
+  return {
+    ...diff,
+    hunks: diff.hunks.map((hunk) => ({
+      ...hunk,
+      collapsedBefore: 0,
+      deletionStart: hunk.deletionCount > 0 ? hunk.deletionStart + delShift : hunk.deletionStart,
+      additionStart: hunk.additionCount > 0 ? hunk.additionStart + addShift : hunk.additionStart,
+    })),
+  };
+}
+
+function useSnippetAnnotations(commenting: SnippetCommentContext | undefined) {
+  const draftLines = useMemo(() => {
+    if (commenting === undefined || commenting.draft === null) return null;
+    const span = commenting.spans[commenting.draft.side];
+    if (
+      span === undefined ||
+      commenting.draft.end < span.start ||
+      commenting.draft.end > span.end
+    ) {
+      return null;
+    }
+    return selectedRange({
+      ...commenting.draft,
+      start: Math.max(span.start, commenting.draft.start),
+    });
+  }, [commenting]);
+
+  const annotations = useMemo(
+    () =>
+      commenting === undefined
+        ? undefined
+        : buildRowAnnotations({
+            notes: commenting.pins.notes,
+            comments: commenting.pins.comments,
+            yours: commenting.pins.yours,
+            draft:
+              commenting.draft !== null && draftLines !== null
+                ? {
+                    target: commenting.draft,
+                    side: commenting.draft.side,
+                    line: commenting.draft.end,
+                    body: commenting.draftBody,
+                    onBodyChange: commenting.onDraftBodyChange,
+                  }
+                : null,
+            focusCommentId: commenting.focusCommentId,
+            onDone: commenting.onDone,
+          }),
+    [commenting, draftLines],
+  );
+
+  return { annotations, draftLines };
+}
 
 export const PierreSnippet = memo(function PierreSnippet({
   code,
   wrap,
+  side = "new",
+  plainNumbers = false,
+  commenting,
 }: {
   code: Snippet;
   wrap: boolean;
+  side?: "old" | "new";
+  /** True for context or moved code blocks, keeping gutter line numbers neutral instead of green/red. */
+  plainNumbers?: boolean;
+  commenting?: SnippetCommentContext;
 }) {
   const { resolved } = useTheme();
-  const file = useMemo(() => snippetFile(code), [code]);
-  const options = useMemo(
+  const commentable =
+    commenting !== undefined && code.value.length > 0 && code.startLine !== undefined;
+  const onCommentRef = useRef(commenting?.onComment);
+  onCommentRef.current = commenting?.onComment;
+  const { annotations, draftLines } = useSnippetAnnotations(commentable ? commenting : undefined);
+
+  const file = useMemo(() => (commentable ? undefined : snippetFile(code)), [code, commentable]);
+  const fileDiff = useMemo(() => {
+    if (!commentable || code.startLine === undefined) return undefined;
+    const body = `${code.value}\n`;
+    const filled = snippetFile(code, body, `${side}:${code.startLine}`);
+    const empty = snippetFile(code, "", `empty:${side}:${code.startLine}`);
+    const parsed =
+      side === "old" ? parseDiffFromFile(filled, empty) : parseDiffFromFile(empty, filled);
+    const shift = code.startLine - 1;
+    return shiftHunkLines(parsed, side === "old" ? shift : 0, side === "new" ? shift : 0);
+  }, [code, commentable, side]);
+
+  const fileOptions = useMemo(
     () => ({
       ...SNIPPET_OPTIONS,
       themeType: resolved,
@@ -681,7 +903,35 @@ export const PierreSnippet = memo(function PierreSnippet({
     }),
     [resolved, wrap],
   );
-  return <File className="block w-full" file={file} options={options} />;
+  const diffOptions = useMemo(
+    () => ({
+      ...BASE_OPTIONS,
+      themeType: resolved,
+      diffStyle: "unified" as const,
+      diffIndicators: "none" as const,
+      disableLineNumbers: false,
+      overflow: wrap ? ("wrap" as const) : ("scroll" as const),
+      lineDiffType: "none" as const,
+      unsafeCSS: `${PIERRE_UNSAFE_CSS}\n${SNIPPET_PLAIN_CSS}\n${plainNumbers ? SNIPPET_NEUTRAL_NUMBERS_CSS : ""}`,
+      enableGutterUtility: true,
+      onGutterUtilityClick: (range: SelectedLineRange) => onCommentRef.current?.(range),
+    }),
+    [plainNumbers, resolved, wrap],
+  );
+
+  if (fileDiff !== undefined) {
+    return (
+      <FileDiff
+        className="block w-full"
+        fileDiff={fileDiff}
+        options={diffOptions}
+        lineAnnotations={annotations}
+        selectedLines={draftLines}
+        renderAnnotation={annotations === undefined ? undefined : renderRowAnnotation}
+      />
+    );
+  }
+  return <File className="block w-full" file={file!} options={fileOptions} />;
 });
 
 export const PierreSnippetDiff = memo(function PierreSnippetDiff({
@@ -689,33 +939,64 @@ export const PierreSnippetDiff = memo(function PierreSnippetDiff({
   after,
   split,
   wrap,
+  commenting,
 }: {
   before: Snippet;
   after: Snippet;
   split: boolean;
   wrap: boolean;
+  commenting?: SnippetCommentContext;
 }) {
   const { resolved } = useTheme();
-  const fileDiff = useMemo(
-    () =>
-      parseDiffFromFile(
-        snippetFile(before, `${before.value}\n`),
-        snippetFile(after, `${after.value}\n`),
-      ),
-    [after, before],
-  );
+  const commentable =
+    commenting !== undefined && before.startLine !== undefined && after.startLine !== undefined;
+  const onCommentRef = useRef(commenting?.onComment);
+  onCommentRef.current = commenting?.onComment;
+  const { annotations, draftLines } = useSnippetAnnotations(commentable ? commenting : undefined);
+
+  const fileDiff = useMemo(() => {
+    const beforeBody = before.value === "" ? "" : `${before.value}\n`;
+    const afterBody = after.value === "" ? "" : `${after.value}\n`;
+    const context = Math.max(snippetLineCount(before.value), snippetLineCount(after.value), 1);
+    const parsed = parseDiffFromFile(
+      snippetFile(before, beforeBody, `before:${before.startLine ?? 1}`),
+      snippetFile(after, afterBody, `after:${after.startLine ?? 1}`),
+      { context },
+    );
+    if (!commentable || before.startLine === undefined || after.startLine === undefined) {
+      return parsed;
+    }
+    return shiftHunkLines(parsed, before.startLine - 1, after.startLine - 1);
+  }, [after, before, commentable]);
   const options = useMemo(
     () => ({
-      ...SNIPPET_OPTIONS,
+      ...BASE_OPTIONS,
+      disableLineNumbers: !commentable,
+      unsafeCSS: PIERRE_UNSAFE_CSS,
       themeType: resolved,
       diffStyle: split ? ("split" as const) : ("unified" as const),
       overflow: wrap ? ("wrap" as const) : ("scroll" as const),
       lineDiffType: "none" as const,
-      expandUnchanged: true,
+      expandUnchanged: !commentable,
+      ...(commentable
+        ? {
+            enableGutterUtility: true,
+            onGutterUtilityClick: (range: SelectedLineRange) => onCommentRef.current?.(range),
+          }
+        : {}),
     }),
-    [resolved, split, wrap],
+    [commentable, resolved, split, wrap],
   );
-  return <FileDiff className="block w-full" fileDiff={fileDiff} options={options} />;
+  return (
+    <FileDiff
+      className="block w-full"
+      fileDiff={fileDiff}
+      options={options}
+      lineAnnotations={annotations}
+      selectedLines={draftLines}
+      renderAnnotation={annotations === undefined ? undefined : renderRowAnnotation}
+    />
+  );
 });
 
 export function SplitResizeHandle({

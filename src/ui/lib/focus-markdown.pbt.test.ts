@@ -6,7 +6,13 @@ import { parseUnifiedDiff } from "../../git/diff.ts";
 import type { DiffLine, FocusRange } from "../../schema/types.ts";
 import type { LiveHunk } from "../api.ts";
 import { fileFocus, focusBlocks, toggleHunk, hunkGaps } from "./focus.ts";
-import { markNodes, type Mark } from "./markdown-diff.ts";
+import {
+  codeLineSpan,
+  markNodes,
+  partitionCodePins,
+  tableRowPins,
+  type Mark,
+} from "./markdown-diff.ts";
 
 function buildPatchAndHunks(specs: readonly { lines: readonly ("ctx" | "add" | "del")[] }[]): {
   patch: string;
@@ -172,6 +178,97 @@ describe("focus slicing and markdown markNodes properties", () => {
         },
       ),
       { numRuns: 200 },
+    );
+  });
+
+  it("tableRowPins conserves every pin without loss or duplication across arbitrary row layouts", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 30 }),
+        fc.integer({ min: 1, max: 10 }),
+        fc.array(
+          fc.record({
+            id: fc.string({ minLength: 1, maxLength: 6 }),
+            side: fc.constantFrom<"old" | "new">("old", "new"),
+            line: fc.integer({ min: 1, max: 60 }),
+          }),
+          { minLength: 0, maxLength: 15 },
+        ),
+        (start, rowCount, rawComments) => {
+          // Header at `start`, delimiter at `start + 1`, body rows at `start + 2 ..`.
+          const rows = Array.from({ length: rowCount }, (_, i) => {
+            const line = i === 0 ? start : start + 1 + i;
+            return { start: line, end: line };
+          });
+          const yours = rawComments.map((item, idx) => ({
+            id: `${idx}:${item.id}`,
+            target: {
+              kind: "lines" as const,
+              path: "doc.md",
+              side: item.side,
+              start: item.line,
+              end: item.line,
+            },
+            body: "note",
+          }));
+          const distributed = tableRowPins(rows, { notes: [], comments: [], yours });
+          assert.equal(distributed.length, rowCount);
+          const placedIds = distributed.flatMap((bucket) => bucket.yours.map((c) => c.id)).sort();
+          assert.deepEqual(placedIds, yours.map((c) => c.id).sort());
+        },
+      ),
+      { numRuns: 150 },
+    );
+  });
+
+  it("partitionCodePins conserves every pin and keeps inside pins strictly within the code body span", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 2, max: 40 }),
+        fc.integer({ min: 1, max: 12 }),
+        fc.array(
+          fc.record({
+            side: fc.constantFrom<"old" | "new">("old", "new"),
+            line: fc.integer({ min: 1, max: 60 }),
+          }),
+          { minLength: 0, maxLength: 15 },
+        ),
+        (startLine, lineCount, rawComments) => {
+          const code = {
+            lang: "ts",
+            value: Array.from({ length: lineCount }, (_, i) => `const x${i} = ${i};`).join("\n"),
+            startLine,
+          };
+          const unitEnd = startLine + lineCount; // closing fence line
+          const span = codeLineSpan(code, unitEnd)!;
+          const yours = rawComments.map((item, idx) => ({
+            id: String(idx),
+            target: {
+              kind: "lines" as const,
+              path: "doc.md",
+              side: item.side,
+              start: item.line,
+              end: item.line,
+            },
+            body: "x",
+          }));
+          const result = partitionCodePins({
+            code,
+            unitEnd,
+            side: "new",
+            pins: { notes: [], comments: [], yours },
+          });
+          for (const placed of result.inside.yours) {
+            assert.ok(placed.line >= span.start && placed.line <= span.end);
+          }
+          const allIds = [
+            ...result.inside.yours.map((p) => p.item.id),
+            ...result.outside.yours.map((c) => c.id),
+          ].sort();
+          assert.deepEqual(allIds, yours.map((c) => c.id).sort());
+        },
+      ),
+      { numRuns: 150 },
     );
   });
 });

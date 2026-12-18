@@ -91,10 +91,71 @@ export function selectedRange(target: LineTarget): SelectedLineRange {
   return { start: target.start, end: target.end, side, endSide: side };
 }
 
+type HunkRange = {
+  deletionStart: number;
+  deletionCount: number;
+  additionStart: number;
+  additionCount: number;
+};
+
+function lastOverlappingLine(
+  hunks: readonly HunkRange[],
+  target: Pick<LineTarget, "side" | "start" | "end">,
+): number | undefined {
+  let lastOverlap: number | undefined;
+  for (const hunk of hunks) {
+    const start = target.side === "old" ? hunk.deletionStart : hunk.additionStart;
+    const count = target.side === "old" ? hunk.deletionCount : hunk.additionCount;
+    if (count <= 0) continue;
+    const end = start + count - 1;
+    if (target.end >= start && target.end <= end) return target.end;
+    const lo = Math.max(target.start, start);
+    const hi = Math.min(target.end, end);
+    if (lo <= hi && (lastOverlap === undefined || hi > lastOverlap)) {
+      lastOverlap = hi;
+    }
+  }
+  return lastOverlap;
+}
+
+/**
+ * Where a line comment anchors inside a diff's hunks. When `target.end` is shown, it anchors there;
+ * otherwise, if `[target.start, target.end]` overlaps a shown hunk (for example a wrapped Markdown
+ * block longer than git's context), it anchors on the last shown line inside `[start, end]`.
+ * When `allHunks` is given (focus-sliced files), returns `undefined` if another slice owns a later
+ * overlapping line so the comment never renders twice.
+ */
+export function anchorLineInHunks(
+  hunks: readonly HunkRange[],
+  target: Pick<LineTarget, "side" | "start" | "end">,
+  allHunks?: readonly HunkRange[],
+): number | undefined {
+  const local = lastOverlappingLine(hunks, target);
+  if (allHunks !== undefined) {
+    const overall = lastOverlappingLine(allHunks, target);
+    if (overall !== undefined && local !== overall) return undefined;
+  }
+  return local ?? target.end;
+}
+
 /** `src/a.ts:4` or `src/a.ts:4-9`, with `(base)` when the lines are on the old side. */
 export function lineTargetLabel(target: LineTarget): string {
   const lines = target.start === target.end ? `${target.end}` : `${target.start}-${target.end}`;
   return `${target.path}:${lines}${target.side === "old" ? " (base)" : ""}`;
+}
+
+/** `Line 4`, `Lines 4–9`, `Base line 4`, or `Base lines 4–9` (lowercase when `capitalize` is false). */
+export function lineRangeLabel(
+  target: Pick<LineTarget, "side" | "start" | "end">,
+  capitalize = true,
+): string {
+  const single = target.start === target.end;
+  const range = single ? `${target.end}` : `${target.start}–${target.end}`;
+  const noun = single ? "line" : "lines";
+  if (target.side === "old") {
+    return `${capitalize ? "Base" : "base"} ${noun} ${range}`;
+  }
+  return `${capitalize ? noun[0]!.toUpperCase() + noun.slice(1) : noun} ${range}`;
 }
 
 export function commentLabel(target: CommentTarget): string {
