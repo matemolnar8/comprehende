@@ -5,7 +5,7 @@ Answer questions about this git change.
 When no question follows this paste, explain this change.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify 0d1f754c79b85a2a9b96a1b0b23a5b8cbcb21c0c` and `git rev-parse --verify ce4a1e031f5ccf40ad72182a9ea78e6d058e60be` in this repository.
+   Run `git rev-parse --verify 0d1f754c79b85a2a9b96a1b0b23a5b8cbcb21c0c` and `git rev-parse --verify eaf2cd21eebcf3f3023b06cc2c2b8cb03acc0013` in this repository.
    Done when both objects exist.
 
 2. Choose the relevant review concerns.
@@ -24,15 +24,16 @@ Origin: git@github.com:matemolnar8/comprehende.git
 
 base (merge-base)  0d1f754c79b85a2a9b96a1b0b23a5b8cbcb21c0c
 
-head               ce4a1e031f5ccf40ad72182a9ea78e6d058e60be
+head               eaf2cd21eebcf3f3023b06cc2c2b8cb03acc0013
 
 Named refs at pin: origin/main ... HEAD
 
 Read the diff:
 
-git diff --find-renames 0d1f754c79b85a2a9b96a1b0b23a5b8cbcb21c0c ce4a1e031f5ccf40ad72182a9ea78e6d058e60be
+git diff --find-renames 0d1f754c79b85a2a9b96a1b0b23a5b8cbcb21c0c eaf2cd21eebcf3f3023b06cc2c2b8cb03acc0013
 
 Commits:
+- eaf2cd21 fix(ui): preserve draft text on Shift+click and share draft across focus slices
 - ce4a1e03 feat(ui): allow commenting on rendered markdown diffs
 
 Sources:

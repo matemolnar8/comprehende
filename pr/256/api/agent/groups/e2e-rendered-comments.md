@@ -5,12 +5,12 @@ Answer questions about this review concern.
 When no question follows this paste, explain this review concern.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify 0d1f754c79b85a2a9b96a1b0b23a5b8cbcb21c0c` and `git rev-parse --verify ce4a1e031f5ccf40ad72182a9ea78e6d058e60be` in this repository.
+   Run `git rev-parse --verify 0d1f754c79b85a2a9b96a1b0b23a5b8cbcb21c0c` and `git rev-parse --verify eaf2cd21eebcf3f3023b06cc2c2b8cb03acc0013` in this repository.
    Done when both objects exist.
 
 2. Load the hunks.
    A hunk ref is a pointer into the live git diff at the pinned SHAs.
-   For each hunk ref, run `git diff --find-renames 0d1f754c79b85a2a9b96a1b0b23a5b8cbcb21c0c ce4a1e031f5ccf40ad72182a9ea78e6d058e60be -- <path>` and keep the hunk whose header matches the @@ range.
+   For each hunk ref, run `git diff --find-renames 0d1f754c79b85a2a9b96a1b0b23a5b8cbcb21c0c eaf2cd21eebcf3f3023b06cc2c2b8cb03acc0013 -- <path>` and keep the hunk whose header matches the @@ range.
    Done when every hunk ref has a matching live hunk.
 
 3. Answer from live git.
@@ -25,13 +25,13 @@ Origin: git@github.com:matemolnar8/comprehende.git
 
 base (merge-base)  0d1f754c79b85a2a9b96a1b0b23a5b8cbcb21c0c
 
-head               ce4a1e031f5ccf40ad72182a9ea78e6d058e60be
+head               eaf2cd21eebcf3f3023b06cc2c2b8cb03acc0013
 
 Named refs at pin: origin/main ... HEAD
 
 Read the diff:
 
-git diff --find-renames 0d1f754c79b85a2a9b96a1b0b23a5b8cbcb21c0c ce4a1e031f5ccf40ad72182a9ea78e6d058e60be
+git diff --find-renames 0d1f754c79b85a2a9b96a1b0b23a5b8cbcb21c0c eaf2cd21eebcf3f3023b06cc2c2b8cb03acc0013
 
 Review concern 04 of 04: Playwright coverage for rendered Markdown commenting (`e2e-rendered-comments`)
 
