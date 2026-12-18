@@ -216,6 +216,8 @@ export type Snippet = { lang: string | null; value: string; startLine?: number }
 export type SnippetCommentContext = {
   pins: CodeBlockPins["inside"];
   draft: LineTarget | null;
+  draftBody?: string;
+  onDraftBodyChange?: (body: string) => void;
   spans: { old?: { start: number; end: number }; new?: { start: number; end: number } };
   onComment: (range: SelectedLineRange) => void;
   onDone: () => void;
@@ -241,6 +243,8 @@ type YourLineThread = {
   target: LineTarget;
   comments: LineComment[];
   composing: boolean;
+  draftBody?: string;
+  onDraftBodyChange?: (body: string) => void;
   onDone: () => void;
   showLine?: boolean;
 };
@@ -258,7 +262,13 @@ function buildRowAnnotations(opts: {
   notes?: readonly Placed<LetteredNote>[];
   comments?: readonly Placed<FileComment>[];
   yours?: readonly Placed<LineComment>[];
-  draft?: { target: LineTarget; side: "old" | "new"; line: number } | null;
+  draft?: {
+    target: LineTarget;
+    side: "old" | "new";
+    line: number;
+    body?: string;
+    onBodyChange?: (body: string) => void;
+  } | null;
   moves?: readonly { side: "old" | "new"; anchor: number; label: MovedLabel }[];
   focusCommentId?: string;
   onDone: () => void;
@@ -304,6 +314,8 @@ function buildRowAnnotations(opts: {
       target: opts.draft.target,
       comments: meta.yours?.comments ?? [],
       composing: true,
+      draftBody: opts.draft.body,
+      onDraftBodyChange: opts.draft.onBodyChange,
       onDone: opts.onDone,
       showLine: meta.yours?.showLine,
     };
@@ -837,6 +849,8 @@ function useSnippetAnnotations(commenting: SnippetCommentContext | undefined) {
                     target: commenting.draft,
                     side: commenting.draft.side,
                     line: commenting.draft.end,
+                    body: commenting.draftBody,
+                    onBodyChange: commenting.onDraftBodyChange,
                   }
                 : null,
             focusCommentId: commenting.focusCommentId,

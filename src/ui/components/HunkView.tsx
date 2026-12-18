@@ -25,7 +25,12 @@ import { waitCopy } from "../lib/wait.ts";
 import { DiffStat } from "./DiffStat.tsx";
 import { ImageDiff, ImageModeControl } from "./ImageDiff.tsx";
 import { InlineMd } from "./InlineMd.tsx";
-import { MarkdownDiff, MarkdownViewControl, useMarkdownRows } from "./MarkdownDiff.tsx";
+import {
+  MarkdownDiff,
+  MarkdownViewControl,
+  useMarkdownRows,
+  type MarkdownDraft,
+} from "./MarkdownDiff.tsx";
 import { FocusBar, HiddenLines, HunkGap } from "./NotePin.tsx";
 import { ViewedToggle } from "./ViewedToggle.tsx";
 import { WaitMark } from "./WaitMark.tsx";
@@ -91,6 +96,8 @@ export function HunkView({
     [file, focus],
   );
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
+  const [mdDraft, setMdDraft] = useState<MarkdownDraft | null>(null);
+  useEffect(() => setMdDraft(null), [file.path]);
   const blocks = useMemo(
     () => focusBlocks(patch, file.hunks, hunkFocus, open, lineNotes),
     [file.hunks, hunkFocus, lineNotes, open, patch],
@@ -300,6 +307,8 @@ export function HunkView({
             deferred={deferred}
             rendered={rendered}
             markdownRows={markdownRows}
+            mdDraft={mdDraft}
+            onMdDraftChange={setMdDraft}
             blocks={blocks}
             allDiffPatches={allDiffPatches}
             gaps={gaps}
@@ -334,6 +343,8 @@ function HunkBody({
   deferred,
   rendered,
   markdownRows,
+  mdDraft,
+  onMdDraftChange,
   blocks,
   allDiffPatches,
   gaps,
@@ -350,6 +361,10 @@ function HunkBody({
   deferred: boolean;
   rendered: boolean;
   markdownRows: ReturnType<typeof useMarkdownRows>;
+  mdDraft: MarkdownDraft | null;
+  onMdDraftChange: (
+    next: MarkdownDraft | null | ((current: MarkdownDraft | null) => MarkdownDraft | null),
+  ) => void;
   blocks: ReturnType<typeof focusBlocks>;
   allDiffPatches: readonly string[] | undefined;
   gaps: ReturnType<typeof hunkGaps>;
@@ -402,6 +417,8 @@ function HunkBody({
               digits={digits}
               rendered={rendered}
               markdownRows={markdownRows}
+              mdDraft={mdDraft}
+              onMdDraftChange={onMdDraftChange}
               diffCommon={diffCommon}
               onToggleHunk={onToggleHunk}
               onShowHidden={onShowHidden}
@@ -421,6 +438,8 @@ function HunkBlockView({
   digits,
   rendered,
   markdownRows,
+  mdDraft,
+  onMdDraftChange,
   diffCommon,
   onToggleHunk,
   onShowHidden,
@@ -432,6 +451,10 @@ function HunkBlockView({
   digits: number;
   rendered: boolean;
   markdownRows: ReturnType<typeof useMarkdownRows>;
+  mdDraft: MarkdownDraft | null;
+  onMdDraftChange: (
+    next: MarkdownDraft | null | ((current: MarkdownDraft | null) => MarkdownDraft | null),
+  ) => void;
   diffCommon: {
     path: string;
     oldPath: string | undefined;
@@ -467,6 +490,8 @@ function HunkBlockView({
         rows={markdownRows}
         patch={block.patch}
         siblingPatches={allDiffPatches}
+        draft={mdDraft}
+        onDraftChange={onMdDraftChange}
       />
     );
   }

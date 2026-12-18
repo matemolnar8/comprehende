@@ -575,6 +575,39 @@ export const rowsInSpans = (rows: readonly MdRow[], spans: readonly Region[]): M
     ),
   );
 
+const inRegionList = (list: readonly Region[], side: Side, line: number) =>
+  list.some((span) => line >= span[side].from && line < span[side].to);
+
+const lastOverlapInRegions = (
+  list: readonly Region[],
+  side: Side,
+  unitStart: number,
+  unitEnd: number,
+): number =>
+  list.reduce((best, span) => {
+    const hi = Math.min(unitEnd, span[side].to - 1);
+    return hi >= Math.max(unitStart, span[side].from) ? Math.max(best, hi) : best;
+  }, -1);
+
+/**
+ * True when a focus slice (`spans`) owns a pin or draft ending at `line` on a block spanning
+ * `[unitStart, unitEnd]`. A slice that directly covers `line` owns it; if every visible slice hides
+ * `line` (tail of a cut block), only the last visible slice overlapping the block owns it.
+ */
+export function sliceOwnsLine(
+  spans: readonly Region[],
+  allSpans: readonly Region[],
+  side: Side,
+  line: number,
+  unitStart: number,
+  unitEnd: number,
+): boolean {
+  if (inRegionList(spans, side, line)) return true;
+  if (inRegionList(allSpans, side, line)) return false;
+  const overall = lastOverlapInRegions(allSpans, side, unitStart, unitEnd);
+  return overall >= 0 && lastOverlapInRegions(spans, side, unitStart, unitEnd) === overall;
+}
+
 /**
  * What hangs on each block: the notes and comments pinned to its lines, and the mark of a move
  * that starts in it. A pin on a line between two blocks hangs on the block above it. Notes and PR
@@ -598,8 +631,6 @@ export function cellPins(
     new: rows.flatMap((row) => cellsOf(row, "new")),
   };
   const pins = new Map<MdCell, CellPins>();
-  const inRegionList = (list: readonly Region[], side: Side, line: number) =>
-    list.some((span) => line >= span[side].from && line < span[side].to);
   const inSpans = (side: Side, line: number) => inRegionList(spans, side, line);
   const ensureEntry = (cell: MdCell | undefined): CellPins | undefined => {
     if (!cell) return undefined;
@@ -617,20 +648,11 @@ export function cellPins(
   const userEntryAt = (side: Side, line: number) => {
     const direct = entryAt(side, line);
     if (direct !== undefined) return direct;
-    // Another visible focus slice covers this line, so let that slice own the pin.
-    if (inRegionList(allSpans, side, line)) return undefined;
     const covering = cells[side].find((cell) => cell.unit.start <= line && line <= cell.unit.end);
     if (!covering) return undefined;
-    // When multiple focus cuts slice the same multi-line block and all hide `line`, only the last
-    // visible cut overlapping the block owns the comment.
-    const lastOverlap = (list: readonly Region[]) =>
-      list.reduce((best, span) => {
-        const hi = Math.min(covering.unit.end, span[side].to - 1);
-        return hi >= Math.max(covering.unit.start, span[side].from) ? Math.max(best, hi) : best;
-      }, -1);
-    const overallLast = lastOverlap(allSpans);
-    if (overallLast >= 0 && lastOverlap(spans) < overallLast) return undefined;
-    return ensureEntry(covering);
+    return sliceOwnsLine(spans, allSpans, side, line, covering.unit.start, covering.unit.end)
+      ? ensureEntry(covering)
+      : undefined;
   };
   for (const note of pinned.notes ?? []) entryAt(note.side, note.line)?.notes.push(note);
   for (const comment of pinned.comments ?? [])

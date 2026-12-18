@@ -37,6 +37,7 @@ import {
   rangeOverlapsDraft,
   rowGap,
   rowsInSpans,
+  sliceOwnsLine,
   tableDraftRowIndex,
   tableRowPins,
   type CellPins,
@@ -174,6 +175,12 @@ const MOVED_TONE =
   "border-[var(--moved)] bg-[color-mix(in_srgb,var(--moved)_14%,var(--diff-canvas))]";
 const SIGN: Record<Tone, string | null> = { context: null, add: "+", del: "−" };
 
+export type MarkdownDraft = { target: LineTarget; body: string };
+type DraftUpdater =
+  | MarkdownDraft
+  | null
+  | ((current: MarkdownDraft | null) => MarkdownDraft | null);
+
 /** The hunks of one patch as rendered Markdown: git's lines decide what is red and green. */
 export function MarkdownDiff(props: {
   path: string;
@@ -182,6 +189,9 @@ export function MarkdownDiff(props: {
   patch: string;
   /** All visible diff-block patches for this file (when focus cuts slice one file into blocks). */
   siblingPatches?: readonly string[];
+  /** Shared draft state lifted to HunkView so focus slices keep one active composer and Shift+click works across them. */
+  draft?: MarkdownDraft | null;
+  onDraftChange?: (next: DraftUpdater) => void;
   split: boolean;
   wrap: boolean;
   splitRatio: number;
@@ -197,6 +207,8 @@ export function MarkdownDiff(props: {
     oldPath,
     patch,
     siblingPatches,
+    draft: controlledDraft,
+    onDraftChange,
     split,
     wrap,
     splitRatio,
@@ -217,21 +229,51 @@ export function MarkdownDiff(props: {
     () => lineCommentsOn(allYours, { path, oldPath }),
     [allYours, oldPath, path],
   );
-  const [draft, setDraft] = useState<LineTarget | null>(null);
-  useEffect(() => setDraft(null), [path]);
+  const [localDraft, setLocalDraft] = useState<MarkdownDraft | null>(null);
+  const controlled = onDraftChange !== undefined;
+  const activeDraft = controlled ? (controlledDraft ?? null) : localDraft;
+  const setDraftState = controlled ? onDraftChange : setLocalDraft;
+  useEffect(() => {
+    if (!controlled) setLocalDraft(null);
+  }, [controlled, path]);
+  const draft = activeDraft?.target ?? null;
+  const draftBody = activeDraft?.body ?? "";
   const onSelectBlock = useCallback(
     (side: FileSide, start: number, end: number, shiftKey: boolean) => {
-      setDraft((current) =>
-        markdownLineTarget({ path, oldPath }, side, start, end, shiftKey ? current : null),
-      );
+      setDraftState((current) => {
+        const sidePath = side === "old" ? (oldPath ?? path) : path;
+        const extending =
+          shiftKey &&
+          current !== null &&
+          current.target.side === side &&
+          current.target.path === sidePath;
+        const target = markdownLineTarget(
+          { path, oldPath },
+          side,
+          start,
+          end,
+          extending ? current.target : null,
+        );
+        return { target, body: extending ? current.body : "" };
+      });
     },
-    [oldPath, path],
+    [oldPath, path, setDraftState],
   );
   const onSelectSnippetRange = useCallback(
-    (range: SelectedLineRange) => setDraft(lineTargetFromRange({ path, oldPath }, range)),
-    [oldPath, path],
+    (range: SelectedLineRange) =>
+      setDraftState({ target: lineTargetFromRange({ path, oldPath }, range), body: "" }),
+    [oldPath, path, setDraftState],
   );
-  const onDone = useCallback(() => setDraft(null), []);
+  const onDraftBodyChange = useCallback(
+    (body: string) => setDraftState((current) => (current === null ? null : { ...current, body })),
+    [setDraftState],
+  );
+  const onDone = useCallback(() => setDraftState(null), [setDraftState]);
+  const ownsLine = useCallback(
+    (side: FileSide, line: number, unitStart: number, unitEnd: number) =>
+      sliceOwnsLine(spans, allSpans, side, line, unitStart, unitEnd),
+    [allSpans, spans],
+  );
   const pins = useMemo(
     () => cellPins(rows, spans, { notes, comments, yours, moves }, allSpans),
     [allSpans, comments, moves, notes, rows, spans, yours],
@@ -270,6 +312,9 @@ export function MarkdownDiff(props: {
       origin={origins[side]}
       pins={itemPins}
       draft={draft}
+      draftBody={draftBody}
+      onDraftBodyChange={onDraftBodyChange}
+      ownsLine={ownsLine}
       onComment={onSelectBlock}
       onSnippetComment={onSelectSnippetRange}
       onDone={onDone}
@@ -315,6 +360,9 @@ export function MarkdownDiff(props: {
           origin={origins.new}
           pins={bothPins(row)}
           draft={draft}
+          draftBody={draftBody}
+          onDraftBodyChange={onDraftBodyChange}
+          ownsLine={ownsLine}
           onComment={onSelectBlock}
           onSnippetComment={onSelectSnippetRange}
           onDone={onDone}
@@ -469,6 +517,9 @@ function Cell({
   origin,
   pins,
   draft = null,
+  draftBody,
+  onDraftBodyChange,
+  ownsLine,
   onComment,
   onSnippetComment,
   onDone = NOOP,
@@ -488,6 +539,9 @@ function Cell({
   origin: Origin;
   pins: CellPins | undefined;
   draft?: LineTarget | null;
+  draftBody?: string;
+  onDraftBodyChange?: (body: string) => void;
+  ownsLine?: (side: FileSide, line: number, unitStart: number, unitEnd: number) => boolean;
   onComment?: (side: FileSide, start: number, end: number, shiftKey: boolean) => void;
   onSnippetComment?: (range: SelectedLineRange) => void;
   onDone?: () => void;
@@ -554,9 +608,22 @@ function Cell({
         : side === "old"
           ? { old: codeSpan }
           : { new: codeSpan };
+    const draftInThisSlice =
+      draft !== null &&
+      (ownsLine === undefined ||
+        ownsLine(
+          draft.side,
+          draft.end,
+          draft.side === "old" && codeBefore !== undefined
+            ? codeBefore.unit.start
+            : cell.unit.start,
+          draft.side === "old" && codeBefore !== undefined ? codeBefore.unit.end : cell.unit.end,
+        ));
     return {
       pins: partitionedCode.inside,
-      draft,
+      draft: draftInThisSlice ? draft : null,
+      draftBody,
+      onDraftBodyChange,
       spans,
       onComment: onSnippetComment,
       onDone,
@@ -564,22 +631,31 @@ function Cell({
     };
   }, [
     beforeCodeSpan,
-    codeBefore?.unit.code,
+    cell.unit.end,
+    cell.unit.start,
+    codeBefore,
     codeSpan,
     draft,
+    draftBody,
     focusCommentId,
     onDone,
+    onDraftBodyChange,
     onSnippetComment,
+    ownsLine,
     partitionedCode,
     side,
     snippetCommentable,
   ]);
 
   const draftInSnippet = useMemo(() => {
-    if (snippetCommenting === undefined || draft === null) return false;
-    const span = snippetCommenting.spans[draft.side];
-    return span !== undefined && draft.end >= span.start && draft.end <= span.end;
-  }, [draft, snippetCommenting]);
+    if (snippetCommenting === undefined || snippetCommenting.draft === null) return false;
+    const span = snippetCommenting.spans[snippetCommenting.draft.side];
+    return (
+      span !== undefined &&
+      snippetCommenting.draft.end >= span.start &&
+      snippetCommenting.draft.end <= span.end
+    );
+  }, [snippetCommenting]);
 
   const content = useMemo(
     () => (isCode || tableParts !== undefined ? null : rendered(cell.nodes)),
@@ -598,11 +674,16 @@ function Cell({
     tableParts === undefined &&
     !draftInSnippet &&
     draft !== null &&
-    ((draft.side === side && draft.end >= cell.unit.start && draft.end <= cell.unit.end) ||
+    ((draft.side === side &&
+      draft.end >= cell.unit.start &&
+      draft.end <= cell.unit.end &&
+      (ownsLine === undefined || ownsLine(side, draft.end, cell.unit.start, cell.unit.end))) ||
       (contextOld !== undefined &&
         draft.side === "old" &&
         draft.end >= contextOld.unit.start &&
-        draft.end <= contextOld.unit.end));
+        draft.end <= contextOld.unit.end &&
+        (ownsLine === undefined ||
+          ownsLine("old", draft.end, contextOld.unit.start, contextOld.unit.end))));
   const cellSelected =
     canComment &&
     tableParts === undefined &&
@@ -655,6 +736,9 @@ function Cell({
         ownsGutter={tableOwnsGutter}
         pins={pins}
         draft={draft}
+        draftBody={draftBody}
+        onDraftBodyChange={onDraftBodyChange}
+        ownsLine={ownsLine}
         onComment={onComment}
         onDone={onDone}
         focusCommentId={focusCommentId}
@@ -727,6 +811,8 @@ function Cell({
             pins={cellPinsToRender}
             target={draftOnCell && draft !== null ? draft : cellTarget}
             composing={draftOnCell}
+            draftBody={draftBody}
+            onDraftBodyChange={onDraftBodyChange}
             onDone={onDone}
             focusCommentId={focusCommentId}
             threadClassName="mt-1"
@@ -751,6 +837,9 @@ function TableDiff({
   ownsGutter,
   pins,
   draft,
+  draftBody,
+  onDraftBodyChange,
+  ownsLine,
   onComment,
   onDone,
   focusCommentId,
@@ -768,6 +857,9 @@ function TableDiff({
   ownsGutter: boolean;
   pins: CellPins | undefined;
   draft: LineTarget | null;
+  draftBody?: string;
+  onDraftBodyChange?: (body: string) => void;
+  ownsLine?: (side: FileSide, line: number, unitStart: number, unitEnd: number) => boolean;
   onComment: (side: FileSide, start: number, end: number, shiftKey: boolean) => void;
   onDone: () => void;
   focusCommentId?: string;
@@ -778,7 +870,11 @@ function TableDiff({
   );
   const draftRowIndex = useMemo(() => {
     const direct = tableDraftRowIndex(tableRows, side, draft, unitStart, unitEnd);
-    if (direct !== undefined) return direct;
+    if (direct !== undefined && draft !== null) {
+      return ownsLine === undefined || ownsLine(side, draft.end, unitStart, unitEnd)
+        ? direct
+        : undefined;
+    }
     if (
       oldTableRows !== undefined &&
       oldTableRows.length === tableRows.length &&
@@ -787,11 +883,16 @@ function TableDiff({
       const first = oldTableRows[0];
       const last = oldTableRows.at(-1);
       if (first && last) {
-        return tableDraftRowIndex(oldTableRows, "old", draft, first.start, last.end);
+        const oldIdx = tableDraftRowIndex(oldTableRows, "old", draft, first.start, last.end);
+        if (oldIdx !== undefined) {
+          return ownsLine === undefined || ownsLine("old", draft.end, first.start, last.end)
+            ? oldIdx
+            : undefined;
+        }
       }
     }
     return undefined;
-  }, [draft, oldTableRows, side, tableRows, unitEnd, unitStart]);
+  }, [draft, oldTableRows, ownsLine, side, tableRows, unitEnd, unitStart]);
 
   const renderedSections = useMemo(
     () =>
@@ -895,6 +996,8 @@ function TableDiff({
                               pins={rowPins}
                               target={composingHere && draft !== null ? draft : rowTarget}
                               composing={composingHere}
+                              draftBody={draftBody}
+                              onDraftBodyChange={onDraftBodyChange}
                               onDone={onDone}
                               focusCommentId={focusCommentId}
                             />
@@ -917,6 +1020,8 @@ function PinStack({
   pins,
   target,
   composing,
+  draftBody,
+  onDraftBodyChange,
   onDone,
   focusCommentId,
   threadClassName,
@@ -924,6 +1029,8 @@ function PinStack({
   pins: CellPins | undefined;
   target: LineTarget;
   composing: boolean;
+  draftBody?: string;
+  onDraftBodyChange?: (body: string) => void;
   onDone: () => void;
   focusCommentId?: string;
   threadClassName?: string;
@@ -938,6 +1045,8 @@ function PinStack({
         target={target}
         comments={pins?.yours ?? []}
         composing={composing}
+        draftBody={draftBody}
+        onDraftBodyChange={onDraftBodyChange}
         onDone={onDone}
         className={threadClassName}
         showLine

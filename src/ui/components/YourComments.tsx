@@ -64,17 +64,27 @@ const IS_APPLE = /Mac|iPhone|iPad/.test(navigator.userAgent);
 /** A small Markdown box: write or preview, three marks, Ctrl or Cmd + Enter saves, Escape cancels. */
 export function CommentComposer({
   initial,
+  value,
+  onValueChange,
   targetLabel,
   onSave,
   onCancel,
 }: {
   initial?: string;
+  /** Controlled draft body, preserving text if the composer moves to a new anchor (e.g. Shift+click range). */
+  value?: string;
+  onValueChange?: (body: string) => void;
   /** Optional source location shown in the header when no line gutter is visible beside the box. */
   targetLabel?: string;
   onSave: (body: string) => void;
   onCancel: () => void;
 }) {
-  const [body, setBody] = useState(initial ?? "");
+  const [localBody, setLocalBody] = useState(initial ?? "");
+  const body = value ?? localBody;
+  const setBody = (next: string) => {
+    if (onValueChange !== undefined) onValueChange(next);
+    else setLocalBody(next);
+  };
   const [preview, setPreview] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
 
@@ -250,6 +260,8 @@ export function CommentThread({
   target,
   comments,
   composing,
+  draftBody,
+  onDraftBodyChange,
   onDone,
   className,
   showLine = false,
@@ -257,6 +269,8 @@ export function CommentThread({
   target: CommentTarget;
   comments: readonly ReviewComment[];
   composing: boolean;
+  draftBody?: string;
+  onDraftBodyChange?: (body: string) => void;
   onDone: () => void;
   className?: string;
   showLine?: boolean;
@@ -270,6 +284,8 @@ export function CommentThread({
       ))}
       {composing ? (
         <CommentComposer
+          value={draftBody}
+          onValueChange={onDraftBodyChange}
           targetLabel={showLine && target.kind === "lines" ? lineRangeLabel(target) : undefined}
           onSave={(body) => {
             add(target, body);

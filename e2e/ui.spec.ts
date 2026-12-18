@@ -302,14 +302,16 @@ test("rendered Markdown allows commenting on blocks, table rows, code lines, and
   await page.getByRole("button", { name: "Add comment" }).click();
   await expect(page.getByText("Run check:changed here too.")).toBeVisible();
 
-  // 6. Shift+click range across list items (lines 6–7), then cancel with Escape.
+  // 6. Shift+click range across list items (lines 6–7) preserves already-typed text, then cancels with Escape.
   const item6 = page.locator('[data-md-tone="context"][data-md-lines="6"]');
   await item6.hover();
   await item6.getByRole("button", { name: "Comment on line 6" }).click();
   await expect(composer).toContainText("Line 6");
+  await page.keyboard.type("Keep both list items aligned.");
   await listCell.hover();
   await listCell.getByRole("button", { name: "Comment on line 7" }).click({ modifiers: ["Shift"] });
   await expect(composer).toContainText("Lines 6–7");
+  await expect(composer.locator("textarea")).toHaveValue("Keep both list items aligned.");
   await expect(item6).toHaveAttribute("data-md-selected", "");
   await expect(listCell).toHaveAttribute("data-md-selected", "");
   await page.keyboard.press("Escape");
@@ -498,6 +500,144 @@ test("rendered comment on a wrapped paragraph longer than its hunk still appears
   await expect(page.locator("diffs-container")).toBeVisible();
   await expect(page.getByText("Tighten this 10-line paragraph.")).toBeVisible();
   await expect(page.getByText("lines 1–10")).toBeVisible();
+});
+
+test("focus slices on a rendered Markdown file share one draft and allow Shift+click across cuts", async ({
+  page,
+}) => {
+  const baseLines = [
+    "# Top heading",
+    "",
+    "Middle alpha.",
+    "",
+    "Middle beta.",
+    "",
+    "Middle gamma.",
+    "",
+    "Old bottom line.",
+  ];
+  const headLines = [
+    "# Top heading edited",
+    "",
+    "Middle alpha.",
+    "",
+    "Middle beta.",
+    "",
+    "Middle gamma.",
+    "",
+    "New bottom line.",
+  ];
+  const hunkBody = [
+    "-# Top heading",
+    "+# Top heading edited",
+    " ",
+    " Middle alpha.",
+    " ",
+    " Middle beta.",
+    " ",
+    " Middle gamma.",
+    " ",
+    "-Old bottom line.",
+    "+New bottom line.",
+  ];
+  let oldNum = 1;
+  let newNum = 1;
+  const diffLines = hunkBody.map((raw) => {
+    const text = raw.slice(1);
+    if (raw.startsWith("+"))
+      return { kind: "add" as const, oldNumber: null, newNumber: newNum++, text };
+    if (raw.startsWith("-"))
+      return { kind: "del" as const, oldNumber: oldNum++, newNumber: null, text };
+    return { kind: "ctx" as const, oldNumber: oldNum++, newNumber: newNum++, text };
+  });
+  const header = `@@ -1,${oldNum - 1} +1,${newNum - 1} @@`;
+  const patch = `diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n${header}\n${hunkBody.join("\n")}\n`;
+
+  await page.route("**/api/review.json", async (route) => {
+    const response = await route.fetch();
+    const json = (await response.json()) as {
+      groups: {
+        id: string;
+        focus?: {
+          path: string;
+          side: "old" | "new";
+          start: number;
+          end: number;
+          caption: string;
+        }[];
+      }[];
+    };
+    const docsGroup = json.groups.find((g) => g.id === MIXED_GROUP_DOCS);
+    if (docsGroup !== undefined) {
+      docsGroup.focus = [
+        { path: "README.md", side: "new", start: 1, end: 1, caption: "Top heading." },
+        { path: "README.md", side: "new", start: 9, end: 9, caption: "Bottom line." },
+      ];
+    }
+    await route.fulfill({ response, json });
+  });
+  await page.route("**/api/files/old/README.md.json", (route) =>
+    route.fulfill({ json: { path: "README.md", side: "old", content: baseLines.join("\n") } }),
+  );
+  await page.route("**/api/files/new/README.md.json", (route) =>
+    route.fulfill({ json: { path: "README.md", side: "new", content: headLines.join("\n") } }),
+  );
+  await page.route(`**/api/hunks/${MIXED_GROUP_DOCS}.json`, (route) => {
+    const hunk = {
+      path: "README.md",
+      oldStart: 1,
+      oldLines: oldNum - 1,
+      newStart: 1,
+      newLines: newNum - 1,
+      header,
+      language: "markdown",
+      lines: diffLines,
+    };
+    return route.fulfill({
+      json: {
+        hunks: [hunk],
+        files: [
+          {
+            path: "README.md",
+            kind: "text",
+            status: "modified",
+            patch,
+            added: 2,
+            removed: 2,
+            complete: true,
+            hunks: [hunk],
+          },
+        ],
+      },
+    });
+  });
+
+  await open(page, group(MIXED_GROUP_DOCS));
+  const topCell = page.locator('[data-md-tone="add"][data-md-lines="1"]');
+  const bottomCell = page.locator('[data-md-tone="add"][data-md-lines="9"]');
+  await expect(topCell).toBeVisible();
+  await expect(bottomCell).toBeVisible();
+
+  await topCell.hover();
+  await topCell.getByRole("button", { name: "Comment on line 1" }).click();
+  await page.keyboard.type("Spans both focus slices.");
+  await expect(page.locator("[data-composer]")).toHaveCount(1);
+
+  // Shift+click into the second focus slice extends the same draft and preserves typed text.
+  await bottomCell.hover();
+  await bottomCell
+    .getByRole("button", { name: "Comment on line 9" })
+    .click({ modifiers: ["Shift"] });
+  await expect(page.locator("[data-composer]")).toHaveCount(1);
+  await expect(page.locator("[data-composer]")).toContainText("Lines 1–9");
+  await expect(page.locator("[data-composer] textarea")).toHaveValue("Spans both focus slices.");
+
+  // Plain click back in the first focus slice replaces the draft with a fresh composer.
+  await topCell.hover();
+  await topCell.getByRole("button", { name: "Comment on line 1" }).click();
+  await expect(page.locator("[data-composer]")).toHaveCount(1);
+  await expect(page.locator("[data-composer]")).toContainText("Line 1");
+  await expect(page.locator("[data-composer] textarea")).toHaveValue("");
 });
 
 test("image cards fit the larger image in each direction", async ({ page }) => {
