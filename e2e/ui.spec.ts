@@ -5,6 +5,7 @@
  */
 
 import { expect, type Locator, type Page } from "@playwright/test";
+import { FILES_PANE_RATIO_KEY, MIN_BRIEF_PX } from "../src/ui/lib/files-pane.ts";
 import {
   MIXED_GROUP_APP,
   MIXED_GROUP_APP_TEST,
@@ -363,6 +364,182 @@ test("mark group viewed works from Overview mechanical rows and Group headers", 
   await page.getByRole("checkbox", { name: "Mark Moved block as not viewed" }).click();
   await expect(fileCheckboxes.nth(0)).toHaveAttribute("aria-checked", "false");
   await expect(fileCheckboxes.nth(1)).toHaveAttribute("aria-checked", "false");
+});
+
+test("files section resize handle drags, persists across reloads, adapts on short groups, and resets", async ({
+  page,
+}) => {
+  // Intercept MIXED_GROUP_MOVE with a tall brief and 20 files before initial load.
+  const manyPaths = Array.from(
+    { length: 20 },
+    (_, i) => `src/module-${String(i).padStart(2, "0")}.ts`,
+  );
+  await page.route("**/api/review.json", async (route) => {
+    const response = await route.fetch();
+    const json = (await response.json()) as {
+      groups: {
+        id: string;
+        why?: string;
+        summary: string;
+        attention?: { kind: string; note: string };
+        files: string[];
+      }[];
+    };
+    const target = json.groups.find((g) => g.id === MIXED_GROUP_MOVE);
+    if (target !== undefined) {
+      target.why =
+        "Long explanation of why this refactor exists across twenty modules, spanning multiple lines so the brief takes significant vertical space in the context column.";
+      target.summary =
+        "Moves shared helpers, updates every caller, and consolidates types across the module tree so the files list starts compact below the brief.";
+      target.attention = {
+        kind: "tradeoff",
+        note: "Keeping the legacy re-export avoids breaking downstream callers during the transition, at the cost of carrying both entry points until the next major release.",
+      };
+      target.files = manyPaths;
+    }
+    await route.fulfill({ response, json });
+  });
+  await page.route(`**/api/hunks/${MIXED_GROUP_MOVE}.json`, async (route) => {
+    const response = await route.fetch();
+    const json = (await response.json()) as {
+      files: {
+        path: string;
+        kind: string;
+        status: string;
+        hunks: { oldStart: number; oldLines: number; newStart: number; newLines: number }[];
+        patch: string;
+        complete: boolean;
+      }[];
+    };
+    const template = json.files[0]!;
+    json.files = manyPaths.map((path) => ({ ...template, path }));
+    await route.fulfill({ response, json });
+  });
+
+  // Non-overflowing multi-file group shows no dead resize handle at 1440×900.
+  await open(page, group(MIXED_GROUP_IMAGES));
+  const handle = page.getByRole("separator", { name: "Resize files section" });
+  await expect(handle).toHaveCount(0);
+
+  // Shrinking viewport height so the same group overflows makes the handle appear automatically.
+  await page.setViewportSize({ width: 1440, height: 460 });
+  await expect(handle).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(handle).toHaveCount(0);
+
+  // Malformed localStorage falls back cleanly to auto sizing without errors.
+  await page.evaluate((key) => localStorage.setItem(key, "not-a-number"), FILES_PANE_RATIO_KEY);
+  await open(page, group(MIXED_GROUP_MOVE));
+  await expect(handle).toBeVisible();
+
+  const filesNav = page.locator("aside nav");
+  const briefPane = page.locator("aside .overflow-y-auto").first();
+  const initialFilesHeight = (await filesNav.boundingBox())!.height;
+  const initialBriefHeight = (await briefPane.boundingBox())!.height;
+  expect(initialFilesHeight).toBeGreaterThanOrEqual(120);
+
+  // Drag handle upward by 240px: files grows, brief shrinks and scrolls.
+  const handleBox = (await handle.boundingBox())!;
+  const centerX = handleBox.x + handleBox.width / 2;
+  const centerY = handleBox.y + handleBox.height / 2;
+  await page.mouse.move(centerX, centerY);
+  await page.mouse.down();
+  await page.mouse.move(centerX, centerY - 240, { steps: 8 });
+  await page.mouse.up();
+  await frames(page, 2);
+
+  const expandedFilesHeight = (await filesNav.boundingBox())!.height;
+  const shrunkBriefHeight = (await briefPane.boundingBox())!.height;
+  expect(expandedFilesHeight).toBeGreaterThan(initialFilesHeight + 180);
+  expect(shrunkBriefHeight).toBeLessThan(initialBriefHeight - 180);
+  expect(shrunkBriefHeight).toBeGreaterThanOrEqual(MIN_BRIEF_PX - 2);
+  const briefScrollable = await briefPane.evaluate((el) => el.scrollHeight > el.clientHeight);
+  expect(briefScrollable).toBe(true);
+
+  const stored = await page.evaluate((key) => localStorage.getItem(key), FILES_PANE_RATIO_KEY);
+  expect(stored).not.toBeNull();
+
+  // Persists across reload.
+  await page.reload();
+  await expect(page.locator('[aria-busy="false"]').first()).toBeVisible();
+  await expect(handle).toBeVisible();
+  const reloadedFilesHeight = (await filesNav.boundingBox())!.height;
+  expect(Math.abs(reloadedFilesHeight - expandedFilesHeight)).toBeLessThanOrEqual(4);
+
+  // Visiting a short 3-file group does not stretch it to the persisted height, and returning restores it.
+  await open(page, group(MIXED_GROUP_IMAGES));
+  await expect(handle).toHaveCount(0);
+  const shortFilesHeight = (await filesNav.boundingBox())!.height;
+  expect(shortFilesHeight).toBeLessThan(expandedFilesHeight - 100);
+
+  await open(page, group(MIXED_GROUP_MOVE));
+  await expect(handle).toBeVisible();
+  const returnedFilesHeight = (await filesNav.boundingBox())!.height;
+  expect(Math.abs(returnedFilesHeight - expandedFilesHeight)).toBeLessThanOrEqual(4);
+
+  // Double-click resets to automatic height and clears localStorage.
+  await handle.dblclick();
+  await frames(page, 2);
+  const resetFilesHeight = (await filesNav.boundingBox())!.height;
+  expect(Math.abs(resetFilesHeight - initialFilesHeight)).toBeLessThanOrEqual(4);
+  expect(await page.evaluate((key) => localStorage.getItem(key), FILES_PANE_RATIO_KEY)).toBeNull();
+
+  // Drag up then drag all the way back down to the bottom stop clears localStorage back to auto.
+  const resetHandleBox = (await handle.boundingBox())!;
+  const rx = resetHandleBox.x + resetHandleBox.width / 2;
+  const ry = resetHandleBox.y + resetHandleBox.height / 2;
+  await page.mouse.move(rx, ry);
+  await page.mouse.down();
+  await page.mouse.move(rx, ry - 180, { steps: 6 });
+  await page.mouse.up();
+  await frames(page, 1);
+  expect(
+    await page.evaluate((key) => localStorage.getItem(key), FILES_PANE_RATIO_KEY),
+  ).not.toBeNull();
+
+  const liftedBox = (await handle.boundingBox())!;
+  const lx = liftedBox.x + liftedBox.width / 2;
+  const ly = liftedBox.y + liftedBox.height / 2;
+  await page.mouse.move(lx, ly);
+  await page.mouse.down();
+  await page.mouse.move(lx, ly + 300, { steps: 6 });
+  await page.mouse.up();
+  await frames(page, 2);
+  expect(await page.evaluate((key) => localStorage.getItem(key), FILES_PANE_RATIO_KEY)).toBeNull();
+  expect(Math.abs((await filesNav.boundingBox())!.height - initialFilesHeight)).toBeLessThanOrEqual(
+    4,
+  );
+
+  // Keyboard resize: ArrowUp grows, End jumps to max while keeping brief >= MIN_BRIEF_PX, Enter resets.
+  await handle.focus();
+  const minVal = Number(await handle.getAttribute("aria-valuemin"));
+  const maxVal = Number(await handle.getAttribute("aria-valuemax"));
+  expect(maxVal).toBeGreaterThan(minVal);
+
+  await page.keyboard.press("ArrowUp");
+  await frames(page, 1);
+  const afterUp = Number(await handle.getAttribute("aria-valuenow"));
+  expect(afterUp).toBeGreaterThan(minVal);
+
+  await page.keyboard.press("End");
+  await frames(page, 1);
+  expect(Number(await handle.getAttribute("aria-valuenow"))).toBe(maxVal);
+  expect((await briefPane.boundingBox())!.height).toBeGreaterThanOrEqual(MIN_BRIEF_PX - 2);
+
+  await page.keyboard.press("ArrowDown");
+  await frames(page, 1);
+  expect(Number(await handle.getAttribute("aria-valuenow"))).toBeLessThan(maxVal);
+
+  await page.keyboard.press("Enter");
+  await frames(page, 1);
+  expect(Number(await handle.getAttribute("aria-valuenow"))).toBe(minVal);
+  expect(await page.evaluate((key) => localStorage.getItem(key), FILES_PANE_RATIO_KEY)).toBeNull();
+
+  // No horizontal overflow after resizing.
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(1);
 });
 
 test.describe("900px viewport layout", () => {

@@ -45,7 +45,9 @@ export function Group() {
   const listed = meta.document.groups.find((item) => item.id === group?.id);
   const notes = useMemo(() => letterNotes(listed?.notes ?? []), [listed]);
   const narrow = useNarrow();
+  const asideColRef = useRef<HTMLDivElement>(null);
   const briefRef = useRef<HTMLDivElement>(null);
+  const briefContentRef = useRef<HTMLDivElement>(null);
   useScrollEdges(briefRef);
 
   useEffect(() => {
@@ -103,6 +105,7 @@ export function Group() {
             aria-hidden
           />
           <div
+            ref={asideColRef}
             className={cn(
               splitAsideHeight,
               "flex min-w-0 flex-1 flex-col [[data-motion=group]_&]:[view-transition-name:review-copy]",
@@ -116,10 +119,17 @@ export function Group() {
                 stackedNoFade,
               )}
             >
-              <GroupAsideBrief group={group} selectionKind={selection?.kind} />
+              <div ref={briefContentRef} className="flow-root">
+                <GroupAsideBrief group={group} selectionKind={selection?.kind} />
+              </div>
             </div>
             {!loading && multi && !narrow ? (
-              <FileList className={cn(splitWide, "border-t border-border pt-4")} />
+              <FileList
+                className={cn(splitWide, "pt-4")}
+                asideColRef={asideColRef}
+                briefRef={briefRef}
+                briefContentRef={briefContentRef}
+              />
             ) : null}
           </div>
         </aside>
