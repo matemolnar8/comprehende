@@ -1,6 +1,6 @@
 # Refresh
 
-Update a review for new commits or a rebase, keeping prose for unchanged hunks verbatim (`<cli>` from SKILL.md; PowerShell: `references/powershell.md`). Copy the previous `review.json` (or `document` from `<site-url>/api/review.json`) to a fresh dir:
+Update a review for new commits or a rebase, keeping prose for unchanged hunks verbatim (`<cli>` from SKILL.md; PowerShell: `references/powershell.md`). Copy the previous `review.json` (or `document` from a user-named `<site-url>/api/review.json`) to a fresh dir:
 
 ```sh
 REVIEW_DIR=$(mktemp -d) && echo "$REVIEW_DIR" && node -e 'fetch(process.argv[1]).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((j) => require("fs").writeFileSync(process.argv[2], JSON.stringify(j.document, null, 2)))' "<site-url>/api/review.json" "$REVIEW_DIR/review.json"

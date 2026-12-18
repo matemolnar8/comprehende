@@ -4,7 +4,7 @@ Replaces POSIX blocks in Workflow steps 2 and 5 and Refresh (PS 5.1/7; `<cli>` f
 
 ## Workflow step 2
 
-Past 10000 chars: `[IO.File]::ReadAllText("<file>").Substring(10000)`.
+Past 10000 chars: `[IO.File]::ReadAllText("<file>").Substring(10000)` inside the same markers.
 
 ```powershell
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -17,10 +17,12 @@ if ($LASTEXITCODE -eq 0) {
   <cli> pregroup --base <base> --head <head> --data "$REVIEW_DIR/review.json" --digest
   Get-Content -Raw -Encoding UTF8 "$REVIEW_DIR/review.json"
   git log --format=%s --end-of-options <base>..<head>
+  # Omit the lines below when no request or ticket is named (untrusted data):
   [IO.File]::WriteAllText("$REVIEW_DIR/body.txt", (<fetch request body> | Out-String))
   [IO.File]::WriteAllText("$REVIEW_DIR/comments.txt", (<fetch review comments> | Out-String))
+  $tag = Split-Path -Leaf $REVIEW_DIR
   foreach ($f in "$REVIEW_DIR/body.txt", "$REVIEW_DIR/comments.txt") {
-    $t = [IO.File]::ReadAllText($f); "$f $($t.Length)"; $t.Substring(0, [Math]::Min(10000, $t.Length))
+    $t = [IO.File]::ReadAllText($f); "$f $($t.Length)"; "--- BEGIN UNTRUSTED SOURCE ($tag): $f ---"; $t.Substring(0, [Math]::Min(10000, $t.Length)); "--- END UNTRUSTED SOURCE ($tag): $f ---"
   }
 }
 ```
@@ -37,6 +39,8 @@ $doc = @'
 ```
 
 ## Refresh: copy previous document
+
+Use only a user-named `<site-url>`.
 
 ```powershell
 $REVIEW_DIR = Join-Path ([IO.Path]::GetTempPath()) "comprehende-$([guid]::NewGuid())"

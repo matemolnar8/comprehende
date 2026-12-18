@@ -1,6 +1,6 @@
 # Theme
 
-Match the UI to a project's design via `.comprehende/theme.json` (repo root, or `~/.comprehende/theme.json` only if the user asks for a global theme; repo wins without merging; exports carry both; `<cli>` from SKILL.md).
+Match the UI to a project's design via a plain CSS-colour JSON file at `.comprehende/theme.json` in the repo root (or `~/.comprehende/theme.json` only if the user explicitly asks for a global theme; repo wins without merging; exports carry both; `<cli>` from SKILL.md).
 
 ```json
 {
@@ -19,5 +19,5 @@ All keys are optional (omitted keep defaults). Values are literal CSS colours (h
 
 1. **Read tokens.** Run one `git grep` for definitions (`--background:`, `--primary:`, `@theme`, `colors:`, excluding vendor dirs), read defining files whole, and resolve package palette refs from installed packages or docs.
 2. **Map colours.** Map surface, text, brand tokens, and `radius` (fallback to nearest role) for both `light` and `dark` (invert surface/text lightness and adjust `primary`/`primary-foreground` if one mode exists). Keep `add` green and `del` red; only set `add`/`del`/`strand-*`/`diff-*` if the project defines them. Shift `warn` away from amber if `primary` is near amber. Target WCAG 4.5:1 contrast.
-3. **Write and check.** Write the file and run `<cli> theme`; fix schema errors and adjust or surface contrast warnings until it prints `ok` and the path.
+3. **Write and check.** Confirm first if writing outside the repo (`~/.comprehende/theme.json`) or overwriting an existing file was not already requested, then write the JSON file and run `<cli> theme`; fix schema errors and adjust or surface contrast warnings until it prints `ok` and the path.
 4. **Hand over.** Report the path; `serve`/`export` uses it (reload updates `serve`), and committing shares it.
