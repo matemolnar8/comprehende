@@ -5,12 +5,12 @@ Answer questions about this review concern.
 When no question follows this paste, explain this review concern.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify a9fe0b7d738b104942bf321b95cdafd48205851f` and `git rev-parse --verify 7d360019b9496de665a81269422bb4386dd5b49d` in this repository.
+   Run `git rev-parse --verify a9fe0b7d738b104942bf321b95cdafd48205851f` and `git rev-parse --verify 5bb85717f4f7a33c8234401452dbe267421fb714` in this repository.
    Done when both objects exist.
 
 2. Load the hunks.
    A hunk ref is a pointer into the live git diff at the pinned SHAs.
-   For each hunk ref, run `git diff --find-renames a9fe0b7d738b104942bf321b95cdafd48205851f 7d360019b9496de665a81269422bb4386dd5b49d -- <path>` and keep the hunk whose header matches the @@ range.
+   For each hunk ref, run `git diff --find-renames a9fe0b7d738b104942bf321b95cdafd48205851f 5bb85717f4f7a33c8234401452dbe267421fb714 -- <path>` and keep the hunk whose header matches the @@ range.
    Done when every hunk ref has a matching live hunk.
 
 3. Answer from live git.
@@ -25,13 +25,13 @@ Origin: git@github.com:matemolnar8/comprehende.git
 
 base (merge-base)  a9fe0b7d738b104942bf321b95cdafd48205851f
 
-head               7d360019b9496de665a81269422bb4386dd5b49d
+head               5bb85717f4f7a33c8234401452dbe267421fb714
 
-Named refs at pin: a9fe0b7d738b104942bf321b95cdafd48205851f ... 7d360019b9496de665a81269422bb4386dd5b49d
+Named refs at pin: a9fe0b7d738b104942bf321b95cdafd48205851f ... 5bb85717f4f7a33c8234401452dbe267421fb714
 
 Read the diff:
 
-git diff --find-renames a9fe0b7d738b104942bf321b95cdafd48205851f 7d360019b9496de665a81269422bb4386dd5b49d
+git diff --find-renames a9fe0b7d738b104942bf321b95cdafd48205851f 5bb85717f4f7a33c8234401452dbe267421fb714
 
 Review concern 02 of 03: Wire facts and batch files into pregroup --digest (`pregroup-digest-and-batches`)
 
@@ -43,7 +43,7 @@ Attention (risk):
 `cmdPregroup` removes `<data-stem>.batches` recursively (`rm(..., { recursive: true, force: true })`) whenever `--digest` runs, both before writing new batch files and when switching an existing `--data` path to inline output. Confirm that reserving the sibling `<data-stem>.batches` directory beside `--data` is safe.
 
 Depends on:
-- 01 Compute exact universal Git facts (`git-facts`)
+- 01 Compute exact language-agnostic Git facts (`git-facts`)
 
 Hunk refs for this concern:
 - src/review/batch.ts
