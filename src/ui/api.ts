@@ -33,7 +33,8 @@ export const resourceHref = (resource: ApiResource) =>
   new URL(apiHref(resource), new URL("./", document.baseURI)).href;
 
 async function getJson<T>(resource: ApiResource): Promise<T> {
-  const response = await fetch(resourceHref(resource));
+  // Revalidate with the host (If-None-Match / 304) so static hosts with max-age serve updated exports.
+  const response = await fetch(resourceHref(resource), { cache: "no-cache" });
   const text = await response.text();
   if (!response.ok) {
     try {

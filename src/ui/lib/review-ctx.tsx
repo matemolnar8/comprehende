@@ -18,6 +18,7 @@ export type ReviewCtx = {
   effectiveSplit: boolean;
   splitRatio: number;
   busy: boolean;
+  refreshId: number;
   hunksLoading: boolean;
   hunkError: string | null;
   files: GroupFile[];

@@ -21,6 +21,7 @@ import { TooltipProvider } from "@/components/ui/tooltip.tsx";
 import { AgentTargetProvider } from "./lib/agent-targets.ts";
 import { attentionKey, openTargetForSource, reviewClaims } from "./lib/claims.ts";
 import { fileIndexAtHunk, filesFromPayload } from "./lib/group-files.ts";
+import { invalidateImages } from "./lib/image-loader.ts";
 import { runViewTransition, selectionMotion } from "./lib/motion.ts";
 import { resolveWrap, useNarrow } from "./lib/narrow.ts";
 import { colorIndexByGroupId, groupParts, isMixedReview, partColor } from "./lib/parts.ts";
@@ -29,6 +30,7 @@ import { ReviewProvider, type InspectorState, type ReviewCtx } from "./lib/revie
 import {
   hashWriteMode,
   pageTitle,
+  restoreSelection,
   sameSelection,
   selectionFromHash,
   serializeHash,
@@ -70,6 +72,7 @@ export function App() {
   const [selection, setSelection] = useState<Selection | null>(null);
   const [payloadFiles, setPayloadFiles] = useState<ApiGroupFile[]>([]);
   const [hunksKey, setHunksKey] = useState<string | null>(null);
+  const [refreshId, setRefreshId] = useState(0);
   const [hunkError, setHunkError] = useState<string | null>(null);
   const [wrapOverride, setWrapOverride] = useState<boolean | null>(null);
   const [split, setSplit] = useState(false);
@@ -82,6 +85,9 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const mainRef = useRef<HTMLElement>(null);
+  const loadSeqRef = useRef(0);
+  const selectionRef = useRef<Selection | null>(null);
+  selectionRef.current = selection;
   const hashReady = useRef(false);
   const appliedHash = useRef<string | null>(null);
   const narrow = useNarrow();
@@ -100,16 +106,52 @@ export function App() {
   }, [sidebarRef]);
 
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setError(null);
     try {
       const next = await fetchReview();
+      if (seq !== loadSeqRef.current) return;
+      const currentSelection = selectionRef.current;
+      const nextSelection =
+        currentSelection === null
+          ? selectionFromHash(next, window.location.hash)
+          : restoreSelection(next, currentSelection);
+      const nextKey = selectionHunkKey(nextSelection);
+      // On a same-group refresh, fetch hunks before committing so the open group stays mounted
+      // (preserving scroll and unsaved drafts) and new meta lands with its hunks.
+      if (
+        currentSelection !== null &&
+        nextKey !== null &&
+        nextKey === selectionHunkKey(currentSelection)
+      ) {
+        let nextFiles: ApiGroupFile[] = [];
+        let nextHunkError: string | null = null;
+        try {
+          const payload = await fetchHunks(nextKey);
+          nextFiles = payload.files;
+        } catch (cause) {
+          nextHunkError = cause instanceof Error ? cause.message : String(cause);
+        }
+        if (seq !== loadSeqRef.current) return;
+        if (selectionHunkKey(selectionRef.current) === nextKey) {
+          setPayloadFiles(nextFiles);
+          setHunkError(nextHunkError);
+          setHunksKey(nextKey);
+        }
+      }
       setMeta(next);
-      setSelection((current) => current ?? selectionFromHash(next, window.location.hash));
+      setSelection((current) =>
+        current === null
+          ? selectionFromHash(next, window.location.hash)
+          : restoreSelection(next, current),
+      );
+      setRefreshId((current) => current + 1);
     } catch (cause) {
+      if (seq !== loadSeqRef.current) return;
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
   }, []);
 
@@ -140,6 +182,10 @@ export function App() {
   }, [meta, selection]);
 
   const selectedKey = selectionHunkKey(selection);
+
+  useEffect(() => {
+    if (refreshId > 1) invalidateImages();
+  }, [refreshId]);
 
   useEffect(() => {
     if (selectedKey === null) {
@@ -429,6 +475,7 @@ export function App() {
       effectiveSplit: split && !narrow,
       splitRatio,
       busy: loading,
+      refreshId,
       hunksLoading,
       hunkError,
       files: visibleFiles,
@@ -472,6 +519,7 @@ export function App() {
     openAttention,
     openInspector,
     parts,
+    refreshId,
     scrollToHunk,
     selectFromNav,
     selectedGroup,
