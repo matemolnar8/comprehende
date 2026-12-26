@@ -377,14 +377,14 @@ function EntryPreview({ id }: { id: CatalogueEntryId }) {
       <div className="flex flex-wrap items-center gap-4">
         <ViewedToggle viewed={fileViewed} onChange={setFileViewed} />
         <GroupViewedToggle
-          paths={paths}
-          viewedPaths={groupViewed}
+          files={paths.map((path) => ({ path, keys: [path] }))}
+          viewedKeys={groupViewed}
           groupTitle="Mechanical renames"
           onChange={(targets, next) => setGroupViewed(next ? new Set(targets) : new Set())}
         />
         <GroupViewedToggle
-          paths={paths}
-          viewedPaths={groupViewed}
+          files={paths.map((path) => ({ path, keys: [path] }))}
+          viewedKeys={groupViewed}
           groupTitle="Mechanical renames"
           compact
           onChange={(targets, next) => setGroupViewed(next ? new Set(targets) : new Set())}

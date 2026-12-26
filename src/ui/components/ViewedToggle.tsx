@@ -2,7 +2,7 @@ import { CheckIcon, MinusIcon } from "lucide-react";
 import { Kbd } from "@/components/ui/kbd.tsx";
 import { Tip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/utils.ts";
-import { readingStatus } from "../lib/viewed-files.ts";
+import { readingStatus, type ReadingFile } from "../lib/viewed-files.ts";
 
 export function ViewedToggle({
   viewed,
@@ -46,19 +46,19 @@ export function ViewedToggle({
 }
 
 export function GroupViewedToggle({
-  paths,
-  viewedPaths,
+  files,
+  viewedKeys,
   groupTitle,
   onChange,
   compact = false,
 }: {
-  paths: readonly string[];
-  viewedPaths: ReadonlySet<string>;
+  files: readonly ReadingFile[];
+  viewedKeys: ReadonlySet<string>;
   groupTitle: string;
-  onChange: (paths: readonly string[], viewed: boolean) => void;
+  onChange: (keys: readonly string[], viewed: boolean) => void;
   compact?: boolean;
 }) {
-  const status = readingStatus(paths, viewedPaths);
+  const status = readingStatus(files, viewedKeys);
   if (status === null) return null;
   const allViewed = status.left === 0;
   const someViewed = status.viewed > 0 && !allViewed;
@@ -68,6 +68,7 @@ export function GroupViewedToggle({
   else if (someViewed) checkedState = "mixed";
   const iconSize = compact ? "size-2.5" : "size-3";
   const fileWord = status.total === 1 ? "file" : "files";
+  const targets = [...new Set(files.flatMap((file) => file.keys))];
 
   return (
     <Tip
@@ -78,7 +79,7 @@ export function GroupViewedToggle({
         role="checkbox"
         aria-checked={checkedState}
         aria-label={`Mark ${groupTitle} as ${allViewed ? "not viewed" : "viewed"}`}
-        onClick={() => onChange(paths, !allViewed)}
+        onClick={() => onChange(targets, !allViewed)}
         className={cn(
           "group/gv relative z-10 inline-flex shrink-0 items-center border-0 bg-transparent p-0 text-xs font-medium outline-none select-none focus-visible:ring-2 focus-visible:ring-ring/50 max-[799px]:min-h-11",
           compact ? "h-5" : "-ml-2 h-8 max-[799px]:-my-1.5",

@@ -1,5 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
+import { hunkKey, type HunkRef } from "../../schema/identity.ts";
 import { readKey, writeKey } from "./storage.ts";
+
+export type ReadingFile = {
+  path: string;
+  /** Canonical hunk keys (`hunkKey`) for this file in a scope, or `[path]` when it has no hunks. */
+  keys: readonly string[];
+};
+
+export type ReadingGroup = {
+  files: readonly string[];
+  fileHunks?: Readonly<Record<string, readonly string[]>>;
+};
 
 export type ReadingCounts = { total: number; viewed: number; left: number };
 export type ReadingStatus = ReadingCounts & {
@@ -24,69 +36,100 @@ export function parseViewed(raw: string | null): Set<string> {
   }
 }
 
-export const serializeViewed = (paths: Set<string>) => JSON.stringify([...paths].sort());
+export const serializeViewed = (keys: Set<string>) => JSON.stringify([...keys].sort());
 
-export function setPathsViewed(
-  paths: Set<string>,
+export function setKeysViewed(
+  keys: Set<string>,
   targets: readonly string[],
   viewed: boolean,
 ): Set<string> {
-  const next = new Set(paths);
-  for (const path of targets) {
-    if (viewed) next.add(path);
-    else next.delete(path);
+  const next = new Set(keys);
+  for (const key of targets) {
+    if (viewed) next.add(key);
+    else next.delete(key);
   }
   return next;
 }
 
-export const setPathViewed = (paths: Set<string>, path: string, viewed: boolean) =>
-  setPathsViewed(paths, [path], viewed);
+type HunkBearingFile = {
+  path: string;
+  hunks: readonly Pick<HunkRef, "path" | "oldPath" | "oldStart" | "newStart">[];
+};
 
-export function useViewedFiles(baseSha: string | undefined, headSha: string | undefined) {
+export function fileViewedKeys(file: HunkBearingFile): string[] {
+  return file.hunks.length > 0 ? file.hunks.map(hunkKey) : [file.path];
+}
+
+export function readingFileOf(file: HunkBearingFile): ReadingFile {
+  return { path: file.path, keys: fileViewedKeys(file) };
+}
+
+export function groupReadingFiles(group: ReadingGroup): ReadingFile[] {
+  const uniquePaths = [...new Set(group.files)];
+  return uniquePaths.map((path) => {
+    const keys =
+      group.fileHunks !== undefined && Object.hasOwn(group.fileHunks, path)
+        ? group.fileHunks[path]
+        : undefined;
+    return { path, keys: keys !== undefined && keys.length > 0 ? keys : [path] };
+  });
+}
+
+export function areKeysViewed(keys: readonly string[], viewed: ReadonlySet<string>): boolean {
+  return keys.length > 0 && keys.every((key) => viewed.has(key));
+}
+
+function mergeReadingFiles(files: readonly ReadingFile[]): Map<string, Set<string>> {
+  const byPath = new Map<string, Set<string>>();
+  for (const file of files) {
+    const keys = byPath.get(file.path) ?? new Set<string>();
+    for (const key of file.keys) keys.add(key);
+    byPath.set(file.path, keys);
+  }
+  return byPath;
+}
+
+export function useViewedHunks(baseSha: string | undefined, headSha: string | undefined) {
   const key =
     baseSha !== undefined && headSha !== undefined ? viewedStorageKey(baseSha, headSha) : null;
   const read = (storageKey: string | null) =>
     storageKey === null ? new Set<string>() : parseViewed(readKey(sessionStorage, storageKey));
-  const [viewedPaths, setPaths] = useState(() => read(key));
+  const [viewedKeys, setKeys] = useState(() => read(key));
   useEffect(() => {
-    setPaths(read(key));
+    setKeys(read(key));
   }, [key]);
-  const setFilesViewed = useCallback(
+  const updateKeysViewed = useCallback(
     (targets: readonly string[], viewed: boolean) => {
       if (key === null || targets.length === 0) return;
-      setPaths((current) => {
-        const next = setPathsViewed(current, targets, viewed);
+      setKeys((current) => {
+        const next = setKeysViewed(current, targets, viewed);
         writeKey(sessionStorage, key, serializeViewed(next));
         return next;
       });
     },
     [key],
   );
-  const setFileViewed = useCallback(
-    (path: string, viewed: boolean) => setFilesViewed([path], viewed),
-    [setFilesViewed],
-  );
-  return { viewedPaths, setFileViewed, setFilesViewed };
+  return { viewedKeys, setKeysViewed: updateKeysViewed };
 }
 
 export function readingCounts(
-  paths: readonly string[],
+  files: readonly ReadingFile[],
   viewed: ReadonlySet<string>,
 ): ReadingCounts {
-  const unique = new Set(paths);
+  const byPath = mergeReadingFiles(files);
   let viewedCount = 0;
-  for (const path of unique) {
-    if (viewed.has(path)) viewedCount += 1;
+  for (const keys of byPath.values()) {
+    if (areKeysViewed([...keys], viewed)) viewedCount += 1;
   }
-  return { total: unique.size, viewed: viewedCount, left: unique.size - viewedCount };
+  return { total: byPath.size, viewed: viewedCount, left: byPath.size - viewedCount };
 }
 
 /** Null when the list has no files. Progress is the reader's attention, not a verdict. */
 export function readingStatus(
-  paths: readonly string[],
+  files: readonly ReadingFile[],
   viewed: ReadonlySet<string>,
 ): ReadingStatus | null {
-  const counts = readingCounts(paths, viewed);
+  const counts = readingCounts(files, viewed);
   if (counts.total === 0) return null;
   const done = counts.left === 0;
   return {
@@ -98,18 +141,15 @@ export function readingStatus(
   };
 }
 
-export function reviewReadingPaths(review: {
-  groups: readonly { files: readonly string[] }[];
-  unassigned: { files: readonly string[] };
-  lockfiles: { files: readonly string[] };
-}): string[] {
-  return [
-    ...new Set([
-      ...review.groups.flatMap((group) => group.files),
-      ...review.unassigned.files,
-      ...review.lockfiles.files,
-    ]),
-  ];
+export function reviewReadingFiles(review: {
+  groups: readonly ReadingGroup[];
+  unassigned: ReadingGroup;
+  lockfiles: ReadingGroup;
+}): ReadingFile[] {
+  const merged = mergeReadingFiles(
+    [...review.groups, review.unassigned, review.lockfiles].flatMap(groupReadingFiles),
+  );
+  return [...merged.entries()].map(([path, keys]) => ({ path, keys: [...keys] }));
 }
 
 /** Binary paths git skipped. Null when nothing was skipped. */

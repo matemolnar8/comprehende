@@ -46,15 +46,21 @@ import { isPureRelocation, relocationWord } from "../lib/relocation.ts";
 import { useReview } from "../lib/review-ctx.tsx";
 import { useScrollEdges } from "../lib/scroll-edges.ts";
 import { cn } from "../lib/utils.ts";
-import { readingStatus } from "../lib/viewed-files.ts";
+import {
+  areKeysViewed,
+  fileViewedKeys,
+  readingFileOf,
+  readingStatus,
+} from "../lib/viewed-files.ts";
 import { DiffStat } from "./DiffStat.tsx";
 import { labelText, scrollFade, splitStacked, splitWide } from "./Kicker.tsx";
 import { ReadingMark } from "./ReadingMark.tsx";
 
 export function FileStrip({ children }: { children: ReactNode }) {
-  const { files, activeHunk, viewedPaths, onScrollToHunk } = useReview();
+  const { files, activeHunk, viewedKeys, onScrollToHunk } = useReview();
   const activeIndex = Math.max(0, fileIndexAtHunk(files, activeHunk));
   const paths = files.map((file) => file.path);
+  const readingFiles = files.map(readingFileOf);
   const folders = repeatedNameFolders(paths);
   // Up to this many chips wrap onto rows, so each chip shows whole. More scroll in one row.
   const wrap = files.length <= 6;
@@ -64,7 +70,7 @@ export function FileStrip({ children }: { children: ReactNode }) {
     <div>
       <div className="mb-1.5 flex items-center gap-2">
         <h2 className={cn("m-0 tabular-nums", labelText)}>Files · {files.length}</h2>
-        <ReadingMark paths={paths} viewed={viewedPaths} />
+        <ReadingMark files={readingFiles} viewed={viewedKeys} />
       </div>
       <div className="relative -mx-4 mb-4">
         <nav
@@ -93,7 +99,7 @@ export function FileStrip({ children }: { children: ReactNode }) {
                         : "border-border text-muted-foreground",
                     )}
                   >
-                    {viewedPaths.has(file.path) ? (
+                    {areKeysViewed(fileViewedKeys(file), viewedKeys) ? (
                       <CheckIcon aria-label="Viewed" className="size-3 shrink-0" />
                     ) : null}
                     {word !== undefined ? <span className="shrink-0">{word}</span> : null}
@@ -131,12 +137,9 @@ function readOrFallback<T>(read: () => T, fallback: T): T {
 }
 
 export function FileRail({ children }: { children: ReactNode }) {
-  const { files, activeHunk, viewedPaths } = useReview();
+  const { files, activeHunk, viewedKeys } = useReview();
   const activeIndex = Math.max(0, fileIndexAtHunk(files, activeHunk));
-  const reading = readingStatus(
-    files.map((file) => file.path),
-    viewedPaths,
-  );
+  const reading = readingStatus(files.map(readingFileOf), viewedKeys);
   const railRef = useRef<HTMLDivElement>(null);
   const [collapsed, setCollapsed] = useState(() =>
     initialRailCollapsed(
@@ -307,10 +310,10 @@ export function FileList({
   briefRef: RefObject<HTMLElement | null>;
   briefContentRef: RefObject<HTMLElement | null>;
 }) {
-  const { files, activeHunk, viewedPaths } = useReview();
+  const { files, activeHunk, viewedKeys } = useReview();
   const activeIndex = Math.max(0, fileIndexAtHunk(files, activeHunk));
-  const paths = files.map((file) => file.path);
-  const reading = readingStatus(paths, viewedPaths);
+  const readingFiles = files.map(readingFileOf);
+  const reading = readingStatus(readingFiles, viewedKeys);
   const navRef = useRef<HTMLElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -432,7 +435,7 @@ export function FileList({
       >
         <div ref={headerRef} className="mb-1.5 flex shrink-0 items-center gap-2">
           <FilesHeading count={files.length} />
-          <ReadingMark paths={paths} viewed={viewedPaths} />
+          <ReadingMark files={readingFiles} viewed={viewedKeys} />
         </div>
         {/* Pull rows left so names align with the label; never right, or the sticky column scrolls sideways. */}
         <div
@@ -529,12 +532,12 @@ function FileRows({
   activeIndex: number;
   listContentRef?: RefObject<HTMLUListElement | null>;
 }) {
-  const { files, viewedPaths, onScrollToHunk } = useReview();
+  const { files, viewedKeys, onScrollToHunk } = useReview();
   const repeated = repeatedNameFolders(files.map((file) => file.path));
   return (
     <ul ref={listContentRef} className="m-0 list-none space-y-0.5 p-0">
       {files.map((file, index) => {
-        const viewed = viewedPaths.has(file.path);
+        const viewed = areKeysViewed(fileViewedKeys(file), viewedKeys);
         const active = index === activeIndex;
         const folder =
           file.oldPath !== undefined ? `← ${basename(file.oldPath)}` : fileDirname(file.path);

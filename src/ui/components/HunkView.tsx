@@ -21,6 +21,7 @@ import { isPureRelocation, movedMarks, relocationWord } from "../lib/relocation.
 import { useReview } from "../lib/review-ctx.tsx";
 import { useMarkdownView } from "../lib/theme.ts";
 import { cn } from "../lib/utils.ts";
+import { areKeysViewed, fileViewedKeys } from "../lib/viewed-files.ts";
 import { waitCopy } from "../lib/wait.ts";
 import { DiffStat } from "./DiffStat.tsx";
 import { ImageDiff, ImageModeControl } from "./ImageDiff.tsx";
@@ -54,14 +55,15 @@ export function HunkView({
     effectiveSplit: split,
     splitRatio,
     wrap,
-    viewedPaths,
+    viewedKeys,
     onSplitRatio,
     onOpenFile,
-    onViewed,
+    onSetViewed,
     comments,
     focusCommentId,
   } = useReview();
-  const viewed = viewedPaths.has(file.path);
+  const viewedKeysForFile = useMemo(() => fileViewedKeys(file), [file]);
+  const viewed = areKeysViewed(viewedKeysForFile, viewedKeys);
   const deferred = file.kind === "lockfile";
   const [collapsed, setCollapsed] = useState(viewed || deferred);
   const [patch, setPatch] = useState(file.patch);
@@ -267,7 +269,10 @@ export function HunkView({
                 </span>
               ) : null}
               <span className="ml-auto flex min-[800px]:ml-0">
-                <ViewedToggle viewed={viewed} onChange={(next) => onViewed(file.path, next)} />
+                <ViewedToggle
+                  viewed={viewed}
+                  onChange={(next) => onSetViewed(viewedKeysForFile, next)}
+                />
               </span>
             </div>
           </div>

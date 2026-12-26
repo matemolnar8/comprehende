@@ -4,7 +4,12 @@
  * Pass `-g <regex>` to pick tests.
  */
 
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test as baseTest, type Locator, type Page } from "@playwright/test";
+import { buildExampleFixture } from "../scripts/build-fixture.ts";
+import { startServer } from "../src/server/http.ts";
 import { FILES_PANE_RATIO_KEY, MIN_BRIEF_PX } from "../src/ui/lib/files-pane.ts";
 import {
   MIXED_GROUP_APP,
@@ -910,6 +915,145 @@ test("mark group viewed works from Overview mechanical rows and Group headers", 
   await page.getByRole("checkbox", { name: "Mark Moved block as not viewed" }).click();
   await expect(fileCheckboxes.nth(0)).toHaveAttribute("aria-checked", "false");
   await expect(fileCheckboxes.nth(1)).toHaveAttribute("aria-checked", "false");
+});
+
+test("marking a file viewed in one group keeps its other hunks unviewed and expanded in another group", async ({
+  page,
+}) => {
+  const dir = await mkdtemp(join(tmpdir(), "comprehende-split-viewed-"));
+  let server: Awaited<ReturnType<typeof startServer>> | undefined;
+  try {
+    const built = await buildExampleFixture(dir);
+    const review = JSON.parse(await readFile(built.dataPath, "utf8")) as {
+      groups: {
+        id: string;
+        hunkRefs: string[];
+        notes?: { line: number }[];
+      }[];
+    };
+    const appGroup = review.groups.find((g) => g.id === MIXED_GROUP_APP)!;
+    const testGroup = review.groups.find((g) => g.id === MIXED_GROUP_APP_TEST)!;
+    appGroup.hunkRefs = ["src/app.ts@1+1"];
+    testGroup.hunkRefs.push("src/app.ts@97+97");
+    appGroup.notes = (appGroup.notes ?? []).filter((n) => n.line < 50);
+    await writeFile(built.dataPath, JSON.stringify(review, null, 2));
+
+    server = await startServer({ cwd: built.repo.root, dataPath: built.dataPath, port: 0 });
+    const baseUrl = server.url;
+    const goto = async (hash: string) => {
+      await page.goto(`${baseUrl}/${hash}`);
+      await page.locator('main[aria-busy="false"]').waitFor();
+      await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+    };
+    await goto(group(MIXED_GROUP_APP_TEST));
+    const appCardInTest = page.locator("article").filter({ hasText: "app.ts" }).last();
+    await expect(appCardInTest).toContainText("1 hunk");
+    await expect(
+      appCardInTest.getByRole("checkbox", { name: "Viewed", exact: true }),
+    ).toHaveAttribute("aria-checked", "false");
+    await expect(appCardInTest.getByRole("button", { name: "Collapse file" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+
+    // Mark src/app.ts viewed in group `app`.
+    await goto(group(MIXED_GROUP_APP));
+    const appCardInApp = page.locator("article").filter({ hasText: "app.ts" }).first();
+    await expect(appCardInApp).toContainText("1 hunk");
+    await appCardInApp.getByRole("checkbox", { name: "Viewed", exact: true }).click();
+    await expect(
+      page.getByRole("checkbox", { name: "Mark App export as not viewed" }),
+    ).toHaveAttribute("aria-checked", "true");
+    await expect(appCardInApp.getByRole("button", { name: "Expand file" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    // Overall file progress stays hidden until every hunk of src/app.ts is viewed.
+    await expect(page.locator('header [role="status"]')).toHaveCount(0);
+
+    // Returning to `app-test`: src/app.ts is still unviewed and expanded, and group toggle is unchecked.
+    await goto(group(MIXED_GROUP_APP_TEST));
+    await expect(
+      page.getByRole("checkbox", { name: "Mark App name test as viewed" }),
+    ).toHaveAttribute("aria-checked", "false");
+    await expect(
+      appCardInTest.getByRole("checkbox", { name: "Viewed", exact: true }),
+    ).toHaveAttribute("aria-checked", "false");
+    await expect(appCardInTest.getByRole("button", { name: "Collapse file" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+
+    // Reloading preserves per-hunk viewed state across groups.
+    await page.reload();
+    await page.locator('main[aria-busy="false"]').waitFor();
+    await expect(
+      appCardInTest.getByRole("checkbox", { name: "Viewed", exact: true }),
+    ).toHaveAttribute("aria-checked", "false");
+    await expect(appCardInTest.getByRole("button", { name: "Collapse file" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    await expect(page.getByRole("link", { name: /^App export,/ })).toHaveAttribute(
+      "aria-label",
+      /All files viewed/,
+    );
+
+    // Mark group viewed in `app-test`: completes both app.test.ts and src/app.ts overall.
+    await page.getByRole("checkbox", { name: "Mark App name test as viewed" }).click();
+    await expect(
+      page.getByRole("checkbox", { name: "Mark App name test as not viewed" }),
+    ).toHaveAttribute("aria-checked", "true");
+    await expect(
+      appCardInTest.getByRole("checkbox", { name: "Viewed", exact: true }),
+    ).toHaveAttribute("aria-checked", "true");
+    await expect(page.locator('header [role="status"]')).toHaveAttribute(
+      "aria-label",
+      /2 of \d+ files viewed/,
+    );
+
+    // Unmarking `app-test` keeps `app` viewed and drops overall progress back to 0.
+    await page.getByRole("checkbox", { name: "Mark App name test as not viewed" }).click();
+    await expect(
+      appCardInTest.getByRole("checkbox", { name: "Viewed", exact: true }),
+    ).toHaveAttribute("aria-checked", "false");
+    await expect(page.getByRole("link", { name: /^App export,/ })).toHaveAttribute(
+      "aria-label",
+      /All files viewed/,
+    );
+    await expect(page.locator('header [role="status"]')).toHaveCount(0);
+
+    // The `v` shortcut toggles only the current group's hunk of src/app.ts.
+    await goto(group(MIXED_GROUP_APP));
+    await expect(
+      appCardInApp.getByRole("checkbox", { name: "Viewed", exact: true }),
+    ).toHaveAttribute("aria-checked", "true");
+    await page.keyboard.press("v");
+    await expect(
+      appCardInApp.getByRole("checkbox", { name: "Viewed", exact: true }),
+    ).toHaveAttribute("aria-checked", "false");
+    await expect(appCardInApp.getByRole("button", { name: "Collapse file" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    await page.keyboard.press("v");
+    await expect(
+      appCardInApp.getByRole("checkbox", { name: "Viewed", exact: true }),
+    ).toHaveAttribute("aria-checked", "true");
+    await goto(group(MIXED_GROUP_APP_TEST));
+    await expect(
+      appCardInTest.getByRole("checkbox", { name: "Viewed", exact: true }),
+    ).toHaveAttribute("aria-checked", "false");
+  } finally {
+    if (server !== undefined) {
+      const running = server;
+      await new Promise<void>((resolve, reject) => {
+        running.server.close((error) => (error ? reject(error) : resolve()));
+        running.server.closeAllConnections();
+      });
+    }
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("files section resize handle drags, persists across reloads, adapts on short groups, and resets", async ({
