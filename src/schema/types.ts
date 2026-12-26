@@ -87,3 +87,9 @@ export type DiffFile = {
   /** The head blob carries a generated marker in its first lines or `linguist-generated` in `.gitattributes`. Set by readDiff. */
   generated?: boolean;
 };
+
+/** Base Shiki themes recolored by the UI and kept by static exports. */
+export const DEFAULT_SHIKI_THEMES = {
+  light: "github-light",
+  dark: "github-dark",
+} as const;

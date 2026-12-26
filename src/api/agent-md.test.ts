@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
+import { hunkKey } from "../schema/identity.ts";
 import { agentClipboardPrompt, agentMd } from "./agent-md.ts";
 import type { ApiReview } from "./types.ts";
 
@@ -178,6 +179,15 @@ function sampleReview(): ApiReview {
         removed: 3,
         skippable: false,
         files: ["src/auth/session.ts", "assets/dot.png", "src/helpers.ts"],
+        fileHunks: {
+          "src/auth/session.ts": [
+            hunkKey({ path: "src/auth/session.ts", oldStart: 1, newStart: 1 }),
+          ],
+          "assets/dot.png": [hunkKey({ path: "assets/dot.png", oldStart: 0, newStart: 0 })],
+          "src/helpers.ts": [
+            hunkKey({ path: "src/helpers.ts", oldPath: "src/util.ts", oldStart: 4, newStart: 4 }),
+          ],
+        },
       },
       {
         id: "login",
@@ -194,10 +204,22 @@ function sampleReview(): ApiReview {
         removed: 1,
         skippable: false,
         files: ["src/api/login.ts"],
+        fileHunks: {
+          "src/api/login.ts": [hunkKey({ path: "src/api/login.ts", oldStart: 10, newStart: 10 })],
+        },
       },
     ],
     buckets: [{ bucket: "code", files: 2, added: 16, removed: 4 }],
-    unassigned: { hunkCount: 2, files: ["README.md"] },
+    unassigned: {
+      hunkCount: 2,
+      files: ["README.md"],
+      fileHunks: {
+        "README.md": [
+          hunkKey({ path: "README.md", oldStart: 1, newStart: 1 }),
+          hunkKey({ path: "README.md", oldStart: 20, newStart: 20 }),
+        ],
+      },
+    },
     lockfiles: { fileCount: 0, files: [] },
     stale: [],
     staleSources: [],

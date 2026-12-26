@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import fc from "fast-check";
 import { describe, it } from "vite-plus/test";
 import {
   citationIds,
@@ -46,6 +47,67 @@ describe("citationIds", () => {
   it("ignores ordinary links", () => {
     assert.deepEqual(citationIds("See [the ticket](https://example.test/24)."), []);
   });
+
+  it("ignores source syntax inside inline code spans and fenced code blocks", () => {
+    assert.deepEqual(
+      citationIds("Write `[text](source:id)` or `` `[a](source:b)` `` to cite a source."),
+      [],
+    );
+    assert.deepEqual(
+      citationIds(
+        "Example:\n```md\nSee [text](source:fenced)\n```\nAnd tilde:\n~~~\n[x](source:tilde)\n~~~",
+      ),
+      [],
+    );
+    assert.deepEqual(
+      citationIds(
+        "Use `[text](source:id)` in prose; see [PR #24](source:s1) and [`code`](source:s2).",
+      ),
+      ["s1", "s2"],
+    );
+  });
+
+  it("handles unmatched backticks, escaped backticks, and code adjacent to parens", () => {
+    assert.deepEqual(citationIds("Stray ` here; see [PR #24](source:s1)."), ["s1"]);
+    assert.deepEqual(citationIds("Escaped \\`[PR #24](source:s1)\\`."), ["s1"]);
+    assert.deepEqual(citationIds("Not a link: [text]`mid`(source:id) or [text](`source:id`)."), []);
+    assert.deepEqual(
+      citationIds("Unclosed fence:\n```\n[text](source:unclosed)\n[other](source:still-in-fence)"),
+      [],
+    );
+    assert.deepEqual(
+      citationIds(
+        "Backtick in info string is inline: ```[text](source:id)``` then [ok](source:s1)",
+      ),
+      ["s1"],
+    );
+    assert.deepEqual(citationIds("- ```\n  [x](source:bad)\n  ```\n- [y](source:ok)"), ["ok"]);
+  });
+
+  it("never extracts citations wrapped in inline code or fenced blocks while keeping surrounding citations", () => {
+    const idArb = fc.stringMatching(/^[a-z][a-z0-9-]{0,12}$/);
+    const labelArb = fc.stringMatching(/^[a-zA-Z0-9 #._-]{1,20}$/);
+
+    fc.assert(
+      fc.property(
+        idArb,
+        idArb,
+        labelArb,
+        fc.integer({ min: 1, max: 4 }),
+        fc.constantFrom("`", "~"),
+        (codeId, realId, label, ticks, fenceChar) => {
+          const delim = "`".repeat(ticks);
+          const inline = `${delim}[${label}](source:${codeId})${delim}`;
+          assert.deepEqual(citationIds(inline), []);
+          assert.deepEqual(citationIds(`${inline} and [${label}](source:${realId})`), [realId]);
+
+          const fence = fenceChar.repeat(Math.max(3, ticks));
+          const fenced = `${fence}\n[${label}](source:${codeId})\n${fence}\n[${label}](source:${realId})`;
+          assert.deepEqual(citationIds(fenced), [realId]);
+        },
+      ),
+    );
+  });
 });
 
 describe("parseSourceHref", () => {
@@ -84,6 +146,22 @@ describe("sourceCitationErrors", () => {
     );
     assert.match(result.join("\n"), /in lookFor\[0\]/);
     assert.match(result.join("\n"), /groups\[0\]\.attention\.note/);
+  });
+
+  it("ignores inline-code citation examples in attention notes", () => {
+    const valid = doc({
+      sources: [{ id: "s1", kind: "ticket", label: "#24" }],
+      groups: [
+        {
+          ...group,
+          attention: {
+            kind: "contract",
+            note: "Parser now ignores `[text](source:id)` examples while keeping [#24](source:s1).",
+          },
+        },
+      ],
+    });
+    assert.deepEqual(sourceCitationErrors(valid), []);
   });
 });
 

@@ -12,7 +12,7 @@ export type ReviewCtx = {
   meta: ReviewMeta;
   selection: Selection | null;
   parts: Part[];
-  viewedPaths: ReadonlySet<string>;
+  viewedKeys: ReadonlySet<string>;
   wrap: boolean;
   split: boolean;
   effectiveSplit: boolean;
@@ -41,8 +41,7 @@ export type ReviewCtx = {
   onSetSplit: (split: boolean) => void;
   onSplitRatio: (ratio: number) => void;
   onRefresh: () => void;
-  onViewed: (path: string, viewed: boolean) => void;
-  onSetGroupViewed: (paths: readonly string[], viewed: boolean) => void;
+  onSetViewed: (keys: readonly string[], viewed: boolean) => void;
   onScrollToHunk: (index: number) => void;
 };
 

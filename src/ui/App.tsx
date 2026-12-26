@@ -47,7 +47,7 @@ import {
   useSyncThemeEffect,
   useTheme,
 } from "./lib/theme.ts";
-import { useViewedFiles } from "./lib/viewed-files.ts";
+import { areKeysViewed, fileViewedKeys, useViewedHunks } from "./lib/viewed-files.ts";
 import { waitCopy } from "./lib/wait.ts";
 import { Header } from "./components/Header.tsx";
 import { Logo } from "./components/Logo.tsx";
@@ -216,7 +216,7 @@ export function App() {
   const closeInspector = useCallback(() => {
     if (inspector !== null) runViewTransition(() => setInspector(null), "scene");
   }, [inspector]);
-  const { viewedPaths, setFileViewed, setFilesViewed } = useViewedFiles(
+  const { viewedKeys, setKeysViewed } = useViewedHunks(
     meta?.resolved.baseSha,
     meta?.resolved.headSha,
   );
@@ -308,9 +308,10 @@ export function App() {
     j: stepFile(1),
     k: stepFile(-1),
     v: whenDiff(() => {
-      const currentFile = groupFiles[Math.max(0, fileIndexAtHunk(groupFiles, activeHunk))];
+      const currentFile = visibleFiles[Math.max(0, fileIndexAtHunk(visibleFiles, activeHunk))];
       if (currentFile !== undefined) {
-        setFileViewed(currentFile.path, !viewedPaths.has(currentFile.path));
+        const keys = fileViewedKeys(currentFile);
+        setKeysViewed(keys, !areKeysViewed(keys, viewedKeys));
       }
     }),
   };
@@ -422,7 +423,7 @@ export function App() {
       meta,
       selection,
       parts,
-      viewedPaths,
+      viewedKeys,
       wrap,
       split,
       effectiveSplit: split && !narrow,
@@ -451,8 +452,7 @@ export function App() {
       onSetSplit: handleSetSplit,
       onSplitRatio: setSplitRatio,
       onRefresh: handleRefresh,
-      onViewed: setFileViewed,
-      onSetGroupViewed: setFilesViewed,
+      onSetViewed: setKeysViewed,
       onScrollToHunk: scrollToHunk,
     };
   }, [
@@ -476,8 +476,7 @@ export function App() {
     selectFromNav,
     selectedGroup,
     selection,
-    setFileViewed,
-    setFilesViewed,
+    setKeysViewed,
     showComments,
     sidebarOpen,
     split,
@@ -485,7 +484,7 @@ export function App() {
     strandIdx,
     toggleSidebar,
     toggleWrap,
-    viewedPaths,
+    viewedKeys,
     visibleComments,
     visibleFiles,
     wrap,

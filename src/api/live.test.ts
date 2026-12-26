@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
+import { hunkKey } from "../schema/identity.ts";
 import type { DiffFile, LiveHunk, ReviewDocument } from "../schema/types.ts";
-import { reviewPayload, type ReviewContext } from "./live.ts";
+import { hunksPayload, listResources, reviewPayload, type ReviewContext } from "./live.ts";
 
 describe("reviewPayload", () => {
   it("derives group sources from inline citations and preserves uncited explicit sources", () => {
@@ -404,5 +405,283 @@ describe("reviewPayload", () => {
       { bucket: "code", files: 1, added: 1, removed: 1 },
       { bucket: "mechanical", files: 1, added: 1, removed: 1 },
     ]);
+  });
+
+  it("keys fileHunks per group and unassigned to match hunksPayload, including split and non-text files", () => {
+    const appHunk1: LiveHunk = {
+      path: "src/app.ts",
+      oldStart: 1,
+      oldLines: 1,
+      newStart: 1,
+      newLines: 1,
+      header: "@@ -1,1 +1,1 @@",
+      patch: "@@ -1,1 +1,1 @@\n-alpha\n+beta\n",
+      lines: [
+        { kind: "del", oldNumber: 1, newNumber: null, text: "alpha" },
+        { kind: "add", oldNumber: null, newNumber: 1, text: "beta" },
+      ],
+    };
+    const appHunk2: LiveHunk = {
+      path: "src/app.ts",
+      oldStart: 97,
+      oldLines: 1,
+      newStart: 97,
+      newLines: 1,
+      header: "@@ -97,1 +97,1 @@",
+      patch: "@@ -97,1 +97,1 @@\n-end1\n+end2\n",
+      lines: [
+        { kind: "del", oldNumber: 97, newNumber: null, text: "end1" },
+        { kind: "add", oldNumber: null, newNumber: 97, text: "end2" },
+      ],
+    };
+    const imageHunk: LiveHunk = {
+      path: "assets/logo.png",
+      oldStart: 0,
+      oldLines: 0,
+      newStart: 0,
+      newLines: 0,
+      header: "image",
+      patch: "",
+      lines: [],
+    };
+    const renameHunk: LiveHunk = {
+      path: "src/moved.ts",
+      oldPath: "src/old.ts",
+      oldStart: 0,
+      oldLines: 0,
+      newStart: 0,
+      newLines: 0,
+      header: "relocation",
+      patch: "",
+      lines: [],
+    };
+    const unassignedHunk: LiveHunk = {
+      path: "src/app.ts",
+      oldStart: 50,
+      oldLines: 1,
+      newStart: 50,
+      newLines: 1,
+      header: "@@ -50,1 +50,1 @@",
+      patch: "@@ -50,1 +50,1 @@\n-mid1\n+mid2\n",
+      lines: [
+        { kind: "del", oldNumber: 50, newNumber: null, text: "mid1" },
+        { kind: "add", oldNumber: null, newNumber: 50, text: "mid2" },
+      ],
+    };
+    const files: DiffFile[] = [
+      {
+        path: "src/app.ts",
+        status: "modified",
+        binary: false,
+        image: false,
+        headerPatch: "diff --git a/src/app.ts b/src/app.ts\n",
+        patch: "",
+        hunks: [appHunk1, unassignedHunk, appHunk2],
+      },
+      {
+        path: "assets/logo.png",
+        status: "modified",
+        binary: true,
+        image: true,
+        headerPatch: "diff --git a/assets/logo.png b/assets/logo.png\n",
+        patch: "",
+        hunks: [imageHunk],
+      },
+      {
+        path: "src/moved.ts",
+        oldPath: "src/old.ts",
+        relocation: { kind: "rename", similarity: 100 },
+        status: "renamed",
+        binary: false,
+        image: false,
+        headerPatch: "diff --git a/src/old.ts b/src/moved.ts\n",
+        patch: "",
+        hunks: [renameHunk],
+      },
+    ];
+    const document: ReviewDocument = {
+      version: 1,
+      source: { baseRef: "main", headRef: "HEAD" },
+      size: "small",
+      title: "Split file and non-text files",
+      summary: "Splits src/app.ts across two groups.",
+      groups: [
+        {
+          id: "g1",
+          title: "First",
+          summary: "First hunk and image.",
+          suggestedOrder: 0,
+          hunkRefs: [{ path: "src/app.ts", oldStart: 1, newStart: 1 }, { path: "assets/logo.png" }],
+        },
+        {
+          id: "g2",
+          title: "Second",
+          summary: "Second hunk and pure rename.",
+          suggestedOrder: 1,
+          hunkRefs: [{ path: "src/app.ts", oldStart: 97, newStart: 97 }, { path: "src/moved.ts" }],
+        },
+      ],
+    };
+    const ctx: ReviewContext = {
+      cwd: "/tmp/repo",
+      document,
+      repo: { name: "repo", root: "/tmp/repo", origin: null },
+      resolved: {
+        baseRef: "main",
+        headRef: "HEAD",
+        range: "main...HEAD",
+        baseSha: "1".repeat(40),
+        headSha: "2".repeat(40),
+      },
+      files,
+      coverage: {
+        totalHunks: 5,
+        assignedHunks: 4,
+        unassigned: [unassignedHunk],
+        stale: [],
+        liveByPath: new Map(),
+        groups: [
+          { group: document.groups[0]!, hunks: [appHunk1, imageHunk], dirHunks: [], stale: [] },
+          { group: document.groups[1]!, hunks: [appHunk2, renameHunk], dirHunks: [], stale: [] },
+        ],
+      },
+      staleCommentPins: [],
+      mergeBaseSha: "1".repeat(40),
+      commits: [],
+      themes: [],
+    };
+
+    const review = reviewPayload(ctx);
+    assert.deepEqual(review.groups[0]?.fileHunks, {
+      "src/app.ts": [hunkKey(appHunk1)],
+      "assets/logo.png": [hunkKey(imageHunk)],
+    });
+    assert.deepEqual(review.groups[1]?.fileHunks, {
+      "src/app.ts": [hunkKey(appHunk2)],
+      "src/moved.ts": [hunkKey(renameHunk)],
+    });
+    assert.deepEqual(review.unassigned.fileHunks, {
+      "src/app.ts": [hunkKey(unassignedHunk)],
+    });
+
+    const g1Hunks = hunksPayload(ctx, "g1");
+    const g2Hunks = hunksPayload(ctx, "g2");
+    assert.deepEqual(
+      g1Hunks.files.find((f) => f.path === "src/app.ts")?.hunks.map(hunkKey),
+      review.groups[0]?.fileHunks["src/app.ts"],
+    );
+    assert.deepEqual(
+      g2Hunks.files.find((f) => f.path === "src/app.ts")?.hunks.map(hunkKey),
+      review.groups[1]?.fileHunks["src/app.ts"],
+    );
+    assert.equal(g1Hunks.files.find((f) => f.path === "src/app.ts")?.complete, false);
+    assert.equal(g2Hunks.files.find((f) => f.path === "src/app.ts")?.complete, false);
+  });
+});
+
+describe("listResources", () => {
+  it("omits blame snapshots for lockfiles, generated files, binary files, and pure relocations while keeping blame for normal files", () => {
+    const hunk = (path: string): LiveHunk => ({
+      path,
+      oldStart: 1,
+      oldLines: 1,
+      newStart: 1,
+      newLines: 1,
+      header: "@@ -1 +1 @@",
+      patch: "",
+      lines: [
+        { kind: "del", oldNumber: 1, newNumber: null, text: "a" },
+        { kind: "add", oldNumber: null, newNumber: 1, text: "b" },
+      ],
+    });
+    const files: DiffFile[] = [
+      {
+        path: "src/app.ts",
+        status: "modified",
+        binary: false,
+        image: false,
+        headerPatch: "",
+        patch: "",
+        hunks: [hunk("src/app.ts")],
+      },
+      {
+        path: "pnpm-lock.yaml",
+        status: "modified",
+        binary: false,
+        image: false,
+        headerPatch: "",
+        patch: "",
+        hunks: [],
+      },
+      {
+        path: "src/routeTree.gen.ts",
+        status: "modified",
+        binary: false,
+        image: false,
+        generated: true,
+        headerPatch: "",
+        patch: "",
+        hunks: [hunk("src/routeTree.gen.ts")],
+      },
+      {
+        path: "lib/moved.ts",
+        oldPath: "src/moved.ts",
+        relocation: { kind: "rename", similarity: 100 },
+        status: "renamed",
+        binary: false,
+        image: false,
+        headerPatch: "",
+        patch: "",
+        hunks: [],
+      },
+      {
+        path: "assets/data.bin",
+        status: "added",
+        binary: true,
+        image: false,
+        headerPatch: "",
+        patch: "",
+        hunks: [],
+      },
+    ];
+    const document: ReviewDocument = {
+      version: 1,
+      source: { baseRef: "main", headRef: "HEAD" },
+      size: "small",
+      title: "Mixed files",
+      summary: "Summary.",
+      groups: [],
+    };
+    const ctx: ReviewContext = {
+      cwd: "/tmp/repo",
+      document,
+      repo: { name: "repo", root: "/tmp/repo", origin: null },
+      resolved: {
+        baseRef: "main",
+        headRef: "HEAD",
+        range: "main...HEAD",
+        baseSha: "1".repeat(40),
+        headSha: "2".repeat(40),
+      },
+      files,
+      coverage: {
+        totalHunks: 0,
+        assignedHunks: 0,
+        unassigned: [],
+        stale: [],
+        liveByPath: new Map(),
+        groups: [],
+      },
+      staleCommentPins: [],
+      mergeBaseSha: "1".repeat(40),
+      commits: [],
+      themes: [],
+    };
+
+    const resources = listResources(ctx);
+    const blamePaths = [...new Set(resources.filter((r) => r.kind === "blame").map((r) => r.path))];
+    assert.deepEqual(blamePaths, ["src/app.ts"]);
+    assert.ok(resources.some((r) => r.kind === "patch" && r.path === "pnpm-lock.yaml"));
+    assert.ok(resources.some((r) => r.kind === "file" && r.path === "lib/moved.ts"));
   });
 });

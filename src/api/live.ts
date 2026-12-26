@@ -228,6 +228,17 @@ function compareGroupOrder(left: ReviewGroup, right: ReviewGroup): number {
   return left.suggestedOrder - right.suggestedOrder || left.id.localeCompare(right.id);
 }
 
+function fileHunkKeys(hunks: readonly LiveHunk[]): Record<string, string[]> {
+  const byPath = new Map<string, string[]>();
+  for (const hunk of hunks) {
+    const key = hunkKey(hunk);
+    const list = byPath.get(hunk.path);
+    if (list === undefined) byPath.set(hunk.path, [key]);
+    else list.push(key);
+  }
+  return Object.fromEntries(byPath);
+}
+
 function serializeReviewGroup(
   covered: GroupCoverage,
   digestByPath: ReadonlyMap<string, DigestFile>,
@@ -253,6 +264,7 @@ function serializeReviewGroup(
     removed: delta.removed,
     skippable: isSkippableGroup(groupFiles, digestByPath),
     files: groupFiles,
+    fileHunks: fileHunkKeys(hunks),
   };
 }
 
@@ -291,6 +303,7 @@ export function reviewPayload(ctx: ReviewContext): ApiReview {
     unassigned: {
       hunkCount: coverage.unassigned.length,
       files: [...new Set(coverage.unassigned.map((hunk) => hunk.path))],
+      fileHunks: fileHunkKeys(coverage.unassigned),
     },
     lockfiles: {
       fileCount: lockfiles.length,
@@ -624,6 +637,12 @@ export async function renderResource(
   }
 }
 
+function shouldExportBlame(file: DiffFile, digestByPath: ReadonlyMap<string, DigestFile>): boolean {
+  if (file.binary || file.image || file.generated || isLockfilePath(file.path)) return false;
+  const digest = digestByPath.get(file.path);
+  return digest === undefined || !isMechanicalFile(digest);
+}
+
 export function listResources(ctx: ReviewContext): ApiResource[] {
   const resources: ApiResource[] = [
     { kind: "review" },
@@ -635,6 +654,8 @@ export function listResources(ctx: ReviewContext): ApiResource[] {
       { kind: "agent-md", target: "group", group: group.id },
     ]),
   ];
+
+  const digestByPath = new Map(buildDigest(ctx.files).files.map((entry) => [entry.path, entry]));
 
   for (const file of ctx.files) {
     if (file.image) {
@@ -648,11 +669,12 @@ export function listResources(ctx: ReviewContext): ApiResource[] {
       resources.push({ kind: "patch", path: file.path });
     }
 
+    const exportBlame = shouldExportBlame(file, digestByPath);
     for (const side of sidesFor(file)) {
-      resources.push(
-        { kind: "file", path: file.path, side },
-        { kind: "blame", path: file.path, side },
-      );
+      resources.push({ kind: "file", path: file.path, side });
+      if (exportBlame) {
+        resources.push({ kind: "blame", path: file.path, side });
+      }
     }
   }
 

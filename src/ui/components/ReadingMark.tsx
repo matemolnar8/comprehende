@@ -2,21 +2,21 @@ import type { ReactNode } from "react";
 import { CheckIcon } from "lucide-react";
 import { Progress } from "@/components/ui/progress.tsx";
 import { cn } from "@/lib/utils.ts";
-import { readingStatus } from "../lib/viewed-files.ts";
+import { readingStatus, type ReadingFile } from "../lib/viewed-files.ts";
 
 export function ReadingMark({
-  paths,
+  files,
   viewed,
   noun,
   className,
 }: {
-  paths: readonly string[];
+  files: readonly ReadingFile[];
   viewed: ReadonlySet<string>;
   /** Use the noun when the mark stands alone. Rows stay short and stay empty until the reader starts. */
   noun?: boolean;
   className?: string;
 }) {
-  const status = readingStatus(paths, viewed);
+  const status = readingStatus(files, viewed);
   if (status === null || (!noun && status.viewed === 0)) return null;
   const done = status.left === 0;
   let text: ReactNode;
