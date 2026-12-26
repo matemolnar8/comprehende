@@ -266,7 +266,8 @@ describe("readFacts", () => {
         "}",
         "",
       ].join("\n"),
-      // movedHelper moved to dest.ts; stillExported converted to `export { stillExported }`.
+      // movedHelper moved to dest.ts (declaration line matches as moved);
+      // stillExported converted to `export { stillExported }`.
       "src/origin.ts": ["const stillExported = 2;", "export { stillExported };", ""].join("\n"),
       "src/dest.ts": ["export function movedHelper(): string {", "  return 'b';", "}", ""].join(
         "\n",
@@ -720,6 +721,91 @@ describe("readFacts", () => {
     assert.ok(
       facts.includes("outside callers of typed_py (src/py_append.py): src/py_caller.py"),
       `expected typed_py body edit across ') -> int:' opener in ${JSON.stringify(facts)}`,
+    );
+  });
+
+  it("ignores non-exported TS classes, keeps duplicate export names across files, and skips exponent JSON numbers", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-facts-bugbot-"));
+    roots.push(root);
+    await initEmptyRepo(root);
+
+    const base = await commitFiles(root, "base", {
+      "src/privateClass.ts": [
+        "class InternalBox {",
+        "  get(): number { return 1; }",
+        "}",
+        "export class PublicBox {",
+        "  get(): number { return 1; }",
+        "}",
+        "",
+      ].join("\n"),
+      "src/a.ts": [
+        "export function sharedName(): number {",
+        "  return 1;",
+        "}",
+        "export const unrelatedRun = 1;",
+        "",
+      ].join("\n"),
+      "src/b.ts": ["export function sharedName(): number {", "  return 2;", "}", ""].join("\n"),
+      "src/use.ts": [
+        'import { PublicBox } from "./privateClass.ts";',
+        'import { sharedName as aName, unrelatedRun } from "./a.ts";',
+        'import { sharedName as bName } from "./b.ts";',
+        "export const out = [new PublicBox(), aName(), bName(), unrelatedRun];",
+        "",
+      ].join("\n"),
+      "data/exp.json": '{"big": 9.007199254740992e15, "v": 1}\n',
+    });
+
+    const head = await commitFiles(root, "head", {
+      // Edit private InternalBox and downgrade PublicBox to a non-exported class.
+      "src/privateClass.ts": [
+        "class InternalBox {",
+        "  get(): number { return 2; }",
+        "}",
+        "class PublicBox {",
+        "  get(): number { return 1; }",
+        "}",
+        "",
+      ].join("\n"),
+      "src/a.ts": ["export function sharedName(): number {", "  return 10;", "}", ""].join("\n"),
+      "src/b.ts": [
+        "export function sharedName(): number {",
+        "  return 20;",
+        "}",
+        "export function unrelatedRun(): void {}",
+        "",
+      ].join("\n"),
+      "data/exp.json": '{"big": 9.007199254740993e15, "v": 2}\n',
+    });
+
+    const files = await readDiff(root, base, head, { moved: true });
+    const facts = await readFacts(root, base, head, files, buildDigest(files));
+
+    assert.ok(
+      !facts.some((fact) => fact.includes("InternalBox")),
+      `must not treat private TS class InternalBox as an export in ${JSON.stringify(facts)}`,
+    );
+    assert.ok(
+      facts.includes(
+        "removed export PublicBox (src/privateClass.ts): 2 ref(s) at head (src/privateClass.ts, src/use.ts)",
+      ),
+      `must report PublicBox as removed when only a non-exported class remains in ${JSON.stringify(facts)}`,
+    );
+    assert.ok(
+      facts.includes("outside callers of sharedName (src/a.ts): src/use.ts") &&
+        facts.includes("outside callers of sharedName (src/b.ts): src/use.ts"),
+      `must keep duplicate export name across both files in ${JSON.stringify(facts)}`,
+    );
+    assert.ok(
+      facts.includes(
+        "removed export unrelatedRun (src/a.ts): 2 ref(s) at head (src/b.ts, src/use.ts)",
+      ),
+      `must keep unrelated same-name export as removed (not moved) in ${JSON.stringify(facts)}`,
+    );
+    assert.ok(
+      !facts.some((fact) => fact.includes("data/exp.json")),
+      `must skip JSON diff when exponent number changes in ${JSON.stringify(facts)}`,
     );
   });
 });

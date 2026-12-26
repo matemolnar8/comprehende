@@ -46,12 +46,17 @@ const IGNORED_KEYWORDS = new Set([
   "var",
 ]);
 
-const EXPORT_DECL_PATTERNS: readonly RegExp[] = [
+const GENERAL_EXPORT_PATTERNS: readonly RegExp[] = [
   /^\s*export\s+(?:default\s+)?(?:declare\s+)?(?:abstract\s+)?(?:async\s+)?(?:const\s+enum|function\s*\*?|const|let|class|type|interface|enum)\s+([A-Za-z_$][A-Za-z0-9_$]*)/,
   /^\s*pub(?:\([^)]*\))?\s+(?:async\s+)?(?:fn|struct|enum|trait|type|const)\s+([A-Za-z_][A-Za-z0-9_]*)/,
   /^\s*func\s+(?:\([^)]*\)\s+)?([A-Z][A-Za-z0-9_]*)\s*\(/,
-  /^(?:async\s+)?(?:def|class)\s+([A-Za-z][A-Za-z0-9_]*)\b/,
 ];
+
+const PYTHON_EXPORT_PATTERN = /^(?:async\s+)?(?:def|class)\s+([A-Za-z][A-Za-z0-9_]*)\b/;
+
+function isPythonPath(filePath: string): boolean {
+  return /\.(?:py|pyi)$/i.test(filePath);
+}
 
 type SymbolTarget = {
   symbol: string;
@@ -88,7 +93,7 @@ function formatSymbolList(symbols: readonly string[]): string {
  * line starts a new export (unless completed on one line) or ends the previous one (except
  * multi-line signature openers like `): void {`, `}: Props) {`, or `) -> int:`).
  */
-function indexEnclosingExports(lines: readonly string[]): (string | undefined)[] {
+function indexEnclosingExports(lines: readonly string[], filePath: string): (string | undefined)[] {
   const result = Array.from<string | undefined>({ length: lines.length });
   let current: string | undefined;
   for (let i = 0; i < lines.length; i++) {
@@ -99,7 +104,7 @@ function indexEnclosingExports(lines: readonly string[]): (string | undefined)[]
       continue;
     }
     if (SIGNATURE_OPEN_RE.test(line)) continue;
-    const sym = matchExportedSymbol(line);
+    const sym = matchExportedSymbol(line, filePath);
     current = sym && !/[;}]\s*(?:\/\/.*)?$/.test(line) ? sym : undefined;
   }
   return result;
@@ -170,14 +175,21 @@ function diffCanonicalJson(a: unknown, b: unknown, path = "$", diffs: string[] =
 function hasUnsafeIntegerChange(file: DiffFile): boolean {
   for (const hunk of file.hunks) {
     for (const line of hunk.lines) {
-      if (line.kind !== "ctx" && /\b\d{16,}\b/.test(line.text)) return true;
+      if (line.kind !== "ctx" && /\b\d{16,}\b|\b\d+(?:\.\d+)?[eE][+-]?\d+\b/.test(line.text)) {
+        return true;
+      }
     }
   }
   return false;
 }
 
-function matchExportedSymbol(line: string): string | undefined {
-  for (const pattern of EXPORT_DECL_PATTERNS) {
+function matchExportedSymbol(line: string, filePath: string): string | undefined {
+  if (isPythonPath(filePath)) {
+    const match = PYTHON_EXPORT_PATTERN.exec(line);
+    const sym = match?.[1];
+    return sym && sym.length >= 3 && !IGNORED_KEYWORDS.has(sym) ? sym : undefined;
+  }
+  for (const pattern of GENERAL_EXPORT_PATTERNS) {
     const match = pattern.exec(line);
     const sym = match?.[1];
     if (sym && sym.length >= 3 && !IGNORED_KEYWORDS.has(sym)) return sym;
@@ -185,11 +197,12 @@ function matchExportedSymbol(line: string): string | undefined {
   return undefined;
 }
 
-function isExportedInSource(sourceText: string, symbol: string): boolean {
+function isExportedInSource(sourceText: string, symbol: string, filePath: string): boolean {
   const escaped = symbol.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
   for (const line of sourceText.split("\n")) {
-    if (matchExportedSymbol(line) === symbol) return true;
+    if (matchExportedSymbol(line, filePath) === symbol) return true;
   }
+  if (isPythonPath(filePath)) return false;
   const reExport = new RegExp(
     `\\bexport\\s+(?:type\\s+)?\\{[^}]*\\b${escaped}\\b[^}]*\\}|\\bexport\\s+default\\s+${escaped}\\b`,
   );
@@ -241,7 +254,7 @@ function scanExportDecls(files: readonly DiffFile[], digest: ChangeDigest): Expo
 
       for (const line of hunk.lines) {
         if (line.kind === "ctx") continue;
-        const sym = matchExportedSymbol(line.text);
+        const sym = matchExportedSymbol(line.text, file.path);
         if (sym) {
           if (line.kind === "add") {
             let set = addedDeclFiles.get(sym);
@@ -290,11 +303,15 @@ function scanExportDecls(files: readonly DiffFile[], digest: ChangeDigest): Expo
 
 function buildExportTargets(
   scan: ExportScan,
+  digest: ChangeDigest,
   blobByKey: ReadonlyMap<string, Buffer | undefined>,
   diffBaseSha: string,
   headSha: string,
 ): { targets: SymbolTarget[]; overflow: string[] } {
   const modifiedDecls = [...scan.modifiedDecls];
+  const movedToByPath = new Map(
+    digest.files.map((entry) => [entry.path, new Set((entry.movedTo ?? []).map((p) => p.path))]),
+  );
 
   for (const { file, addLines, delLines } of scan.bodyScanFiles) {
     const fileAdded = scan.fileAddedDecls.get(file.path);
@@ -304,7 +321,7 @@ function buildExportTargets(
     if (addLines.length > 0) {
       const headBuf = blobByKey.get(blobCacheKey(headSha, file.path));
       if (headBuf && headBuf.length <= MAX_BODY_BLOB_BYTES) {
-        const enclosing = indexEnclosingExports(headBuf.toString("utf8").split("\n"));
+        const enclosing = indexEnclosingExports(headBuf.toString("utf8").split("\n"), file.path);
         for (const lineNo of addLines) {
           const sym = enclosing[lineNo - 1];
           if (sym) found.add(sym);
@@ -315,7 +332,10 @@ function buildExportTargets(
     if (delLines.length > 0) {
       const baseBuf = blobByKey.get(blobCacheKey(diffBaseSha, file.oldPath ?? file.path));
       if (baseBuf && baseBuf.length <= MAX_BODY_BLOB_BYTES) {
-        const enclosing = indexEnclosingExports(baseBuf.toString("utf8").split("\n"));
+        const enclosing = indexEnclosingExports(
+          baseBuf.toString("utf8").split("\n"),
+          file.oldPath ?? file.path,
+        );
         for (const lineNo of delLines) {
           const sym = enclosing[lineNo - 1];
           if (sym) found.add(sym);
@@ -334,10 +354,15 @@ function buildExportTargets(
   const seen = new Set<string>();
 
   for (const item of scan.removedDecls) {
-    if (seen.has(item.symbol)) continue;
-    seen.add(item.symbol);
+    const key = `${item.file}\0${item.symbol}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
     const addedIn = scan.addedDeclFiles.get(item.symbol);
-    const movedElsewhere = addedIn !== undefined && [...addedIn].some((p) => p !== item.file);
+    const movedPeers = movedToByPath.get(item.file);
+    const movedElsewhere =
+      addedIn !== undefined &&
+      movedPeers !== undefined &&
+      [...addedIn].some((p) => p !== item.file && movedPeers.has(p));
     const reAddedSameFile = addedIn?.has(item.file) ?? false;
     allTargets.push({
       ...item,
@@ -346,8 +371,9 @@ function buildExportTargets(
   }
 
   for (const item of modifiedDecls) {
-    if (seen.has(item.symbol)) continue;
-    seen.add(item.symbol);
+    const key = `${item.file}\0${item.symbol}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
     allTargets.push({ ...item, kind: "modified" });
   }
 
@@ -356,7 +382,7 @@ function buildExportTargets(
   for (const target of targets) {
     if (target.kind !== "removed") continue;
     const headBuf = blobByKey.get(blobCacheKey(headSha, target.file));
-    if (headBuf && isExportedInSource(headBuf.toString("utf8"), target.symbol)) {
+    if (headBuf && isExportedInSource(headBuf.toString("utf8"), target.symbol, target.file)) {
       target.kind = "modified";
     }
   }
@@ -447,6 +473,7 @@ export async function readFacts(
 
   const { targets: exportTargets, overflow: overflowSymbols } = buildExportTargets(
     exportScan,
+    digest,
     blobByKey,
     diffBaseSha,
     headSha,
@@ -455,6 +482,7 @@ export async function readFacts(
   let grepOutput = "";
   let grepFailed = false;
   if (exportTargets.length > 0) {
+    const uniqueSymbols = [...new Set(exportTargets.map((target) => target.symbol))];
     try {
       grepOutput = await git(cwd, [
         "grep",
@@ -467,7 +495,7 @@ export async function readFacts(
         "-F",
         "-w",
         "-o",
-        ...exportTargets.flatMap((target) => ["-e", target.symbol]),
+        ...uniqueSymbols.flatMap((symbol) => ["-e", symbol]),
         headSha,
         "--",
         ":/",
