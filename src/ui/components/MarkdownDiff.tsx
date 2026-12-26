@@ -104,7 +104,6 @@ function markdownRowsJob(job: MarkdownJob): Promise<MdRow[] | null> {
 function useRowsJob<K>(
   key: K | undefined,
   load: (input: K) => Promise<MdRow[] | null>,
-  keepPrevious = false,
 ): MdRow[] | null | undefined {
   const [loaded, setLoaded] = useState<{ key: K; rows: MdRow[] | null }>();
   useEffect(() => {
@@ -117,30 +116,24 @@ function useRowsJob<K>(
       cancelled = true;
     };
   }, [key]);
-  if (key === undefined || loaded === undefined) return undefined;
-  if (loaded.key === key) return loaded.rows;
-  return keepPrevious ? loaded.rows : undefined;
+  return loaded !== undefined && loaded.key === key ? loaded.rows : undefined;
 }
 
 export const useMarkdownRows = (file: GroupFile, active: boolean) =>
-  useRowsJob(
-    active ? file : undefined,
-    (target) => {
-      const loadSide = (name: FileSide, missingStatus: GroupFile["status"]) =>
-        target.status === missingStatus
-          ? Promise.resolve(undefined)
-          : fetchFile(target.path, name).then((response) => response.content);
-      return Promise.all([loadSide("old", "added"), loadSide("new", "deleted")])
-        .then(([oldText, newText]) =>
-          markdownRowsJob({ kind: "diff", old: oldText, new: newText, hunks: target.hunks }),
-        )
-        .catch((cause: unknown) => {
-          console.error(cause);
-          return null;
-        });
-    },
-    true,
-  );
+  useRowsJob(active ? file : undefined, (target) => {
+    const loadSide = (name: FileSide, missingStatus: GroupFile["status"]) =>
+      target.status === missingStatus
+        ? Promise.resolve(undefined)
+        : fetchFile(target.path, name).then((response) => response.content);
+    return Promise.all([loadSide("old", "added"), loadSide("new", "deleted")])
+      .then(([oldText, newText]) =>
+        markdownRowsJob({ kind: "diff", old: oldText, new: newText, hunks: target.hunks }),
+      )
+      .catch((cause: unknown) => {
+        console.error(cause);
+        return null;
+      });
+  });
 
 export const useMarkdownFileRows = (source: string | undefined) =>
   useRowsJob(source, (text) => markdownRowsJob({ kind: "file", source: text }));

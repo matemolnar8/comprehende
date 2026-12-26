@@ -571,8 +571,6 @@ export function PierreFileDiff(props: {
   focusCommentId?: string;
   /** A new file. Its lines keep the green gutter but drop the green line wash. */
   added?: boolean;
-  /** Bumped on in-app Refresh so full-file hydration revalidates even when the patch is unchanged. */
-  refreshId?: number;
 }) {
   const {
     path,
@@ -591,7 +589,6 @@ export function PierreFileDiff(props: {
     notes,
     focusCommentId,
     added = false,
-    refreshId,
   } = props;
   const { resolved } = useTheme();
   const parsed = useMemo(() => {
@@ -626,7 +623,7 @@ export function PierreFileDiff(props: {
     return () => {
       cancelled = true;
     };
-  }, [parsed, hydrate, refreshId]);
+  }, [parsed, hydrate]);
 
   const rendered = fileDiff !== undefined;
   useEffect(() => {

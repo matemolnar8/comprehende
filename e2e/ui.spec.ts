@@ -1288,6 +1288,9 @@ test.describe(() => {
     await sheet.getByText("Remove legacy").click();
     await expect(sheet).toBeHidden();
     await expect(page).toHaveURL(new RegExp(`${group(MIXED_GROUP_LEGACY)}$`));
+    await page.getByRole("button", { name: "Display" }).click();
+    await expect(page.getByRole("menuitem", { name: /Refresh/i })).toHaveCount(0);
+    await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Groups" }).click();
     await expect(sheet).toBeVisible();
     await page.keyboard.press("Escape");
@@ -1418,27 +1421,16 @@ baseTest("inspector blame degrades cleanly when a static export omits blame", as
   expect(pageErrors).toEqual([]);
 });
 
-test("in-app refresh and normal reload pick up a republished static export under max-age=600 while revalidating unchanged files", async ({
+test("normal reload picks up a republished static export under max-age=600 while revalidating unchanged files", async ({
   page,
 }) => {
   const dir = await mkdtemp(join(tmpdir(), "comprehende-cache-bust-"));
   const repoDir = join(dir, "repo");
   const dataPath = join(dir, "review.json");
   const solid = (rgb: Rgb) => encodePng(32, 32, () => [rgb[0], rgb[1], rgb[2], 255]);
-  // Centered square of `size × size` pixels in `fg` over `bg`, so Pixel diff counts differ per export
-  // while the center pixel always shows `fg`.
-  const patchPng = (bg: Rgb, fg: Rgb, size: number) => {
-    const start = Math.floor((32 - size) / 2);
-    const end = start + size;
-    return encodePng(32, 32, (x, y) => {
-      const rgb = x >= start && x < end && y >= start && y < end ? fg : bg;
-      return [rgb[0], rgb[1], rgb[2], 255];
-    });
-  };
   const BLUE: Rgb = [30, 90, 220];
   const RED: Rgb = [220, 40, 40];
   const GREEN: Rgb = [40, 190, 80];
-  const YELLOW: Rgb = [230, 200, 30];
 
   const mimeTypes: Record<string, string> = {
     ".html": "text/html; charset=utf-8",
@@ -1451,7 +1443,6 @@ test("in-app refresh and normal reload pick up a republished static export under
   };
 
   let activeSite = join(dir, "site1");
-  let delayHeadImageMs = 0;
   const apiHits = new Map<string, number[]>();
   const server = createServer((req, res) => {
     const pathname = decodeURIComponent(new URL(req.url ?? "/", "http://127.0.0.1").pathname);
@@ -1470,25 +1461,18 @@ test("in-app refresh and normal reload pick up a republished static export under
       list.push(status);
       apiHits.set(pathname, list);
     }
-    const send = () => {
-      if (notModified) {
-        res.writeHead(304, { etag, "cache-control": "max-age=600" }).end();
-        return;
-      }
-      res
-        .writeHead(200, {
-          "content-type": mimeTypes[extname(file)] ?? "application/octet-stream",
-          "cache-control": "max-age=600",
-          etag,
-          "content-length": body.length,
-        })
-        .end(body);
-    };
-    if (delayHeadImageMs > 0 && pathname === "/api/images/new/shot.png") {
-      setTimeout(send, delayHeadImageMs);
+    if (notModified) {
+      res.writeHead(304, { etag, "cache-control": "max-age=600" }).end();
       return;
     }
-    send();
+    res
+      .writeHead(200, {
+        "content-type": mimeTypes[extname(file)] ?? "application/octet-stream",
+        "cache-control": "max-age=600",
+        etag,
+        "content-length": body.length,
+      })
+      .end(body);
   });
 
   const allText = () =>
@@ -1536,12 +1520,12 @@ test("in-app refresh and normal reload pick up a republished static export under
     }
   };
 
-  const triggerRefresh = async (paths: readonly string[], action: () => Promise<void>) => {
+  const triggerReload = async (paths: readonly string[]) => {
     await Promise.all([
       ...paths.map((pathname) =>
         page.waitForResponse((res) => new URL(res.url()).pathname === pathname),
       ),
-      action(),
+      page.reload(),
     ]);
   };
 
@@ -1557,7 +1541,7 @@ test("in-app refresh and normal reload pick up a republished static export under
 
     await writeRepoFiles(repoDir, {
       "a.ts": 'export const value = "VERSION_ONE";\n',
-      "shot.png": patchPng(BLUE, RED, 10),
+      "shot.png": solid(RED),
       "keep.png": solid(GREEN),
       "guide.md": "# Guide\n\n![Shot](shot.png)\n\nVersion one docs.\n",
     });
@@ -1577,25 +1561,16 @@ test("in-app refresh and normal reload pick up a republished static export under
     const site2 = join(dir, "site2");
     await exportStaticSite({ cwd: repoDir, dataPath, outDir: site2 });
 
-    await writeRepoFiles(repoDir, {
-      "a.ts": 'export const value = "VERSION_THREE";\n',
-      "shot.png": patchPng(BLUE, YELLOW, 20),
-      "guide.md": "# Guide\n\n![Shot](shot.png)\n\nVersion three docs.\n",
-    });
-    const three = await commitRepo(repoDir, "Three");
-    await cmdRefresh(repoDir, dataPath, base, three);
-    const site3 = join(dir, "site3");
-    await exportStaticSite({ cwd: repoDir, dataPath, outDir: site3 });
-
     activeSite = site1;
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("server failed to bind");
     const baseUrl = `http://127.0.0.1:${address.port}`;
 
-    // 1. Initial load on export 1.
+    // 1. Initial load on export 1, with no in-app Refresh button or `r` shortcut.
     await page.goto(`${baseUrl}/${group("all")}`);
     await waitReady();
+    await expect(page.getByRole("button", { name: "Refresh" })).toHaveCount(0);
     expect(await allText()).toContain("VERSION_ONE");
     await expectImgColor(card("shot.png").locator('img[alt="Base"]'), BLUE);
     await expectImgColor(card("shot.png").locator('img[alt="Head"]'), RED);
@@ -1603,14 +1578,34 @@ test("in-app refresh and normal reload pick up a republished static export under
     await expect(page.getByText("Version one docs.")).toBeVisible();
     await expectImgColor(page.getByRole("img", { name: "Shot", exact: true }), RED);
 
-    // 2. Republish export 2, press in-app Refresh (`r`).
+    // Pixel diff mode computes the diff cleanly against the loaded image URLs.
+    await card("shot.png").getByRole("button", { name: "Pixel diff", exact: true }).click();
+    await expect(card("shot.png").getByText("1,024 of 1,024 pixels differ")).toBeVisible();
+    await card("shot.png").getByRole("button", { name: "Side by side", exact: true }).click();
+
+    // Open File Inspector on both image and text so their responses enter browser cache before reload.
+    await card("shot.png")
+      .getByRole("button", { name: /open file/i })
+      .click();
+    await expectImgColor(page.locator('.review-inspector img[alt="Head shot.png"]'), RED);
+    await page.keyboard.press("Escape");
+    await card("a.ts")
+      .getByRole("button", { name: /open file/i })
+      .click();
+    await waitForCode(page, ".review-inspector diffs-container");
+    expect(await allText()).toContain("VERSION_ONE");
+    await page.keyboard.press("Escape");
+
     apiHits.clear();
+    await page.keyboard.press("r");
+    await frames(page, 3);
+    expect([...apiHits.keys()]).toEqual([]);
+
+    // 2. Republish export 2, normal browser reload.
     activeSite = site2;
-    await triggerRefresh(["/api/review.json", "/api/hunks/all.json"], () =>
-      page.keyboard.press("r"),
-    );
-    await expect.poll(allText).toContain("VERSION_TWO");
+    await triggerReload(["/api/review.json", "/api/hunks/all.json"]);
     await waitReady();
+    expect(await allText()).toContain("VERSION_TWO");
     expect(await allText()).not.toContain("VERSION_ONE");
     await expectImgColor(card("shot.png").locator('img[alt="Base"]'), BLUE);
     await expectImgColor(card("shot.png").locator('img[alt="Head"]'), GREEN);
@@ -1626,101 +1621,29 @@ test("in-app refresh and normal reload pick up a republished static export under
       "/api/images/new/keep.png": [304],
     });
 
-    // 3. Republish export 3, normal browser reload.
-    apiHits.clear();
-    activeSite = site3;
-    await triggerRefresh(["/api/review.json", "/api/hunks/all.json"], async () => {
-      await page.reload();
-    });
-    await waitReady();
-    expect(await allText()).toContain("VERSION_THREE");
-    expect(await allText()).not.toContain("VERSION_TWO");
-    await expectImgColor(card("shot.png").locator('img[alt="Base"]'), BLUE);
-    await expectImgColor(card("shot.png").locator('img[alt="Head"]'), YELLOW);
-    await expectImgColor(card("keep.png").locator('img[alt="Head"]'), GREEN);
-    await expect(page.getByText("Version three docs.")).toBeVisible();
-    await expectImgColor(page.getByRole("img", { name: "Shot", exact: true }), YELLOW);
-    await expectApiStatuses({
-      "/api/files/new/a.ts.json": [200],
-      "/api/files/old/a.ts.json": [304],
-      "/api/images/new/shot.png": [200],
-      "/api/images/old/shot.png": [304],
-      "/api/images/new/keep.png": [304],
-    });
+    // File Inspector also shows updated payloads after reload.
+    await card("shot.png")
+      .getByRole("button", { name: /open file/i })
+      .click();
+    await expectImgColor(page.locator('.review-inspector img[alt="Head shot.png"]'), GREEN);
+    await page.keyboard.press("Escape");
+    await card("a.ts")
+      .getByRole("button", { name: /open file/i })
+      .click();
+    await waitForCode(page, ".review-inspector diffs-container");
+    expect(await allText()).toContain("VERSION_TWO");
+    await page.keyboard.press("Escape");
 
-    // 4. Refresh when nothing changed: every API payload revalidates with 304, and scroll + open draft survive.
-    const guideLine = page
-      .locator('[data-md-tone="add"]')
-      .filter({ hasText: "Version three docs." });
-    await guideLine.hover();
-    await guideLine.getByRole("button", { name: /Comment on line/i }).click();
-    const draftBox = page.locator("[data-composer] textarea");
-    await draftBox.fill("draft survives refresh");
-    const scrollBefore = await page.locator("main").evaluate((el) => {
-      el.scrollTop = Math.min(180, el.scrollHeight - el.clientHeight);
-      return el.scrollTop;
-    });
-    expect(scrollBefore).toBeGreaterThan(0);
-
+    // 3. Reload when nothing changed: every API payload revalidates with 304.
     apiHits.clear();
-    await triggerRefresh(["/api/review.json", "/api/hunks/all.json"], () =>
-      page.getByRole("button", { name: "Refresh", exact: true }).click(),
-    );
+    await triggerReload(["/api/review.json", "/api/hunks/all.json"]);
     await waitReady();
-    await expect(draftBox).toHaveValue("draft survives refresh");
-    const scrollAfter = await page.locator("main").evaluate((el) => el.scrollTop);
-    expect(Math.abs(scrollAfter - scrollBefore)).toBeLessThanOrEqual(2);
     await expectApiStatuses({
       "/api/review.json": [304],
       "/api/hunks/all.json": [304],
       "/api/files/new/a.ts.json": [304],
       "/api/images/new/shot.png": [304],
     });
-    await page.getByRole("button", { name: "Cancel", exact: true }).click();
-
-    // 5. Pixel diff mode updates its pixel count on in-app Refresh when base revalidates before head.
-    await card("shot.png").getByRole("button", { name: "Pixel diff", exact: true }).click();
-    await expect(card("shot.png").getByText("400 of 1,024 pixels differ")).toBeVisible();
-    delayHeadImageMs = 60;
-    try {
-      activeSite = site2;
-      await triggerRefresh(["/api/review.json", "/api/images/new/shot.png"], () =>
-        page.keyboard.press("r"),
-      );
-      await expect(card("shot.png").getByText("1,024 of 1,024 pixels differ")).toBeVisible();
-      activeSite = site3;
-      await triggerRefresh(["/api/review.json", "/api/images/new/shot.png"], () =>
-        page.keyboard.press("r"),
-      );
-      await expect(card("shot.png").getByText("400 of 1,024 pixels differ")).toBeVisible();
-    } finally {
-      delayHeadImageMs = 0;
-    }
-    await card("shot.png").getByRole("button", { name: "Side by side", exact: true }).click();
-
-    // 6. In-app Refresh while File Inspector is open on an image and on a text file.
-    await card("shot.png")
-      .getByRole("button", { name: /open file/i })
-      .click();
-    await expectImgColor(page.locator('.review-inspector img[alt="Head shot.png"]'), YELLOW);
-    activeSite = site2;
-    await triggerRefresh(["/api/review.json", "/api/images/new/shot.png"], () =>
-      page.keyboard.press("r"),
-    );
-    await expectImgColor(page.locator('.review-inspector img[alt="Head shot.png"]'), GREEN);
-    await page.keyboard.press("Escape");
-
-    await card("a.ts")
-      .getByRole("button", { name: /open file/i })
-      .click();
-    await waitForCode(page, ".review-inspector diffs-container");
-    expect(await allText()).toContain("VERSION_TWO");
-    activeSite = site3;
-    await triggerRefresh(["/api/review.json", "/api/files/new/a.ts.json"], () =>
-      page.keyboard.press("r"),
-    );
-    await expect.poll(allText).toContain("VERSION_THREE");
-    await waitForCode(page, ".review-inspector diffs-container");
   } finally {
     await new Promise<void>((resolve) => {
       server.close(() => resolve());

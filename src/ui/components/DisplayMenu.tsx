@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import {
   MoonIcon,
-  RotateCwIcon,
   SlidersHorizontalIcon,
   SunIcon,
   SunMoonIcon,
@@ -12,7 +11,6 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
@@ -51,11 +49,9 @@ const THEME_ICONS: Record<ThemePreference, LucideIcon> = {
 };
 
 export function DisplayMenu({
-  onRefresh,
   labelClassName,
   triggerClassName,
 }: {
-  onRefresh?: () => void;
   labelClassName?: string;
   triggerClassName?: string;
 }) {
@@ -129,17 +125,6 @@ export function DisplayMenu({
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
-        {onRefresh !== undefined ? (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem className="pl-8" onSelect={onRefresh}>
-              <span className="pointer-events-none absolute left-2 flex size-3.5 items-center justify-center">
-                <RotateCwIcon aria-hidden className="size-3.5" />
-              </span>
-              <ItemText shortcut="r">Refresh</ItemText>
-            </DropdownMenuItem>
-          </>
-        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );
