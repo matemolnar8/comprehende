@@ -77,7 +77,10 @@ const FLAG_HELP: Record<FlagName, readonly [usage: string, description: string]>
   file: ["--file <path>", "File path to show in full (repeatable)"],
   port: ["--port <n>", `Listen port (default: ${DEFAULT_PORT}, 0 for ephemeral)`],
   open: ["--open", "Open the UI in a browser"],
-  digest: ["--digest", "Print digest with pregroup (inlines batch 1 when small)"],
+  digest: [
+    "--digest",
+    "Print digest and exact Git facts with pregroup (inlines batch 1 or writes batch files)",
+  ],
 };
 
 const COMMAND_DOCS: Record<
@@ -111,7 +114,7 @@ const COMMAND_DOCS: Record<
   pregroup: {
     signature: "[--base <ref>] [--head <ref>] --data <review.json> [--digest]",
     description:
-      "Write a draft review (mirrors, mechanical, change). With --digest, print digest and inline batch 1 when small.",
+      "Write a draft review (mirrors, mechanical, change). With --digest, print digest and exact Git facts, inlining batch 1 or writing batch files beside --data.",
     examples: [
       "comprehende pregroup --data /tmp/review.json --digest",
       "comprehende pregroup --base origin/main --head HEAD --data /tmp/review.json",
