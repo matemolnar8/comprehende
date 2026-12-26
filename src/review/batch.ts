@@ -2,6 +2,7 @@ import { isLockfilePath } from "../schema/lockfile.ts";
 import type { DiffFile } from "../schema/types.ts";
 import { buildDigest, formatDigest, type ChangeDigest, type DigestFile } from "./digest.ts";
 import { guessSize, type SizeGuess } from "./draft.ts";
+import { formatFacts } from "./facts.ts";
 import {
   lineNumberWidth,
   numberedHunkLines,
@@ -357,22 +358,53 @@ export const formatReadLine = (plan: ReadingPlan, options?: { inline?: boolean }
 export const formatSizeLine = (plan: ReadingPlan) =>
   `size guess: ${plan.size.size} · ${plan.size.reason}`;
 
+export type FormatPregroupDigestOptions = {
+  budget?: number;
+  facts?: readonly string[];
+  batchFiles?: readonly string[];
+};
+
+export type PregroupDigestResult = {
+  inline: boolean;
+  text: string;
+};
+
 /**
- * Digest for `pregroup --digest`. When the change fits in one batch and the combined digest plus
- * batch 1 stays within `budget`, emits `read: inline` and appends batch 1 directly below.
+ * Builds the `pregroup --digest` output and reports whether batch 1 was inlined.
+ * When the change fits in one batch and the combined digest, optional facts, and batch 1
+ * stay within `budget`, emits `read: inline` and appends batch 1 directly below.
+ * Otherwise prints `# Batch files` ahead of `# Facts` so output truncation cannot hide paths.
  */
-export function formatPregroupDigest(
+export function buildPregroupDigest(
   plan: ReadingPlan,
   range: string,
-  budget = BATCH_CHARS,
-): string {
+  options: FormatPregroupDigestOptions = {},
+): PregroupDigestResult {
+  const budget = options.budget ?? BATCH_CHARS;
+  const factsText = options.facts && options.facts.length > 0 ? formatFacts(options.facts) : "";
+
   if (plan.batches.length === 1) {
-    const digestText = formatDigest(plan.digest, range, [
+    const inlineDigest = formatDigest(plan.digest, range, [
       formatReadLine(plan, { inline: true }),
       formatSizeLine(plan),
     ]);
-    const combined = `${digestText}\n\n${formatBatch(plan, 1)}`;
-    if (combined.length <= budget) return combined;
+    const combined = [inlineDigest, ...(factsText ? [factsText] : []), formatBatch(plan, 1)].join(
+      "\n\n",
+    );
+    if (combined.length <= budget) {
+      return { inline: true, text: combined };
+    }
   }
-  return formatDigest(plan.digest, range, [formatReadLine(plan), formatSizeLine(plan)]);
+
+  const digestText = formatDigest(plan.digest, range, [formatReadLine(plan), formatSizeLine(plan)]);
+  const batchFilesText =
+    options.batchFiles && options.batchFiles.length > 0
+      ? ["# Batch files", ...options.batchFiles.map((file) => `- ${file}`)].join("\n")
+      : "";
+  const text = [
+    digestText,
+    ...(batchFilesText ? [batchFilesText] : []),
+    ...(factsText ? [factsText] : []),
+  ].join("\n\n");
+  return { inline: false, text };
 }
