@@ -5,12 +5,12 @@ Answer questions about this review concern.
 When no question follows this paste, explain this review concern.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify 636e1c670bfedc1adeff5127431427f8bfdaf908` and `git rev-parse --verify c56e47c6c59fab67bb57509de4438350692fdac7` in this repository.
+   Run `git rev-parse --verify 636e1c670bfedc1adeff5127431427f8bfdaf908` and `git rev-parse --verify dc2d91fc445eba3020d3af9190b546b1e59c6365` in this repository.
    Done when both objects exist.
 
 2. Load the hunks.
    A hunk ref is a pointer into the live git diff at the pinned SHAs.
-   For each hunk ref, run `git diff --find-renames 636e1c670bfedc1adeff5127431427f8bfdaf908 c56e47c6c59fab67bb57509de4438350692fdac7 -- <path>` and keep the hunk whose header matches the @@ range.
+   For each hunk ref, run `git diff --find-renames 636e1c670bfedc1adeff5127431427f8bfdaf908 dc2d91fc445eba3020d3af9190b546b1e59c6365 -- <path>` and keep the hunk whose header matches the @@ range.
    Done when every hunk ref has a matching live hunk.
 
 3. Answer from live git.
@@ -25,13 +25,13 @@ Origin: git@github.com:matemolnar8/comprehende.git
 
 base (merge-base)  636e1c670bfedc1adeff5127431427f8bfdaf908
 
-head               c56e47c6c59fab67bb57509de4438350692fdac7
+head               dc2d91fc445eba3020d3af9190b546b1e59c6365
 
 Named refs at pin: origin/main ... HEAD
 
 Read the diff:
 
-git diff --find-renames 636e1c670bfedc1adeff5127431427f8bfdaf908 c56e47c6c59fab67bb57509de4438350692fdac7
+git diff --find-renames 636e1c670bfedc1adeff5127431427f8bfdaf908 dc2d91fc445eba3020d3af9190b546b1e59c6365
 
 Review concern 03 of 03: Static max-age=600 refresh regression test (`refresh-e2e-test`)
 
