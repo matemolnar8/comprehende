@@ -16,6 +16,19 @@ export type { ApiHunk as LiveHunk, ApiGroupFile, FileKind, FileStatus };
 export type ReviewMeta = Omit<ApiReview, "document"> & { document: ReviewDocument };
 export { shortSha } from "../schema/types.ts";
 
+export class ApiFetchError extends Error {
+  readonly status: number;
+  /** True when the server returned a structured JSON `{ error }` message. */
+  readonly structured: boolean;
+
+  constructor(status: number, message: string, structured: boolean) {
+    super(message);
+    this.name = "ApiFetchError";
+    this.status = status;
+    this.structured = structured;
+  }
+}
+
 export const resourceHref = (resource: ApiResource) =>
   new URL(apiHref(resource), new URL("./", document.baseURI)).href;
 
@@ -23,7 +36,6 @@ async function getJson<T>(resource: ApiResource): Promise<T> {
   const response = await fetch(resourceHref(resource));
   const text = await response.text();
   if (!response.ok) {
-    let message = text;
     try {
       const parsed: unknown = JSON.parse(text);
       if (
@@ -32,12 +44,12 @@ async function getJson<T>(resource: ApiResource): Promise<T> {
         "error" in parsed &&
         typeof parsed.error === "string"
       ) {
-        message = parsed.error;
+        throw new ApiFetchError(response.status, parsed.error, true);
       }
-    } catch {
-      // keep raw text
+    } catch (error) {
+      if (error instanceof ApiFetchError) throw error;
     }
-    throw new Error(message);
+    throw new ApiFetchError(response.status, `HTTP ${response.status}`, false);
   }
   return JSON.parse(text) as T;
 }

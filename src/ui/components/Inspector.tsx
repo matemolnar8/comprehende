@@ -4,7 +4,7 @@ import { isMarkdownPath } from "../../api/markdown.ts";
 import type { ApiBlameLine } from "../../api/types.ts";
 import { groupBlameRuns } from "../../schema/hunk-meta.ts";
 import { isImagePath } from "../../schema/image.ts";
-import { fetchBlame, fetchFile, resourceHref } from "../api.ts";
+import { ApiFetchError, fetchBlame, fetchFile, resourceHref, type FileStatus } from "../api.ts";
 import {
   BlameStamp,
   InReviewBadge,
@@ -100,9 +100,12 @@ export function Inspector() {
         : fetchBlame(inspector.path, inspector.side).then((payload) => {
             if (!cancelled) setBlame(payload.lines);
           });
+    const fileMeta =
+      meta.files.find((entry) => entry.path === inspector.path) ??
+      meta.files.find((entry) => entry.oldPath === inspector.path);
     void req
       .catch((cause: unknown) => {
-        if (!cancelled) setError(cause instanceof Error ? cause.message : String(cause));
+        if (!cancelled) setError(inspectorErrorMessage(cause, inspector, fileMeta));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -110,7 +113,7 @@ export function Inspector() {
     return () => {
       cancelled = true;
     };
-  }, [image, inspector]);
+  }, [image, inspector, meta.files]);
 
   if (inspector === null) return null;
   const sep = (
@@ -281,3 +284,27 @@ const Control = ({ caption, children }: { caption: string; children: ReactNode }
     {children}
   </div>
 );
+
+function inspectorErrorMessage(
+  cause: unknown,
+  inspector: { mode: "file" | "blame"; side: "old" | "new" },
+  file: { status: FileStatus } | undefined,
+): string {
+  // Static hosts return an HTML 404; this repo's `startStaticSite` returns JSON `{ error: "not found" }`.
+  if (
+    cause instanceof ApiFetchError &&
+    cause.status === 404 &&
+    (!cause.structured || cause.message === "not found")
+  ) {
+    if (file?.status === "added" && inspector.side === "old") {
+      return "This file did not exist at base.";
+    }
+    if (file?.status === "deleted" && inspector.side === "new") {
+      return "This file did not exist at head.";
+    }
+    return inspector.mode === "blame"
+      ? "Blame is not included for this file in this export."
+      : "This file is not included in this export.";
+  }
+  return cause instanceof Error ? cause.message : String(cause);
+}

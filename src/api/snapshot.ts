@@ -18,6 +18,7 @@ import {
 } from "./live.ts";
 import { apiFsRel, type ApiResource } from "./paths.ts";
 import { highlightPathsFromFiles, unusedHighlighterChunkPaths } from "./shiki-langs.ts";
+import { unusedShikiThemeChunkPaths } from "./shiki-themes.ts";
 
 export type ExportOptions = { cwd: string; dataPath: string; outDir: string; uiRoot?: string };
 export type ExportResult = { outDir: string; apiFiles: string[]; ctx: ReviewContext };
@@ -107,10 +108,12 @@ export async function exportStaticSite(options: ExportOptions): Promise<ExportRe
   // A Markdown file can show an image that is also a changed file.
   const resources = deduplicateResources([...baseResources, ...assets.images]);
 
-  const [, excludedChunks] = await Promise.all([
+  const [, excludedLangChunks, excludedThemeChunks] = await Promise.all([
     preloadBlobs(ctx, assets.images, blobs),
     unusedHighlighterChunkPaths(uiRoot, highlightPathsFromFiles(ctx.files), assets.fences),
+    unusedShikiThemeChunkPaths(uiRoot),
   ]);
+  const excludedChunks = new Set([...excludedLangChunks, ...excludedThemeChunks]);
 
   const [copyResult, writeResult] = await Promise.allSettled([
     cp(uiRoot, outDir, { recursive: true, filter: (src) => !excludedChunks.has(resolve(src)) }),

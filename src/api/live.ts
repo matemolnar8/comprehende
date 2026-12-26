@@ -624,6 +624,12 @@ export async function renderResource(
   }
 }
 
+function shouldExportBlame(file: DiffFile, digestByPath: ReadonlyMap<string, DigestFile>): boolean {
+  if (file.binary || file.image || file.generated || isLockfilePath(file.path)) return false;
+  const digest = digestByPath.get(file.path);
+  return digest === undefined || !isMechanicalFile(digest);
+}
+
 export function listResources(ctx: ReviewContext): ApiResource[] {
   const resources: ApiResource[] = [
     { kind: "review" },
@@ -635,6 +641,8 @@ export function listResources(ctx: ReviewContext): ApiResource[] {
       { kind: "agent-md", target: "group", group: group.id },
     ]),
   ];
+
+  const digestByPath = new Map(buildDigest(ctx.files).files.map((entry) => [entry.path, entry]));
 
   for (const file of ctx.files) {
     if (file.image) {
@@ -648,11 +656,12 @@ export function listResources(ctx: ReviewContext): ApiResource[] {
       resources.push({ kind: "patch", path: file.path });
     }
 
+    const exportBlame = shouldExportBlame(file, digestByPath);
     for (const side of sidesFor(file)) {
-      resources.push(
-        { kind: "file", path: file.path, side },
-        { kind: "blame", path: file.path, side },
-      );
+      resources.push({ kind: "file", path: file.path, side });
+      if (exportBlame) {
+        resources.push({ kind: "blame", path: file.path, side });
+      }
     }
   }
 

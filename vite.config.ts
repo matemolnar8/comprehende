@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { fileURLToPath } from "node:url";
 import { shikiLangChunks } from "./vite-shiki-langs.ts";
+import { dedupeOnigurumaWasm, shikiThemeChunks, woff2OnlyFonts } from "./vite-ui-assets.ts";
 
 const uiRoot = fileURLToPath(new URL("./src/ui", import.meta.url));
 // Test files live outside the UI build root, so test globs anchor at the repo root.
@@ -28,7 +29,14 @@ export default defineConfig({
     },
     options: { typeAware: true, typeCheck: true },
   },
-  plugins: lazyPlugins(() => [react(), tailwindcss(), shikiLangChunks()]),
+  plugins: lazyPlugins(() => [
+    woff2OnlyFonts(),
+    react(),
+    tailwindcss(),
+    shikiLangChunks(),
+    shikiThemeChunks(),
+    dedupeOnigurumaWasm(),
+  ]),
   test: {
     dir: repoRoot,
     include: [`${repoRoot}src/**/*.test.ts`, `${repoRoot}scripts/**/*.test.ts`],

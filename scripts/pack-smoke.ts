@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -198,6 +198,21 @@ async function run(): Promise<void> {
   assert.match(exportOut, /\/site/);
 
   const packedUi = join(installDir, "node_modules/comprehende/dist/ui");
+  const packedAssets = await readdir(join(packedUi, "assets"));
+  assert.equal(
+    packedAssets.filter((file) => file.endsWith(".woff")).length,
+    0,
+    "prebuilt UI must ship .woff2 only and drop legacy .woff fonts",
+  );
+  assert.ok(
+    packedAssets.some((file) => file.endsWith(".woff2")),
+    "prebuilt UI must keep .woff2 font assets",
+  );
+  assert.equal(
+    packedAssets.filter((file) => /^wasm-[A-Za-z0-9_-]+\.js$/.test(file)).length,
+    1,
+    "prebuilt UI must deduplicate the Oniguruma wasm chunk to a single file",
+  );
   const packedManifest = JSON.parse(await readFile(join(packedUi, "shiki-langs.json"), "utf8")) as {
     chunks: string[];
   };
@@ -229,6 +244,29 @@ async function run(): Promise<void> {
     "export must drop unused python",
   );
   assert.ok(dropped.length > kept.length, "export must drop most highlighter files");
+
+  const packedThemes = JSON.parse(await readFile(join(packedUi, "shiki-themes.json"), "utf8")) as {
+    chunks: string[];
+  };
+  assert.ok(packedThemes.chunks.length > 20, "prebuilt UI must keep every theme chunk");
+  const keptThemes = packedThemes.chunks.filter((file) => existsSync(join(outDir, file)));
+  const droppedThemes = packedThemes.chunks.filter((file) => !existsSync(join(outDir, file)));
+  assert.ok(
+    keptThemes.some((file) => file.includes("shiki-theme-github-light")),
+    "export must keep github-light theme",
+  );
+  assert.ok(
+    keptThemes.some((file) => file.includes("shiki-theme-github-dark")),
+    "export must keep github-dark theme",
+  );
+  assert.ok(
+    droppedThemes.some((file) => file.includes("shiki-theme-catppuccin-latte")),
+    "export must drop unused themes",
+  );
+  assert.ok(
+    droppedThemes.some((file) => file.includes("shiki-theme-pierre-dark")),
+    "export must drop unused pierre themes",
+  );
 
   console.log("pack-smoke ok");
 }
