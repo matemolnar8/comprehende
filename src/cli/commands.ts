@@ -383,10 +383,7 @@ export async function cmdPregroup(
     return { document: await loadDocument(dataPath), index };
   }
 
-  const [, facts] = await Promise.all([
-    writeDraft,
-    readFacts(cwd, baseSha, headSha, files, changeDigest),
-  ]);
+  const [, facts] = await Promise.all([writeDraft, readFacts(cwd, baseSha, headSha, files)]);
   const document = await loadDocument(dataPath);
   const range = source.range ?? `${baseRef}...${headRef}`;
   const inlineAttempt = buildPregroupDigest(plan, range, { budget: options?.budget, facts });

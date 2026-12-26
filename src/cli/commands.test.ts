@@ -519,10 +519,10 @@ describe("cmdReview git work", { concurrent: false }, () => {
         nameStatus: 0,
         unified: 1,
         numstat: 0,
-        grep: 2,
+        grep: 1,
         checkAttr: 1,
-        mergeBase: 1,
-        other: 2,
+        mergeBase: 0,
+        other: 0,
       });
       assert.ok(result.digest !== undefined);
       assert.match(result.digest, /^# Digest .* — \d+ files, \d+ hunks/m);
