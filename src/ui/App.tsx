@@ -86,6 +86,7 @@ export function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const mainRef = useRef<HTMLElement>(null);
   const loadSeqRef = useRef(0);
+  const hunksSeqRef = useRef(0);
   const selectionRef = useRef<Selection | null>(null);
   selectionRef.current = selection;
   const hashReady = useRef(false);
@@ -125,18 +126,24 @@ export function App() {
         nextKey !== null &&
         nextKey === selectionHunkKey(currentSelection)
       ) {
-        let nextFiles: ApiGroupFile[] = [];
-        let nextHunkError: string | null = null;
+        const hunkSeq = ++hunksSeqRef.current;
+        let payload;
         try {
-          const payload = await fetchHunks(nextKey);
-          nextFiles = payload.files;
+          payload = await fetchHunks(nextKey);
         } catch (cause) {
-          nextHunkError = cause instanceof Error ? cause.message : String(cause);
+          if (
+            seq === loadSeqRef.current &&
+            hunkSeq === hunksSeqRef.current &&
+            selectionHunkKey(selectionRef.current) === nextKey
+          ) {
+            setHunkError(cause instanceof Error ? cause.message : String(cause));
+          }
+          return;
         }
         if (seq !== loadSeqRef.current) return;
-        if (selectionHunkKey(selectionRef.current) === nextKey) {
-          setPayloadFiles(nextFiles);
-          setHunkError(nextHunkError);
+        if (hunkSeq === hunksSeqRef.current && selectionHunkKey(selectionRef.current) === nextKey) {
+          setPayloadFiles(payload.files);
+          setHunkError(null);
           setHunksKey(nextKey);
         }
       }
@@ -188,6 +195,7 @@ export function App() {
   }, [refreshId]);
 
   useEffect(() => {
+    const hunkSeq = ++hunksSeqRef.current;
     if (selectedKey === null) {
       setPayloadFiles([]);
       setHunksKey(null);
@@ -197,14 +205,14 @@ export function App() {
     setHunkError(null);
     void fetchHunks(selectedKey)
       .then((payload) => {
-        if (!cancelled) {
+        if (!cancelled && hunkSeq === hunksSeqRef.current) {
           setPayloadFiles(payload.files);
           setHunksKey(selectedKey);
           setActiveHunk(0);
         }
       })
       .catch((cause: unknown) => {
-        if (!cancelled) {
+        if (!cancelled && hunkSeq === hunksSeqRef.current) {
           setPayloadFiles([]);
           setHunksKey(selectedKey);
           setHunkError(cause instanceof Error ? cause.message : String(cause));

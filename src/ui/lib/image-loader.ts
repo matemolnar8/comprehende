@@ -185,16 +185,29 @@ function pumpImages(): void {
           URL.revokeObjectURL(image.src);
         }
       },
-      () => {
-        if (entry.loading === loading) settle("error");
+      (cause: unknown) => {
+        if (entry.loading !== loading) return;
+        // Keep a loaded image visible on transient revalidation failures; still surface 404 when gone.
+        if (typeof entry.state === "object" && !(cause instanceof MissingImageError)) {
+          entry.loading = undefined;
+          entry.stale = false;
+          schedule();
+          return;
+        }
+        settle("error");
       },
     );
   }
 }
 
+class MissingImageError extends Error {}
+
 async function loadImage(url: string, signal: AbortSignal): Promise<LoadedImage> {
   const res = await fetch(url, { signal, cache: "no-cache" });
-  if (!res.ok) throw new Error(`image ${res.status}`);
+  if (!res.ok) {
+    if (res.status === 404) throw new MissingImageError(`image ${res.status}`);
+    throw new Error(`image ${res.status}`);
+  }
   const file = await res.blob();
   const src = URL.createObjectURL(file);
   try {
