@@ -4,7 +4,7 @@
  * Pass `-g <regex>` to pick tests.
  */
 
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, test as baseTest, type Locator, type Page } from "@playwright/test";
 import { FILES_PANE_RATIO_KEY, MIN_BRIEF_PX } from "../src/ui/lib/files-pane.ts";
 import {
   MIXED_GROUP_APP,
@@ -1226,6 +1226,46 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     });
   });
 }
+
+baseTest("inspector blame degrades cleanly when a static export omits blame", async ({ page }) => {
+  const pageErrors: string[] = [];
+  page.on("pageerror", (error) => {
+    pageErrors.push(error.message);
+  });
+  await page.route("**/api/blame/**", (route) =>
+    route.fulfill({
+      status: 404,
+      contentType: "text/html",
+      body: "<!doctype html><html><body><h1>404 Not Found</h1></body></html>",
+    }),
+  );
+
+  await open(page, group(MIXED_GROUP_APP));
+  await waitForCode(page);
+  await page
+    .getByRole("button", { name: /open file/i })
+    .first()
+    .click();
+  await page.getByRole("button", { name: "Blame", exact: true }).click();
+  await expect(page.getByText("Blame is not included for this file in this export.")).toBeVisible();
+  await expect(page.getByText("404 Not Found")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "File", exact: true }).click();
+  await waitForCode(page, ".review-inspector diffs-container");
+
+  // Also verify JSON `{ error: "not found" }` (what `startStaticSite` returns).
+  await page.unroute("**/api/blame/**");
+  await page.route("**/api/blame/**", (route) =>
+    route.fulfill({
+      status: 404,
+      contentType: "application/json",
+      body: JSON.stringify({ error: "not found" }),
+    }),
+  );
+  await page.getByRole("button", { name: "Blame", exact: true }).click();
+  await expect(page.getByText("Blame is not included for this file in this export.")).toBeVisible();
+  expect(pageErrors).toEqual([]);
+});
 
 function imageCard(page: Page, path: string): Locator {
   return page.locator("article").filter({ hasText: path.slice(path.lastIndexOf("/")) });

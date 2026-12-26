@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
 import type { DiffFile, LiveHunk, ReviewDocument } from "../schema/types.ts";
-import { reviewPayload, type ReviewContext } from "./live.ts";
+import { listResources, reviewPayload, type ReviewContext } from "./live.ts";
 
 describe("reviewPayload", () => {
   it("derives group sources from inline citations and preserves uncited explicit sources", () => {
@@ -404,5 +404,112 @@ describe("reviewPayload", () => {
       { bucket: "code", files: 1, added: 1, removed: 1 },
       { bucket: "mechanical", files: 1, added: 1, removed: 1 },
     ]);
+  });
+});
+
+describe("listResources", () => {
+  it("omits blame snapshots for lockfiles, generated files, binary files, and pure relocations while keeping blame for normal files", () => {
+    const hunk = (path: string): LiveHunk => ({
+      path,
+      oldStart: 1,
+      oldLines: 1,
+      newStart: 1,
+      newLines: 1,
+      header: "@@ -1 +1 @@",
+      patch: "",
+      lines: [
+        { kind: "del", oldNumber: 1, newNumber: null, text: "a" },
+        { kind: "add", oldNumber: null, newNumber: 1, text: "b" },
+      ],
+    });
+    const files: DiffFile[] = [
+      {
+        path: "src/app.ts",
+        status: "modified",
+        binary: false,
+        image: false,
+        headerPatch: "",
+        patch: "",
+        hunks: [hunk("src/app.ts")],
+      },
+      {
+        path: "pnpm-lock.yaml",
+        status: "modified",
+        binary: false,
+        image: false,
+        headerPatch: "",
+        patch: "",
+        hunks: [],
+      },
+      {
+        path: "src/routeTree.gen.ts",
+        status: "modified",
+        binary: false,
+        image: false,
+        generated: true,
+        headerPatch: "",
+        patch: "",
+        hunks: [hunk("src/routeTree.gen.ts")],
+      },
+      {
+        path: "lib/moved.ts",
+        oldPath: "src/moved.ts",
+        relocation: { kind: "rename", similarity: 100 },
+        status: "renamed",
+        binary: false,
+        image: false,
+        headerPatch: "",
+        patch: "",
+        hunks: [],
+      },
+      {
+        path: "assets/data.bin",
+        status: "added",
+        binary: true,
+        image: false,
+        headerPatch: "",
+        patch: "",
+        hunks: [],
+      },
+    ];
+    const document: ReviewDocument = {
+      version: 1,
+      source: { baseRef: "main", headRef: "HEAD" },
+      size: "small",
+      title: "Mixed files",
+      summary: "Summary.",
+      groups: [],
+    };
+    const ctx: ReviewContext = {
+      cwd: "/tmp/repo",
+      document,
+      repo: { name: "repo", root: "/tmp/repo", origin: null },
+      resolved: {
+        baseRef: "main",
+        headRef: "HEAD",
+        range: "main...HEAD",
+        baseSha: "1".repeat(40),
+        headSha: "2".repeat(40),
+      },
+      files,
+      coverage: {
+        totalHunks: 0,
+        assignedHunks: 0,
+        unassigned: [],
+        stale: [],
+        liveByPath: new Map(),
+        groups: [],
+      },
+      staleCommentPins: [],
+      mergeBaseSha: "1".repeat(40),
+      commits: [],
+      themes: [],
+    };
+
+    const resources = listResources(ctx);
+    const blamePaths = [...new Set(resources.filter((r) => r.kind === "blame").map((r) => r.path))];
+    assert.deepEqual(blamePaths, ["src/app.ts"]);
+    assert.ok(resources.some((r) => r.kind === "patch" && r.path === "pnpm-lock.yaml"));
+    assert.ok(resources.some((r) => r.kind === "file" && r.path === "lib/moved.ts"));
   });
 });

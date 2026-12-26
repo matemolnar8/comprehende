@@ -15,6 +15,7 @@ export function shikiLangChunks(): Plugin {
         includeDependenciesRecursively: false,
         groups: [
           {
+            debugName: "shiki-langs",
             test: (id) => shikiLangId(id) !== undefined,
             name(id) {
               const lang = shikiLangId(id);
@@ -63,7 +64,7 @@ export function shikiLangChunks(): Plugin {
       const langChunkSet = new Set(chunks);
       const files: Record<string, string[]> = {};
       for (const [lang, fileName] of langFiles) {
-        files[lang] = langChunkClosure(fileName, chunkImports, langChunkSet);
+        files[lang] = chunkClosure(fileName, chunkImports, langChunkSet);
       }
 
       // The Pierre map types values as possibly undefined; the manifest only
@@ -90,10 +91,10 @@ export function shikiLangChunks(): Plugin {
   };
 }
 
-function langChunkClosure(
+export function chunkClosure(
   start: string,
-  chunkImports: Map<string, string[]>,
-  langChunks: Set<string>,
+  chunkImports: ReadonlyMap<string, readonly string[]>,
+  targetChunks: ReadonlySet<string>,
 ): string[] {
   const kept: string[] = [];
   const seen = new Set<string>();
@@ -104,7 +105,7 @@ function langChunkClosure(
       continue;
     }
     seen.add(current);
-    if (langChunks.has(current)) {
+    if (targetChunks.has(current)) {
       kept.push(current);
     }
     for (const imported of chunkImports.get(current) ?? []) {

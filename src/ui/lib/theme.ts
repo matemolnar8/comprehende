@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import type { ThemeSource } from "../../api/theme.ts";
 import type { Theme } from "../../schema/theme.ts";
+import { DEFAULT_SHIKI_THEMES } from "../../schema/types.ts";
 import { persistedStore } from "./storage.ts";
 
 export type ThemePreference = "light" | "dark" | "auto";
@@ -210,12 +211,12 @@ type SyntaxRecolor = {
  */
 export const SYNTAX_RECOLORS = {
   light: {
-    base: "github-light",
+    base: DEFAULT_SHIKI_THEMES.light,
     colors: { "#d73a49": "#6f42c1", "#6f42c1": "#24292e", "#005cc5": "#24292e" },
     number: "#005cc5",
   },
   dark: {
-    base: "github-dark",
+    base: DEFAULT_SHIKI_THEMES.dark,
     colors: {
       "#f97583": "#b392f0",
       "#b392f0": "#e1e4e8",

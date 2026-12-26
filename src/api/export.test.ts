@@ -124,6 +124,22 @@ describe("export static site", () => {
     assert.equal(app.status, 200);
     const file = (await app.json()) as { content: string };
     assert.equal(file.content.includes(SECRET_ADD), true);
+
+    assert.equal(
+      existsSync(join(outDir, "api/blame/new/src/app.ts.json")),
+      true,
+      "export keeps blame for normal code files",
+    );
+    assert.equal(
+      existsSync(join(outDir, "api/blame/new/lib/keep.ts.json")),
+      false,
+      "export omits blame for pure renames",
+    );
+    assert.equal(
+      existsSync(join(outDir, "api/blame/new/src/beta.copy.ts.json")),
+      false,
+      "export omits blame for pure copies",
+    );
   });
 
   it("exports highlighter chunks for exactly the languages in the diff", async () => {
@@ -178,6 +194,41 @@ describe("export static site", () => {
       "index-hash.js",
       "shiki-lang-markdown-hash.js",
       "shiki-lang-typescript-hash.js",
+    ]);
+  });
+
+  it("exports only the default Shiki theme chunks and prunes unused ones", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-export-only-themes-"));
+    roots.push(root);
+    const repo = await createExampleRepo(join(root, "repo"));
+    const dataPath = join(root, "review.json");
+    await writeCoveringDocument(dataPath, await cmdIndex(repo.root, repo.base, repo.head));
+
+    const allThemes = ["github-light", "github-dark", "catppuccin-latte", "pierre-dark"];
+    const chunkOf = (theme: string) => `assets/shiki-theme-${theme}-hash.js`;
+    const uiRoot = join(root, "ui");
+    await mkdir(join(uiRoot, "assets"), { recursive: true });
+    await writeFile(join(uiRoot, "index.html"), '<!doctype html><div id="root"></div>\n');
+    await writeFile(join(uiRoot, "assets/index-hash.js"), "// app\n");
+    await writeFile(
+      join(uiRoot, "shiki-themes.json"),
+      `${JSON.stringify({
+        version: 1,
+        chunks: allThemes.map(chunkOf),
+        files: Object.fromEntries(allThemes.map((theme) => [theme, [chunkOf(theme)]])),
+      })}\n`,
+    );
+    for (const theme of allThemes) {
+      await writeFile(join(uiRoot, chunkOf(theme)), `// ${theme}\n`);
+    }
+
+    const outDir = join(root, "site");
+    await exportStaticSite({ cwd: repo.root, dataPath, outDir, uiRoot });
+
+    assert.deepEqual((await readdir(join(outDir, "assets"))).sort(), [
+      "index-hash.js",
+      "shiki-theme-github-dark-hash.js",
+      "shiki-theme-github-light-hash.js",
     ]);
   });
 
