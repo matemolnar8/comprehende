@@ -5,7 +5,7 @@ Answer questions about this git change.
 When no question follows this paste, explain this change.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify 561e9174d277620878f834746e544acd575a0db5` and `git rev-parse --verify 0c71e56b882bd9994a7969ed6d05b143444ca45a` in this repository.
+   Run `git rev-parse --verify a9fe0b7d738b104942bf321b95cdafd48205851f` and `git rev-parse --verify 7d360019b9496de665a81269422bb4386dd5b49d` in this repository.
    Done when both objects exist.
 
 2. Choose the relevant review concerns.
@@ -22,17 +22,19 @@ When no question follows this paste, explain this change.
 Repository: comprehende
 Origin: git@github.com:matemolnar8/comprehende.git
 
-base (merge-base)  561e9174d277620878f834746e544acd575a0db5
+base (merge-base)  a9fe0b7d738b104942bf321b95cdafd48205851f
 
-head               0c71e56b882bd9994a7969ed6d05b143444ca45a
+head               7d360019b9496de665a81269422bb4386dd5b49d
 
-Named refs at pin: 561e9174d277620878f834746e544acd575a0db5 ... 0c71e56b882bd9994a7969ed6d05b143444ca45a
+Named refs at pin: a9fe0b7d738b104942bf321b95cdafd48205851f ... 7d360019b9496de665a81269422bb4386dd5b49d
 
 Read the diff:
 
-git diff --find-renames 561e9174d277620878f834746e544acd575a0db5 0c71e56b882bd9994a7969ed6d05b143444ca45a
+git diff --find-renames a9fe0b7d738b104942bf321b95cdafd48205851f 7d360019b9496de665a81269422bb4386dd5b49d
 
 Commits:
+- 7d360019 Merge remote-tracking branch 'origin/main' into t3/experiment-review-speedups
+- 140b9caf fix(review): address Bugbot findings in pregroup facts
 - 0c71e56b feat(cli,skill): materialize batch files and emit exact Git facts in pregroup --digest
 
 Sources:

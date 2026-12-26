@@ -5,12 +5,12 @@ Answer questions about this review concern.
 When no question follows this paste, explain this review concern.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify 561e9174d277620878f834746e544acd575a0db5` and `git rev-parse --verify 0c71e56b882bd9994a7969ed6d05b143444ca45a` in this repository.
+   Run `git rev-parse --verify a9fe0b7d738b104942bf321b95cdafd48205851f` and `git rev-parse --verify 7d360019b9496de665a81269422bb4386dd5b49d` in this repository.
    Done when both objects exist.
 
 2. Load the hunks.
    A hunk ref is a pointer into the live git diff at the pinned SHAs.
-   For each hunk ref, run `git diff --find-renames 561e9174d277620878f834746e544acd575a0db5 0c71e56b882bd9994a7969ed6d05b143444ca45a -- <path>` and keep the hunk whose header matches the @@ range.
+   For each hunk ref, run `git diff --find-renames a9fe0b7d738b104942bf321b95cdafd48205851f 7d360019b9496de665a81269422bb4386dd5b49d -- <path>` and keep the hunk whose header matches the @@ range.
    Done when every hunk ref has a matching live hunk.
 
 3. Answer from live git.
@@ -23,15 +23,15 @@ When no question follows this paste, explain this review concern.
 Repository: comprehende
 Origin: git@github.com:matemolnar8/comprehende.git
 
-base (merge-base)  561e9174d277620878f834746e544acd575a0db5
+base (merge-base)  a9fe0b7d738b104942bf321b95cdafd48205851f
 
-head               0c71e56b882bd9994a7969ed6d05b143444ca45a
+head               7d360019b9496de665a81269422bb4386dd5b49d
 
-Named refs at pin: 561e9174d277620878f834746e544acd575a0db5 ... 0c71e56b882bd9994a7969ed6d05b143444ca45a
+Named refs at pin: a9fe0b7d738b104942bf321b95cdafd48205851f ... 7d360019b9496de665a81269422bb4386dd5b49d
 
 Read the diff:
 
-git diff --find-renames 561e9174d277620878f834746e544acd575a0db5 0c71e56b882bd9994a7969ed6d05b143444ca45a
+git diff --find-renames a9fe0b7d738b104942bf321b95cdafd48205851f 7d360019b9496de665a81269422bb4386dd5b49d
 
 Review concern 02 of 03: Wire facts and batch files into pregroup --digest (`pregroup-digest-and-batches`)
 
