@@ -4,7 +4,7 @@ import { parseUnifiedDiff } from "../git/diff.ts";
 import {
   BATCH_CHARS,
   formatBatch,
-  formatPregroupDigest,
+  buildPregroupDigest,
   formatReadLine,
   readingPlan,
 } from "./batch.ts";
@@ -207,33 +207,44 @@ describe("readingPlan", () => {
     );
   });
 
-  it("inlines batch 1 in formatPregroupDigest only when it fits within budget", () => {
+  it("inlines batch 1 in buildPregroupDigest only when it fits within budget", () => {
     const smallPlan = readingPlan(parseUnifiedDiff(diff(edited("src/a.ts", 1, 3))));
-    const inlined = formatPregroupDigest(smallPlan, "base...head");
-    assert.match(inlined, /^read: inline · 3 changed lines in 1 file · 0 files skipped$/m);
-    assert.match(inlined, /^# Batch 1 of 1 · 1 file · 3 changed lines$/m);
-    assert.match(inlined, /# Last batch$/);
+    const inlined = buildPregroupDigest(smallPlan, "base...head");
+    assert.equal(inlined.inline, true);
+    assert.match(inlined.text, /^read: inline · 3 changed lines in 1 file · 0 files skipped$/m);
+    assert.match(inlined.text, /^# Batch 1 of 1 · 1 file · 3 changed lines$/m);
+    assert.match(inlined.text, /# Last batch$/);
 
     // Same single-batch plan, but tight budget prevents combining digest + batch 1.
-    const notInlined = formatPregroupDigest(smallPlan, "base...head", 150);
+    const notInlined = buildPregroupDigest(smallPlan, "base...head", { budget: 150 });
+    assert.equal(notInlined.inline, false);
     assert.match(
-      notInlined,
+      notInlined.text,
       /^read: show --batch 1 · 3 changed lines in 1 file · 0 files skipped$/m,
     );
-    assert.doesNotMatch(notInlined, /^# Batch 1 of 1/m);
+    assert.doesNotMatch(notInlined.text, /^# Batch 1 of 1/m);
 
-    // Multi-batch plan never inlines.
+    // Multi-batch plan never inlines, and puts `# Batch files` ahead of `# Facts`.
     const multiPlan = readingPlan(
       parseUnifiedDiff(diff(edited("src/a.ts", 2, 20, 40), edited("src/b.ts", 2, 20, 40))),
       2_000,
     );
     assert.ok(multiPlan.batches.length > 1);
-    const multiText = formatPregroupDigest(multiPlan, "base...head", 2_000);
+    const multi = buildPregroupDigest(multiPlan, "base...head", {
+      budget: 2_000,
+      batchFiles: ["/tmp/review.batches/batch-1.diff"],
+      facts: ["removed export foo (src/a.ts): 0 refs at head"],
+    });
+    assert.equal(multi.inline, false);
     assert.match(
-      multiText,
+      multi.text,
       new RegExp(`^read: show --batch 1\\.\\.${multiPlan.batches.length} ·`, "m"),
     );
-    assert.doesNotMatch(multiText, /^# Batch 1 of /m);
+    assert.doesNotMatch(multi.text, /^# Batch 1 of /m);
+    assert.ok(
+      multi.text.indexOf("# Batch files") < multi.text.indexOf("# Facts"),
+      "expected # Batch files ahead of # Facts",
+    );
   });
 
   it("gives batch 1 a count per reason when many files are skipped", () => {

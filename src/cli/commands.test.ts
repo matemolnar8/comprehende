@@ -519,10 +519,10 @@ describe("cmdReview git work", { concurrent: false }, () => {
         nameStatus: 0,
         unified: 1,
         numstat: 0,
-        grep: 1,
+        grep: 2,
         checkAttr: 1,
-        mergeBase: 0,
-        other: 0,
+        mergeBase: 1,
+        other: 2,
       });
       assert.ok(result.digest !== undefined);
       assert.match(result.digest, /^# Digest .* — \d+ files, \d+ hunks/m);
@@ -533,6 +533,8 @@ describe("cmdReview git work", { concurrent: false }, () => {
       assert.match(result.digest, /^# Batch 1 of 1 · \d+ files · \d+ changed lines$/m);
       assert.match(result.digest, /^diff --git a\/src\/types\.ts/m);
       assert.match(result.digest, /# Last batch$/);
+      assert.doesNotMatch(result.digest, /^# Batch files$/m);
+      await assert.rejects(() => access(join(root, "review.batches")));
       const { coverage } = await coverReview(repo.root, result.document);
       assert.equal(coverage.unassigned.length, 0);
       assert.equal(coverage.stale.length, 0);
@@ -559,12 +561,25 @@ describe("cmdReview git work", { concurrent: false }, () => {
     );
     assert.doesNotMatch(result.digest, /^# Batch 1 of /m);
     assert.doesNotMatch(result.digest, /^diff --git /m);
+    assert.match(result.digest, /^# Batch files$/m);
+    const batchFiles = (await readdir(join(root, "review.batches"))).sort();
+    assert.ok(batchFiles.length >= 2);
+    assert.equal(batchFiles[0], "batch-1.diff");
+    const firstBatchText = await readFile(join(root, "review.batches", "batch-1.diff"), "utf8");
+    assert.match(firstBatchText, /^# Batch 1 of \d+/);
     const { coverage } = await coverReview(repo.root, result.document);
     assert.equal(coverage.unassigned.length, 0);
     assert.equal(coverage.stale.length, 0);
     await assert.rejects(() => cmdValidate(repo.root, dataPath), /draft:/);
     await writeFile(dataPath, reviewFileBody(fillDraft(result.document)));
     await cmdValidate(repo.root, dataPath);
+
+    // Rerunning on the same dataPath when output fits inline removes stale batch files.
+    const inlined = await cmdPregroup(repo.root, dataPath, repo.base, repo.head, {
+      digest: true,
+    });
+    assert.match(inlined.digest ?? "", /^read: inline ·/m);
+    await assert.rejects(() => access(join(root, "review.batches")));
   });
 
   it("pregroup CLI prints digest on stdout only when --digest is passed", async () => {

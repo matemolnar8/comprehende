@@ -1,4 +1,4 @@
-import { copyFile, mkdir, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import {
   hunkIndexFromFiles,
@@ -22,12 +22,13 @@ import {
 } from "../review/coverage.ts";
 import {
   BATCH_CHARS,
+  buildPregroupDigest,
   digestAndSize,
   formatBatch,
-  formatPregroupDigest,
   formatReadLine,
   formatSizeLine,
   readingPlan,
+  type ReadingPlan,
 } from "../review/batch.ts";
 import {
   digestDirOf,
@@ -35,6 +36,7 @@ import {
   isMechanicalFile,
   type ChangeDigest,
 } from "../review/digest.ts";
+import { readFacts } from "../review/facts.ts";
 import { numberedPatch } from "../review/show.ts";
 import {
   DRAFT_GROUP_STUB,
@@ -325,11 +327,29 @@ function buildPregroupGroups(changeDigest: ChangeDigest): DraftPregroup[] {
   return groups;
 }
 
+function batchFilesDir(dataPath: string): string {
+  return join(dirname(dataPath), `${basename(dataPath, ".json")}.batches`);
+}
+
+async function writeBatchFiles(dataPath: string, plan: ReadingPlan): Promise<string[]> {
+  const batchesDir = batchFilesDir(dataPath);
+  await rm(batchesDir, { recursive: true, force: true });
+  await mkdir(batchesDir, { recursive: true });
+  return Promise.all(
+    plan.batches.map(async (_batch, index) => {
+      const filePath = join(batchesDir, `batch-${index + 1}.diff`);
+      await writeFile(filePath, `${formatBatch(plan, index + 1)}\n`);
+      return filePath;
+    }),
+  );
+}
+
 /**
  * Draft review.json from deterministic rules: clusters of files with the same change,
  * mechanical files (rename, copy, move, generated), and one change group for the rest. The size
  * is a guess from the lines a reviewer reads. The skill accepts, splits, and writes the prose.
- * When `options.digest` is true, also returns the digest (inlining batch 1 when it fits).
+ * When `options.digest` is true, also returns the digest with exact Git facts (inlining batch 1
+ * when it fits, or writing batch files beside `dataPath` for parallel reads).
  */
 export async function cmdPregroup(
   cwd: string,
@@ -353,19 +373,39 @@ export async function cmdPregroup(
   const index = hunkIndexFromFiles(source, files);
 
   await mkdir(dirname(dataPath), { recursive: true });
-  await writeFile(
+  const writeDraft = writeFile(
     dataPath,
     `${JSON.stringify({ ...skeletonDocument(index), size: size.size, source, groups }, null, 2)}\n`,
   );
 
-  const document = await loadDocument(dataPath);
-  if (!plan) return { document, index };
+  if (!plan) {
+    await writeDraft;
+    return { document: await loadDocument(dataPath), index };
+  }
 
+  const [, facts] = await Promise.all([
+    writeDraft,
+    readFacts(cwd, baseSha, headSha, files, changeDigest),
+  ]);
+  const document = await loadDocument(dataPath);
   const range = source.range ?? `${baseRef}...${headRef}`;
+  const inlineAttempt = buildPregroupDigest(plan, range, { budget: options?.budget, facts });
+
+  if (inlineAttempt.inline) {
+    // Clear any stale batch directory left by a prior non-inline pregroup on the same dataPath.
+    await rm(batchFilesDir(dataPath), { recursive: true, force: true });
+    return { document, index, digest: inlineAttempt.text };
+  }
+
+  const batchFiles = await writeBatchFiles(dataPath, plan);
   return {
     document,
     index,
-    digest: formatPregroupDigest(plan, range, options?.budget),
+    digest: buildPregroupDigest(plan, range, {
+      budget: options?.budget,
+      facts,
+      batchFiles,
+    }).text,
   };
 }
 

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fc from "fast-check";
 import { describe, it } from "vite-plus/test";
 import type { DiffFile, DiffLine, LiveHunk } from "../schema/types.ts";
-import { formatBatch, formatPregroupDigest, readingPlan } from "./batch.ts";
+import { buildPregroupDigest, formatBatch, readingPlan } from "./batch.ts";
 
 function buildFiles(
   specs: readonly {
@@ -109,14 +109,17 @@ describe("batch packer properties", () => {
     );
   });
 
-  it("formatPregroupDigest inlines batch 1 only when the combined output fits the budget", () => {
+  it("buildPregroupDigest inlines batch 1 only when the combined output fits the budget", () => {
     fc.assert(
       fc.property(filesArb, fc.integer({ min: 250, max: 4000 }), (files, budget) => {
         const plan = readingPlan(files, budget);
-        const output = formatPregroupDigest(plan, "main...HEAD", budget);
-        if (output.includes("read: inline")) {
+        const { inline, text: output } = buildPregroupDigest(plan, "main...HEAD", { budget });
+        if (inline) {
+          assert.ok(output.includes("read: inline"));
           assert.ok(output.length <= budget, `inline output ${output.length} exceeded ${budget}`);
           assert.ok(output.endsWith("# Last batch"));
+        } else {
+          assert.ok(!output.includes("read: inline"));
         }
       }),
       { numRuns: 100 },
