@@ -7,7 +7,7 @@ import { useReview } from "../lib/review-ctx.tsx";
 import { useScrollEdges } from "../lib/scroll-edges.ts";
 import type { Selection } from "../lib/selection.ts";
 import { cn } from "../lib/utils.ts";
-import { readingStatus } from "../lib/viewed-files.ts";
+import { groupReadingFiles, readingStatus, type ReadingFile } from "../lib/viewed-files.ts";
 import { ATTENTION_TITLES, AttentionMark } from "./Attention.tsx";
 import { HashLink } from "./HashLink.tsx";
 import { scrollFade, scrollFadeBottom } from "./Kicker.tsx";
@@ -25,7 +25,7 @@ export function Sidebar({
   className?: string;
   onPick?: (selection: Selection) => void;
 }) {
-  const { meta, selection, parts, viewedPaths, onSelect: defaultSelect } = useReview();
+  const { meta, selection, parts, viewedKeys, onSelect: defaultSelect } = useReview();
   const onSelect = onPick ?? defaultSelect;
   const mixed = isMixedReview(parts);
   const colors = mixed ? colorIndexByGroupId(parts) : new Map<string, number>();
@@ -68,7 +68,7 @@ export function Sidebar({
               selection={{ kind: "overview" }}
               title="Overview"
               note={overviewNote}
-              viewedPaths={viewedPaths}
+              viewedKeys={viewedKeys}
               onSelect={onSelect}
             />
           </li>
@@ -83,7 +83,7 @@ export function Sidebar({
                     ? `${changedGroups} ${changedGroups === 1 ? "group" : "groups"} changed`
                     : "Since the last review"
                 }
-                viewedPaths={viewedPaths}
+                viewedKeys={viewedKeys}
                 onSelect={onSelect}
               />
             </li>
@@ -126,12 +126,12 @@ export function Sidebar({
                           selection={{ kind: "group", id: group.id }}
                           index={padIndex(groupOrderIndex(parts, group.id))}
                           title={group.title}
-                          files={group.files}
+                          files={groupReadingFiles(group)}
                           stale={group.staleCount}
                           attention={group.attention?.kind}
                           change={changeMarks.get(group.id)}
                           colorIndex={colors.get(group.id)}
-                          viewedPaths={viewedPaths}
+                          viewedKeys={viewedKeys}
                           onSelect={onSelect}
                         />
                       </li>
@@ -151,9 +151,9 @@ export function Sidebar({
                 active={selection?.kind === REVIEW_BUCKETS.unassigned}
                 selection={{ kind: REVIEW_BUCKETS.unassigned }}
                 title="Unassigned"
-                files={meta.unassigned.files}
+                files={groupReadingFiles(meta.unassigned)}
                 pinned
-                viewedPaths={viewedPaths}
+                viewedKeys={viewedKeys}
                 onSelect={onSelect}
               />
             </li>
@@ -164,9 +164,9 @@ export function Sidebar({
                 active={selection?.kind === REVIEW_BUCKETS.lockfiles}
                 selection={{ kind: REVIEW_BUCKETS.lockfiles }}
                 title="Lockfiles"
-                files={meta.lockfiles.files}
+                files={groupReadingFiles(meta.lockfiles)}
                 pinned
-                viewedPaths={viewedPaths}
+                viewedKeys={viewedKeys}
                 onSelect={onSelect}
               />
             </li>
@@ -189,13 +189,13 @@ function SidebarItem({
   index,
   pinned,
   colorIndex,
-  viewedPaths,
+  viewedKeys,
   onSelect,
 }: {
   active: boolean;
   selection: Selection;
   title: string;
-  files?: readonly string[];
+  files?: readonly ReadingFile[];
   note?: string;
   stale?: number;
   attention?: AttentionKind;
@@ -203,10 +203,10 @@ function SidebarItem({
   index?: string;
   pinned?: boolean;
   colorIndex?: number;
-  viewedPaths: ReadonlySet<string>;
+  viewedKeys: ReadonlySet<string>;
   onSelect: (selection: Selection) => void;
 }) {
-  const reading = readingStatus(files, viewedPaths);
+  const reading = readingStatus(files, viewedKeys);
   let strand: string | undefined;
   if (colorIndex !== undefined) {
     strand = partColor(colorIndex);
@@ -272,7 +272,7 @@ function SidebarItem({
             ) : null}
           </span>
           {reading !== null ? (
-            <ReadingMark paths={files} viewed={viewedPaths} className="leading-5" />
+            <ReadingMark files={files} viewed={viewedKeys} className="leading-5" />
           ) : null}
           {attention !== undefined ? <AttentionMark kind={attention} side="right" /> : null}
         </span>
@@ -281,7 +281,7 @@ function SidebarItem({
             className="mt-0.5 flex min-w-0 items-baseline gap-1.5 font-mono text-xs leading-snug text-foreground/70"
             aria-hidden
           >
-            <span className="min-w-0 truncate">{basename(firstFile)}</span>
+            <span className="min-w-0 truncate">{basename(firstFile.path)}</span>
             {files.length > 1 ? (
               <span className="shrink-0 font-sans">
                 +{files.length - 1} {files.length === 2 ? "file" : "files"}

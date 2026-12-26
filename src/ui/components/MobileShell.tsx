@@ -11,7 +11,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet.tsx";
 import { useReview } from "../lib/review-ctx.tsx";
-import { reviewReadingPaths } from "../lib/viewed-files.ts";
+import { reviewReadingFiles } from "../lib/viewed-files.ts";
 import { DisplayMenu } from "./DisplayMenu.tsx";
 import { GroupNav, GroupPosition } from "./Header.tsx";
 import { ReadingMark } from "./ReadingMark.tsx";
@@ -19,7 +19,7 @@ import { Sidebar } from "./Sidebar.tsx";
 import { CommentsSheet } from "./YourComments.tsx";
 
 export function MobileShell({ children }: { children: ReactNode }) {
-  const { meta, viewedPaths, onSelect, onRefresh } = useReview();
+  const { meta, viewedKeys, onSelect, onRefresh } = useReview();
   const [open, setOpen] = useState(false);
 
   return (
@@ -59,7 +59,7 @@ export function MobileShell({ children }: { children: ReactNode }) {
                 <span aria-hidden className="text-muted-foreground">
                   ·
                 </span>
-                <ReadingMark paths={reviewReadingPaths(meta)} viewed={viewedPaths} noun />
+                <ReadingMark files={reviewReadingFiles(meta)} viewed={viewedKeys} noun />
               </div>
             </SheetDescription>
           </SheetHeader>

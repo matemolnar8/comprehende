@@ -26,7 +26,7 @@ import {
   type Selection,
 } from "../lib/selection.ts";
 import { cn } from "../lib/utils.ts";
-import { readingStatus, reviewReadingPaths } from "../lib/viewed-files.ts";
+import { readingStatus, reviewReadingFiles } from "../lib/viewed-files.ts";
 import { waitCopy } from "../lib/wait.ts";
 import { DisplayMenu, ThemeButton } from "./DisplayMenu.tsx";
 import { HintWithKey } from "./Kicker.tsx";
@@ -51,7 +51,7 @@ export function Header() {
     onWrap,
     onSetSplit,
     onRefresh,
-    viewedPaths,
+    viewedKeys,
     busy,
   } = useReview();
   const sidebarText = sidebarOpen ? "Hide the sidebar" : "Show the sidebar";
@@ -61,7 +61,7 @@ export function Header() {
     selection !== null &&
     selection.kind !== "overview" &&
     selection.kind !== "changes";
-  const progress = readingStatus(reviewReadingPaths(meta), viewedPaths);
+  const progress = readingStatus(reviewReadingFiles(meta), viewedKeys);
   // Short SHAs on both sides, so the range has one fixed shape. Ref names stay in the tooltip.
   const base = {
     ...reviewRef(meta.resolved.baseRef, meta.resolved.baseSha),

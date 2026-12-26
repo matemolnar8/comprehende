@@ -15,6 +15,7 @@ import {
   type StoryHop,
 } from "../lib/parts.ts";
 import { useReview } from "../lib/review-ctx.tsx";
+import { groupReadingFiles } from "../lib/viewed-files.ts";
 import { AskAgent } from "./AskAgent.tsx";
 import { AttentionAlert } from "./Attention.tsx";
 import { HashLink, hashLinkText } from "./HashLink.tsx";
@@ -116,7 +117,8 @@ export function BriefField({
 }
 
 export function GroupBrief({ group }: { group: ReviewMeta["groups"][number] }) {
-  const { meta, viewedPaths, onSetGroupViewed, onSelect, focusClaimKey } = useReview();
+  const { meta, viewedKeys, onSetViewed, onSelect, focusClaimKey } = useReview();
+  const groupFiles = groupReadingFiles(group);
   const parts = groupParts(meta.groups);
   const index = groupOrderIndex(parts, group.id);
   const nav = storyNav(meta.groups, group.id);
@@ -167,13 +169,13 @@ export function GroupBrief({ group }: { group: ReviewMeta["groups"][number] }) {
       title={group.title}
       kickerExtra={<AskAgent prompt={askAgentPrompt({ group: group.id })} scope="group" />}
     >
-      {group.files.length > 0 ? (
+      {groupFiles.length > 0 ? (
         <div className="mb-4 flex items-center">
           <GroupViewedToggle
-            paths={group.files}
-            viewedPaths={viewedPaths}
+            files={groupFiles}
+            viewedKeys={viewedKeys}
             groupTitle={group.title}
-            onChange={onSetGroupViewed}
+            onChange={onSetViewed}
           />
         </div>
       ) : null}

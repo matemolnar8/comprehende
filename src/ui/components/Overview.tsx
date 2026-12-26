@@ -17,7 +17,12 @@ import { groupOrderIndex, isMixedReview, partColor, partSummary } from "../lib/p
 import { useReview } from "../lib/review-ctx.tsx";
 import { useScrollEdges } from "../lib/scroll-edges.ts";
 import { cn } from "../lib/utils.ts";
-import { readingStatus, reviewReadingPaths, skippedBinaryNote } from "../lib/viewed-files.ts";
+import {
+  groupReadingFiles,
+  readingStatus,
+  reviewReadingFiles,
+  skippedBinaryNote,
+} from "../lib/viewed-files.ts";
 import { AskAgent } from "./AskAgent.tsx";
 import { AttentionToggle } from "./Attention.tsx";
 import { DiffStat } from "./DiffStat.tsx";
@@ -94,7 +99,7 @@ export function Overview() {
   const sources = meta.document.sources ?? [];
   const lookFor = meta.document.lookFor ?? [];
   const groupCount = meta.groups.length;
-  const fileCount = reviewReadingPaths(meta).length;
+  const fileCount = reviewReadingFiles(meta).length;
   const skipped = skippedBinaryNote(meta.skipped);
   const first = parts[0]?.groupIds[0] !== undefined ? byId.get(parts[0].groupIds[0]) : undefined;
   const singleColumn = !mixed && groupCount <= SINGLE_COLUMN_MAX_GROUPS;
@@ -373,11 +378,12 @@ function OverviewGroupRow({
   orderIndex: number;
   needs: string[];
 }) {
-  const { viewedPaths, onSelect, onOpenAttention, onSetGroupViewed } = useReview();
+  const { viewedKeys, onSelect, onOpenAttention, onSetViewed } = useReview();
   const [attentionOpen, setAttentionOpen] = useState(false);
-  const reading = readingStatus(group.files, viewedPaths);
+  const groupFiles = groupReadingFiles(group);
+  const reading = readingStatus(groupFiles, viewedKeys);
   const done = reading !== null && reading.left === 0;
-  const fileCount = group.files.length;
+  const fileCount = groupFiles.length;
   return (
     <li className="relative isolate rounded-md px-2 py-2 transition-colors duration-[var(--motion)] ease-[var(--motion-ease)] hover:bg-accent/50">
       <div className="flex min-w-0 items-start gap-3">
@@ -415,10 +421,10 @@ function OverviewGroupRow({
             ) : null}
             {group.skippable ? (
               <GroupViewedToggle
-                paths={group.files}
-                viewedPaths={viewedPaths}
+                files={groupFiles}
+                viewedKeys={viewedKeys}
                 groupTitle={group.title}
-                onChange={onSetGroupViewed}
+                onChange={onSetViewed}
                 compact
               />
             ) : null}

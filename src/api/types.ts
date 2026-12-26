@@ -185,9 +185,11 @@ export type ApiReview = {
     /** True when live git marks every file in the group as mechanical or a mirror cluster. */
     skippable: boolean;
     files: string[];
+    /** Canonical hunk keys (`hunkKey`) owned by this group, grouped by head path. */
+    fileHunks: Record<string, string[]>;
   }[];
   buckets: ApiDiffBucket[];
-  unassigned: { hunkCount: number; files: string[] };
+  unassigned: { hunkCount: number; files: string[]; fileHunks: Record<string, string[]> };
   lockfiles: { fileCount: number; files: string[] };
   stale: ReviewHunkRef[];
   staleSources: { id: string; path: string; side: FileSide; line: number }[];
