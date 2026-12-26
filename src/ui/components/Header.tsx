@@ -5,7 +5,6 @@ import {
   ChevronRightIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
-  RotateCwIcon,
   WrapTextIcon,
 } from "lucide-react";
 import { padIndex } from "../../schema/types.ts";
@@ -27,12 +26,10 @@ import {
 } from "../lib/selection.ts";
 import { cn } from "../lib/utils.ts";
 import { readingStatus, reviewReadingFiles } from "../lib/viewed-files.ts";
-import { waitCopy } from "../lib/wait.ts";
 import { DisplayMenu, ThemeButton } from "./DisplayMenu.tsx";
 import { HintWithKey } from "./Kicker.tsx";
 import { Logo } from "./Logo.tsx";
 import { ProgressBar } from "./ReadingMark.tsx";
-import { WaitMark } from "./WaitMark.tsx";
 import { CommentsSheet } from "./YourComments.tsx";
 
 // The header loses words as the window narrows, so its controls never overlap.
@@ -50,9 +47,7 @@ export function Header() {
     onSidebar,
     onWrap,
     onSetSplit,
-    onRefresh,
     viewedKeys,
-    busy,
   } = useReview();
   const sidebarText = sidebarOpen ? "Hide the sidebar" : "Show the sidebar";
   // The inspector shows one file, so the diff layout does not apply.
@@ -177,26 +172,6 @@ export function Header() {
           <CommentsSheet />
           <DisplayMenu labelClassName={WIDE_ONLY} />
           <ThemeButton />
-          {busy ? <WaitMark layout="inline" label={waitCopy.review} /> : null}
-          <Tip
-            label={
-              <HintWithKey
-                text={busy ? waitCopy.review : "Read the review and git again"}
-                shortcut="r"
-              />
-            }
-          >
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={onRefresh}
-              aria-busy={busy}
-              className="text-muted-foreground hover:text-foreground [&_svg]:size-3.5"
-            >
-              <RotateCwIcon />
-              <span className={WIDE_ONLY}>Refresh</span>
-            </Button>
-          </Tip>
         </div>
       </div>
     </header>

@@ -25,7 +25,7 @@ import { MarkdownFile, MarkdownViewControl, useMarkdownFileRows } from "./Markdo
 import { WaitMark } from "./WaitMark.tsx";
 
 export function Inspector() {
-  const { meta, inspector, wrap, refreshId, setInspector, onCloseInspector: onClose } = useReview();
+  const { meta, inspector, wrap, setInspector, onCloseInspector: onClose } = useReview();
   const rangeShas = useMemo(
     () => new Set(meta.commits.map((commit) => commit.sha)),
     [meta.commits],
@@ -126,7 +126,7 @@ export function Inspector() {
     return () => {
       cancelled = true;
     };
-  }, [fileMeta, image, inspector, refreshId]);
+  }, [fileMeta, image, inspector]);
 
   if (inspector === null) return null;
   const sep = (

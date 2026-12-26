@@ -19,7 +19,7 @@ import { Sidebar } from "./Sidebar.tsx";
 import { CommentsSheet } from "./YourComments.tsx";
 
 export function MobileShell({ children }: { children: ReactNode }) {
-  const { meta, viewedKeys, onSelect, onRefresh } = useReview();
+  const { meta, viewedKeys, onSelect } = useReview();
   const [open, setOpen] = useState(false);
 
   return (
@@ -43,7 +43,7 @@ export function MobileShell({ children }: { children: ReactNode }) {
             buttonClassName="size-10 text-foreground disabled:text-muted-foreground"
           />
           <CommentsSheet triggerClassName="h-11" />
-          <DisplayMenu onRefresh={onRefresh} triggerClassName="h-11" />
+          <DisplayMenu triggerClassName="h-11" />
         </header>
         <div className="min-h-0 flex-1 [[data-motion=scene]_&]:[view-transition-name:review-scene]">
           {children}

@@ -9,35 +9,24 @@ export function WaitMark({
   className,
 }: {
   label: string;
-  layout?: "page" | "well" | "inline";
+  layout?: "page" | "well";
   delayMs?: number;
   className?: string;
 }) {
   const visible = useDelayedFlag(true, delayMs);
   if (!visible) return null;
-  const inline = layout === "inline";
-  const Tag = inline ? "span" : "div";
   return (
-    <Tag
-      className={cn(
-        "flex items-center gap-3",
-        layout === "well" && "px-3 py-5",
-        inline && "shrink-0 gap-0",
-        className,
-      )}
-      role={inline ? undefined : "status"}
-      aria-live={inline ? undefined : "polite"}
+    <div
+      className={cn("flex items-center gap-3", layout === "well" && "px-3 py-5", className)}
+      role="status"
+      aria-live="polite"
     >
-      <span
-        className={cn("flex shrink-0 gap-[0.28rem]", inline ? "h-[1.1rem]" : "h-7")}
-        aria-hidden
-      >
+      <span className="flex h-7 shrink-0 gap-[0.28rem]" aria-hidden>
         {(["del", "add"] as const).map((kind) => (
           <span
             key={kind}
             className={cn(
-              "relative h-full overflow-hidden rounded-[1px]",
-              inline ? "w-0.5" : "w-[3px]",
+              "relative h-full w-[3px] overflow-hidden rounded-[1px]",
               kind === "del" ? "bg-del/38" : "bg-add/38",
             )}
           >
@@ -51,11 +40,7 @@ export function WaitMark({
           </span>
         ))}
       </span>
-      {inline ? (
-        <span className="sr-only">{label}</span>
-      ) : (
-        <p className="m-0 font-mono text-[11px] tracking-wide text-muted-foreground">{label}</p>
-      )}
-    </Tag>
+      <p className="m-0 font-mono text-[11px] tracking-wide text-muted-foreground">{label}</p>
+    </div>
   );
 }

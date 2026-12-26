@@ -17,8 +17,6 @@ export type ReviewCtx = {
   split: boolean;
   effectiveSplit: boolean;
   splitRatio: number;
-  busy: boolean;
-  refreshId: number;
   hunksLoading: boolean;
   hunkError: string | null;
   files: GroupFile[];
@@ -41,7 +39,6 @@ export type ReviewCtx = {
   onWrap: () => void;
   onSetSplit: (split: boolean) => void;
   onSplitRatio: (ratio: number) => void;
-  onRefresh: () => void;
   onSetViewed: (keys: readonly string[], viewed: boolean) => void;
   onScrollToHunk: (index: number) => void;
 };

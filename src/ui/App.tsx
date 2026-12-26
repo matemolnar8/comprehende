@@ -21,7 +21,6 @@ import { TooltipProvider } from "@/components/ui/tooltip.tsx";
 import { AgentTargetProvider } from "./lib/agent-targets.ts";
 import { attentionKey, openTargetForSource, reviewClaims } from "./lib/claims.ts";
 import { fileIndexAtHunk, filesFromPayload } from "./lib/group-files.ts";
-import { invalidateImages } from "./lib/image-loader.ts";
 import { runViewTransition, selectionMotion } from "./lib/motion.ts";
 import { resolveWrap, useNarrow } from "./lib/narrow.ts";
 import { colorIndexByGroupId, groupParts, isMixedReview, partColor } from "./lib/parts.ts";
@@ -30,7 +29,6 @@ import { ReviewProvider, type InspectorState, type ReviewCtx } from "./lib/revie
 import {
   hashWriteMode,
   pageTitle,
-  restoreSelection,
   sameSelection,
   selectionFromHash,
   serializeHash,
@@ -72,7 +70,6 @@ export function App() {
   const [selection, setSelection] = useState<Selection | null>(null);
   const [payloadFiles, setPayloadFiles] = useState<ApiGroupFile[]>([]);
   const [hunksKey, setHunksKey] = useState<string | null>(null);
-  const [refreshId, setRefreshId] = useState(0);
   const [hunkError, setHunkError] = useState<string | null>(null);
   const [wrapOverride, setWrapOverride] = useState<boolean | null>(null);
   const [split, setSplit] = useState(false);
@@ -82,13 +79,8 @@ export function App() {
   const [focusClaimKey, setFocusClaimKey] = useState<string | null>(null);
   const [activeHunk, setActiveHunk] = useState(0);
   const [inspector, setInspector] = useState<InspectorState | null>(null);
-  const [loading, setLoading] = useState(true);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const mainRef = useRef<HTMLElement>(null);
-  const loadSeqRef = useRef(0);
-  const hunksSeqRef = useRef(0);
-  const selectionRef = useRef<Selection | null>(null);
-  selectionRef.current = selection;
   const hashReady = useRef(false);
   const appliedHash = useRef<string | null>(null);
   const narrow = useNarrow();
@@ -106,65 +98,21 @@ export function App() {
     else panel?.collapse();
   }, [sidebarRef]);
 
-  const load = useCallback(async () => {
-    const seq = ++loadSeqRef.current;
-    setLoading(true);
-    setError(null);
-    try {
-      const next = await fetchReview();
-      if (seq !== loadSeqRef.current) return;
-      const currentSelection = selectionRef.current;
-      const nextSelection =
-        currentSelection === null
-          ? selectionFromHash(next, window.location.hash)
-          : restoreSelection(next, currentSelection);
-      const nextKey = selectionHunkKey(nextSelection);
-      // On a same-group refresh, fetch hunks before committing so the open group stays mounted
-      // (preserving scroll and unsaved drafts) and new meta lands with its hunks.
-      if (
-        currentSelection !== null &&
-        nextKey !== null &&
-        nextKey === selectionHunkKey(currentSelection)
-      ) {
-        const hunkSeq = ++hunksSeqRef.current;
-        let payload;
-        try {
-          payload = await fetchHunks(nextKey);
-        } catch (cause) {
-          if (
-            seq === loadSeqRef.current &&
-            hunkSeq === hunksSeqRef.current &&
-            selectionHunkKey(selectionRef.current) === nextKey
-          ) {
-            setHunkError(cause instanceof Error ? cause.message : String(cause));
-          }
-          return;
-        }
-        if (seq !== loadSeqRef.current) return;
-        if (hunkSeq === hunksSeqRef.current && selectionHunkKey(selectionRef.current) === nextKey) {
-          setPayloadFiles(payload.files);
-          setHunkError(null);
-          setHunksKey(nextKey);
-        }
-      }
-      setMeta(next);
-      setSelection((current) =>
-        current === null
-          ? selectionFromHash(next, window.location.hash)
-          : restoreSelection(next, current),
-      );
-      setRefreshId((current) => current + 1);
-    } catch (cause) {
-      if (seq !== loadSeqRef.current) return;
-      setError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      if (seq === loadSeqRef.current) setLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
-    void load();
-  }, [load]);
+    let cancelled = false;
+    void fetchReview()
+      .then((next) => {
+        if (cancelled) return;
+        setMeta(next);
+        setSelection(selectionFromHash(next, window.location.hash));
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) setError(cause instanceof Error ? cause.message : String(cause));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useSyncThemeEffect();
   useSyncMonoFontEffect();
@@ -191,11 +139,6 @@ export function App() {
   const selectedKey = selectionHunkKey(selection);
 
   useEffect(() => {
-    if (refreshId > 1) invalidateImages();
-  }, [refreshId]);
-
-  useEffect(() => {
-    const hunkSeq = ++hunksSeqRef.current;
     if (selectedKey === null) {
       setPayloadFiles([]);
       setHunksKey(null);
@@ -205,14 +148,14 @@ export function App() {
     setHunkError(null);
     void fetchHunks(selectedKey)
       .then((payload) => {
-        if (!cancelled && hunkSeq === hunksSeqRef.current) {
+        if (!cancelled) {
           setPayloadFiles(payload.files);
           setHunksKey(selectedKey);
           setActiveHunk(0);
         }
       })
       .catch((cause: unknown) => {
-        if (!cancelled && hunkSeq === hunksSeqRef.current) {
+        if (!cancelled) {
           setPayloadFiles([]);
           setHunksKey(selectedKey);
           setHunkError(cause instanceof Error ? cause.message : String(cause));
@@ -310,9 +253,6 @@ export function App() {
       return next;
     });
   }, []);
-  const handleRefresh = useCallback(() => {
-    void load();
-  }, [load]);
 
   const groupFiles = useMemo(() => filesFromPayload(payloadFiles), [payloadFiles]);
   const visibleFiles = useMemo(() => (hunksLoading ? [] : groupFiles), [groupFiles, hunksLoading]);
@@ -340,7 +280,6 @@ export function App() {
         setShowComments((current) => !current);
       }
     },
-    r: handleRefresh,
     o: () => selectFromNav({ kind: "overview" }),
     h: () => {
       if (meta?.changes !== undefined) selectFromNav({ kind: "changes" });
@@ -482,8 +421,6 @@ export function App() {
       split,
       effectiveSplit: split && !narrow,
       splitRatio,
-      busy: loading,
-      refreshId,
       hunksLoading,
       hunkError,
       files: visibleFiles,
@@ -506,7 +443,6 @@ export function App() {
       onWrap: toggleWrap,
       onSetSplit: handleSetSplit,
       onSplitRatio: setSplitRatio,
-      onRefresh: handleRefresh,
       onSetViewed: setKeysViewed,
       onScrollToHunk: scrollToHunk,
     };
@@ -515,19 +451,16 @@ export function App() {
     closeInspector,
     focusClaimKey,
     focusCommentId,
-    handleRefresh,
     handleSetSplit,
     hunkError,
     hunksLoading,
     inspector,
-    loading,
     meta,
     narrow,
     onToggleComments,
     openAttention,
     openInspector,
     parts,
-    refreshId,
     scrollToHunk,
     selectFromNav,
     selectedGroup,
@@ -546,7 +479,8 @@ export function App() {
     wrap,
   ]);
 
-  if (loading && meta === null) {
+  if (error !== null) return <div className="px-10 py-8 text-warn">{error}</div>;
+  if (meta === null || ctxValue === null) {
     return (
       <div className="px-10 py-8 text-muted-foreground">
         <p className="mb-5">
@@ -556,8 +490,6 @@ export function App() {
       </div>
     );
   }
-  if (error !== null && meta === null) return <div className="px-10 py-8 text-warn">{error}</div>;
-  if (meta === null || ctxValue === null) return null;
 
   return (
     <TooltipProvider delayDuration={400}>
@@ -565,7 +497,7 @@ export function App() {
         <SourcesProvider value={sourcesHandle}>
           <AgentTargetProvider repo={meta.repo}>
             <ReviewCommentsProvider baseSha={meta.resolved.baseSha} headSha={meta.resolved.headSha}>
-              <div className="flex h-full min-h-0 flex-col" aria-busy={loading || hunksLoading}>
+              <div className="flex h-full min-h-0 flex-col" aria-busy={hunksLoading}>
                 {narrow ? (
                   <MobileShell>
                     <ReviewStage mainRef={mainRef} compact />

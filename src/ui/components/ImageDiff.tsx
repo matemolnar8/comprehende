@@ -490,13 +490,13 @@ function computeSingleCardWidth(
 
 function missingImageMessage(oldError: boolean, newError: boolean): string | null {
   if (oldError && newError) {
-    return "These images are not in this clone. Fetch Git LFS objects, then refresh.";
+    return "These images are not in this clone. Fetch Git LFS objects, then reload the page.";
   }
   if (oldError) {
-    return "The base image is not in this clone. Fetch Git LFS objects, then refresh.";
+    return "The base image is not in this clone. Fetch Git LFS objects, then reload the page.";
   }
   if (newError) {
-    return "The head image is not in this clone. Fetch Git LFS objects, then refresh.";
+    return "The head image is not in this clone. Fetch Git LFS objects, then reload the page.";
   }
   return null;
 }

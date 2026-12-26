@@ -55,7 +55,6 @@ export function HunkView({
     effectiveSplit: split,
     splitRatio,
     wrap,
-    refreshId,
     viewedKeys,
     onSplitRatio,
     onOpenFile,
@@ -67,10 +66,9 @@ export function HunkView({
   const viewed = areKeysViewed(viewedKeysForFile, viewedKeys);
   const deferred = file.kind === "lockfile";
   const [collapsed, setCollapsed] = useState(viewed || deferred);
-  const [loadedPatch, setLoadedPatch] = useState<{ path: string; patch: string } | null>(null);
+  const [loadedPatch, setLoadedPatch] = useState("");
   const [patchError, setPatchError] = useState<string | null>(null);
-  const patch =
-    file.patch !== "" ? file.patch : loadedPatch?.path === file.path ? loadedPatch.patch : "";
+  const patch = file.patch !== "" ? file.patch : loadedPatch;
   const [imageCardWidth, setImageCardWidth] = useState<number>();
   const label = file.oldPath !== undefined ? `${file.oldPath} → ${file.path}` : file.path;
   const name = basename(file.path);
@@ -124,12 +122,15 @@ export function HunkView({
     if (focused) setCollapsed(false);
   }, [focused]);
   useEffect(() => {
-    if (collapsed || !deferred) return;
+    if (collapsed) {
+      setPatchError(null);
+      return;
+    }
+    if (!deferred || patch !== "") return;
     let cancelled = false;
-    setPatchError(null);
     void fetchPatch(file.path)
       .then((next) => {
-        if (!cancelled) setLoadedPatch({ path: file.path, patch: next.patch });
+        if (!cancelled) setLoadedPatch(next.patch);
       })
       .catch((cause: unknown) => {
         if (!cancelled) setPatchError(cause instanceof Error ? cause.message : String(cause));
@@ -137,7 +138,7 @@ export function HunkView({
     return () => {
       cancelled = true;
     };
-  }, [collapsed, deferred, file.path, refreshId]);
+  }, [collapsed, deferred, file.path, patch]);
 
   const toggleCollapsed = (event: MouseEvent) => {
     if (
@@ -322,7 +323,6 @@ export function HunkView({
             allDiffPatches={allDiffPatches}
             gaps={gaps}
             digits={digits}
-            refreshId={refreshId}
             diffCommon={diffCommon}
             onCardWidth={setImageCardWidth}
             onToggleHunk={(bar) => setOpen((current) => toggleHunk(current, bar))}
@@ -359,7 +359,6 @@ function HunkBody({
   allDiffPatches,
   gaps,
   digits,
-  refreshId,
   diffCommon,
   onCardWidth,
   onToggleHunk,
@@ -380,7 +379,6 @@ function HunkBody({
   allDiffPatches: readonly string[] | undefined;
   gaps: ReturnType<typeof hunkGaps>;
   digits: number;
-  refreshId: number;
   diffCommon: {
     path: string;
     oldPath: string | undefined;
@@ -427,7 +425,6 @@ function HunkBody({
               fileComplete={file.complete}
               hasFocusBlocks={blocks !== undefined}
               digits={digits}
-              refreshId={refreshId}
               rendered={rendered}
               markdownRows={markdownRows}
               mdDraft={mdDraft}
@@ -449,7 +446,6 @@ function HunkBlockView({
   fileComplete,
   hasFocusBlocks,
   digits,
-  refreshId,
   rendered,
   markdownRows,
   mdDraft,
@@ -463,7 +459,6 @@ function HunkBlockView({
   fileComplete: boolean;
   hasFocusBlocks: boolean;
   digits: number;
-  refreshId: number;
   rendered: boolean;
   markdownRows: ReturnType<typeof useMarkdownRows>;
   mdDraft: MarkdownDraft | null;
@@ -518,7 +513,6 @@ function HunkBlockView({
       hydrate={!hasFocusBlocks && fileComplete}
       excerpt={hasFocusBlocks}
       gutterDigits={hasFocusBlocks ? digits : undefined}
-      refreshId={refreshId}
     />
   );
 }
