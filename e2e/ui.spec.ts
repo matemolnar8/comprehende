@@ -4,11 +4,16 @@
  * Pass `-g <regex>` to pick tests.
  */
 
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 import { expect, test as baseTest, type Locator, type Page } from "@playwright/test";
 import { buildExampleFixture } from "../scripts/build-fixture.ts";
+import { exportStaticSite } from "../src/api/snapshot.ts";
+import { cmdIndex, cmdRefresh } from "../src/cli/commands.ts";
 import { startServer } from "../src/server/http.ts";
 import { FILES_PANE_RATIO_KEY, MIN_BRIEF_PX } from "../src/ui/lib/files-pane.ts";
 import {
@@ -19,9 +24,11 @@ import {
   MIXED_GROUP_IMAGES,
   MIXED_GROUP_LEGACY,
   MIXED_GROUP_MOVE,
+  writeCoveringDocument,
 } from "../src/test/covering-document.ts";
 import { EXAMPLE_IMAGES, IMAGE_BASE_RGB, IMAGE_HEAD_RGB } from "../src/test/example-repo.ts";
-import { decodePng } from "../src/test/png.ts";
+import { commitRepo, initEmptyRepo, writeRepoFiles } from "../src/test/init-repo.ts";
+import { decodePng, encodePng } from "../src/test/png.ts";
 import { PHONE, THEME_BACKGROUND, frames, group, open, test, waitForCode } from "./helpers.ts";
 
 test("letter shortcuts work with Caps Lock on", async ({ page }) => {
@@ -1409,6 +1416,318 @@ baseTest("inspector blame degrades cleanly when a static export omits blame", as
   await page.getByRole("button", { name: "Blame", exact: true }).click();
   await expect(page.getByText("Blame is not included for this file in this export.")).toBeVisible();
   expect(pageErrors).toEqual([]);
+});
+
+test("in-app refresh and normal reload pick up a republished static export under max-age=600 while revalidating unchanged files", async ({
+  page,
+}) => {
+  const dir = await mkdtemp(join(tmpdir(), "comprehende-cache-bust-"));
+  const repoDir = join(dir, "repo");
+  const dataPath = join(dir, "review.json");
+  const solid = (rgb: Rgb) => encodePng(32, 32, () => [rgb[0], rgb[1], rgb[2], 255]);
+  // Centered square of `size × size` pixels in `fg` over `bg`, so Pixel diff counts differ per export
+  // while the center pixel always shows `fg`.
+  const patchPng = (bg: Rgb, fg: Rgb, size: number) => {
+    const start = Math.floor((32 - size) / 2);
+    const end = start + size;
+    return encodePng(32, 32, (x, y) => {
+      const rgb = x >= start && x < end && y >= start && y < end ? fg : bg;
+      return [rgb[0], rgb[1], rgb[2], 255];
+    });
+  };
+  const BLUE: Rgb = [30, 90, 220];
+  const RED: Rgb = [220, 40, 40];
+  const GREEN: Rgb = [40, 190, 80];
+  const YELLOW: Rgb = [230, 200, 30];
+
+  const mimeTypes: Record<string, string> = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".woff2": "font/woff2",
+  };
+
+  let activeSite = join(dir, "site1");
+  let delayHeadImageMs = 0;
+  const apiHits = new Map<string, number[]>();
+  const server = createServer((req, res) => {
+    const pathname = decodeURIComponent(new URL(req.url ?? "/", "http://127.0.0.1").pathname);
+    const rel = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
+    const file = join(activeSite, rel);
+    if (!existsSync(file) || !statSync(file).isFile()) {
+      res.writeHead(404).end();
+      return;
+    }
+    const body = readFileSync(file);
+    const etag = `"${createHash("sha256").update(body).digest("hex").slice(0, 16)}"`;
+    const notModified = req.headers["if-none-match"] === etag;
+    const status = notModified ? 304 : 200;
+    if (pathname.startsWith("/api/")) {
+      const list = apiHits.get(pathname) ?? [];
+      list.push(status);
+      apiHits.set(pathname, list);
+    }
+    const send = () => {
+      if (notModified) {
+        res.writeHead(304, { etag, "cache-control": "max-age=600" }).end();
+        return;
+      }
+      res
+        .writeHead(200, {
+          "content-type": mimeTypes[extname(file)] ?? "application/octet-stream",
+          "cache-control": "max-age=600",
+          etag,
+          "content-length": body.length,
+        })
+        .end(body);
+    };
+    if (delayHeadImageMs > 0 && pathname === "/api/images/new/shot.png") {
+      setTimeout(send, delayHeadImageMs);
+      return;
+    }
+    send();
+  });
+
+  const allText = () =>
+    page.evaluate(() => {
+      const out: string[] = [];
+      const walk = (root: Document | ShadowRoot) => {
+        for (const node of root.querySelectorAll("*")) {
+          if (node.shadowRoot) {
+            out.push(node.shadowRoot.textContent ?? "");
+            walk(node.shadowRoot);
+          }
+        }
+      };
+      walk(document);
+      return `${document.body.innerText}\n${out.join("\n")}`;
+    });
+
+  const expectImgColor = async (img: Locator, want: Rgb) => {
+    await expect(img).toBeVisible();
+    await img.scrollIntoViewIfNeeded();
+    await expect
+      .poll(async () => {
+        await img.evaluate((el: HTMLImageElement) => el.decode());
+        const shot = decodePng(await img.screenshot({ animations: "disabled" }));
+        const x = Math.floor(shot.width / 2);
+        const y = Math.floor(shot.height / 2);
+        const i = (y * shot.width + x) * 4;
+        const got: Rgb = [shot.rgba[i] ?? 0, shot.rgba[i + 1] ?? 0, shot.rgba[i + 2] ?? 0];
+        return near(got, want);
+      })
+      .toBe(true);
+  };
+
+  const card = (name: string) => page.locator("article").filter({ hasText: name });
+
+  const waitReady = async () => {
+    await page.locator('main[aria-busy="false"]').waitFor();
+    await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+    await waitForCode(page);
+  };
+
+  const expectApiStatuses = async (expected: Record<string, number[]>) => {
+    for (const [pathname, statuses] of Object.entries(expected)) {
+      await expect.poll(() => apiHits.get(pathname), pathname).toEqual(statuses);
+    }
+  };
+
+  const triggerRefresh = async (paths: readonly string[], action: () => Promise<void>) => {
+    await Promise.all([
+      ...paths.map((pathname) =>
+        page.waitForResponse((res) => new URL(res.url()).pathname === pathname),
+      ),
+      action(),
+    ]);
+  };
+
+  try {
+    await initEmptyRepo(repoDir);
+    await writeRepoFiles(repoDir, {
+      "a.ts": 'export const value = "BASE";\n',
+      "shot.png": solid(BLUE),
+      "keep.png": solid(BLUE),
+      "guide.md": "# Guide\n\n![Shot](shot.png)\n",
+    });
+    const base = await commitRepo(repoDir, "Base");
+
+    await writeRepoFiles(repoDir, {
+      "a.ts": 'export const value = "VERSION_ONE";\n',
+      "shot.png": patchPng(BLUE, RED, 10),
+      "keep.png": solid(GREEN),
+      "guide.md": "# Guide\n\n![Shot](shot.png)\n\nVersion one docs.\n",
+    });
+    const one = await commitRepo(repoDir, "One");
+    const index = await cmdIndex(repoDir, base, one);
+    await writeCoveringDocument(dataPath, index);
+    const site1 = join(dir, "site1");
+    await exportStaticSite({ cwd: repoDir, dataPath, outDir: site1 });
+
+    await writeRepoFiles(repoDir, {
+      "a.ts": 'export const value = "VERSION_TWO";\n',
+      "shot.png": solid(GREEN),
+      "guide.md": "# Guide\n\n![Shot](shot.png)\n\nVersion two docs.\n",
+    });
+    const two = await commitRepo(repoDir, "Two");
+    await cmdRefresh(repoDir, dataPath, base, two);
+    const site2 = join(dir, "site2");
+    await exportStaticSite({ cwd: repoDir, dataPath, outDir: site2 });
+
+    await writeRepoFiles(repoDir, {
+      "a.ts": 'export const value = "VERSION_THREE";\n',
+      "shot.png": patchPng(BLUE, YELLOW, 20),
+      "guide.md": "# Guide\n\n![Shot](shot.png)\n\nVersion three docs.\n",
+    });
+    const three = await commitRepo(repoDir, "Three");
+    await cmdRefresh(repoDir, dataPath, base, three);
+    const site3 = join(dir, "site3");
+    await exportStaticSite({ cwd: repoDir, dataPath, outDir: site3 });
+
+    activeSite = site1;
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("server failed to bind");
+    const baseUrl = `http://127.0.0.1:${address.port}`;
+
+    // 1. Initial load on export 1.
+    await page.goto(`${baseUrl}/${group("all")}`);
+    await waitReady();
+    expect(await allText()).toContain("VERSION_ONE");
+    await expectImgColor(card("shot.png").locator('img[alt="Base"]'), BLUE);
+    await expectImgColor(card("shot.png").locator('img[alt="Head"]'), RED);
+    await expectImgColor(card("keep.png").locator('img[alt="Head"]'), GREEN);
+    await expect(page.getByText("Version one docs.")).toBeVisible();
+    await expectImgColor(page.getByRole("img", { name: "Shot", exact: true }), RED);
+
+    // 2. Republish export 2, press in-app Refresh (`r`).
+    apiHits.clear();
+    activeSite = site2;
+    await triggerRefresh(["/api/review.json", "/api/hunks/all.json"], () =>
+      page.keyboard.press("r"),
+    );
+    await expect.poll(allText).toContain("VERSION_TWO");
+    await waitReady();
+    expect(await allText()).not.toContain("VERSION_ONE");
+    await expectImgColor(card("shot.png").locator('img[alt="Base"]'), BLUE);
+    await expectImgColor(card("shot.png").locator('img[alt="Head"]'), GREEN);
+    await expectImgColor(card("keep.png").locator('img[alt="Head"]'), GREEN);
+    await expect(page.getByText("Version two docs.")).toBeVisible();
+    await expectImgColor(page.getByRole("img", { name: "Shot", exact: true }), GREEN);
+    // Changed files returned 200; unchanged files revalidated with 304 without full re-download.
+    await expectApiStatuses({
+      "/api/files/new/a.ts.json": [200],
+      "/api/files/old/a.ts.json": [304],
+      "/api/images/new/shot.png": [200],
+      "/api/images/old/shot.png": [304],
+      "/api/images/new/keep.png": [304],
+    });
+
+    // 3. Republish export 3, normal browser reload.
+    apiHits.clear();
+    activeSite = site3;
+    await triggerRefresh(["/api/review.json", "/api/hunks/all.json"], async () => {
+      await page.reload();
+    });
+    await waitReady();
+    expect(await allText()).toContain("VERSION_THREE");
+    expect(await allText()).not.toContain("VERSION_TWO");
+    await expectImgColor(card("shot.png").locator('img[alt="Base"]'), BLUE);
+    await expectImgColor(card("shot.png").locator('img[alt="Head"]'), YELLOW);
+    await expectImgColor(card("keep.png").locator('img[alt="Head"]'), GREEN);
+    await expect(page.getByText("Version three docs.")).toBeVisible();
+    await expectImgColor(page.getByRole("img", { name: "Shot", exact: true }), YELLOW);
+    await expectApiStatuses({
+      "/api/files/new/a.ts.json": [200],
+      "/api/files/old/a.ts.json": [304],
+      "/api/images/new/shot.png": [200],
+      "/api/images/old/shot.png": [304],
+      "/api/images/new/keep.png": [304],
+    });
+
+    // 4. Refresh when nothing changed: every API payload revalidates with 304, and scroll + open draft survive.
+    const guideLine = page
+      .locator('[data-md-tone="add"]')
+      .filter({ hasText: "Version three docs." });
+    await guideLine.hover();
+    await guideLine.getByRole("button", { name: /Comment on line/i }).click();
+    const draftBox = page.locator("[data-composer] textarea");
+    await draftBox.fill("draft survives refresh");
+    const scrollBefore = await page.locator("main").evaluate((el) => {
+      el.scrollTop = Math.min(180, el.scrollHeight - el.clientHeight);
+      return el.scrollTop;
+    });
+    expect(scrollBefore).toBeGreaterThan(0);
+
+    apiHits.clear();
+    await triggerRefresh(["/api/review.json", "/api/hunks/all.json"], () =>
+      page.getByRole("button", { name: "Refresh", exact: true }).click(),
+    );
+    await waitReady();
+    await expect(draftBox).toHaveValue("draft survives refresh");
+    const scrollAfter = await page.locator("main").evaluate((el) => el.scrollTop);
+    expect(Math.abs(scrollAfter - scrollBefore)).toBeLessThanOrEqual(2);
+    await expectApiStatuses({
+      "/api/review.json": [304],
+      "/api/hunks/all.json": [304],
+      "/api/files/new/a.ts.json": [304],
+      "/api/images/new/shot.png": [304],
+    });
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+
+    // 5. Pixel diff mode updates its pixel count on in-app Refresh when base revalidates before head.
+    await card("shot.png").getByRole("button", { name: "Pixel diff", exact: true }).click();
+    await expect(card("shot.png").getByText("400 of 1,024 pixels differ")).toBeVisible();
+    delayHeadImageMs = 60;
+    try {
+      activeSite = site2;
+      await triggerRefresh(["/api/review.json", "/api/images/new/shot.png"], () =>
+        page.keyboard.press("r"),
+      );
+      await expect(card("shot.png").getByText("1,024 of 1,024 pixels differ")).toBeVisible();
+      activeSite = site3;
+      await triggerRefresh(["/api/review.json", "/api/images/new/shot.png"], () =>
+        page.keyboard.press("r"),
+      );
+      await expect(card("shot.png").getByText("400 of 1,024 pixels differ")).toBeVisible();
+    } finally {
+      delayHeadImageMs = 0;
+    }
+    await card("shot.png").getByRole("button", { name: "Side by side", exact: true }).click();
+
+    // 6. In-app Refresh while File Inspector is open on an image and on a text file.
+    await card("shot.png")
+      .getByRole("button", { name: /open file/i })
+      .click();
+    await expectImgColor(page.locator('.review-inspector img[alt="Head shot.png"]'), YELLOW);
+    activeSite = site2;
+    await triggerRefresh(["/api/review.json", "/api/images/new/shot.png"], () =>
+      page.keyboard.press("r"),
+    );
+    await expectImgColor(page.locator('.review-inspector img[alt="Head shot.png"]'), GREEN);
+    await page.keyboard.press("Escape");
+
+    await card("a.ts")
+      .getByRole("button", { name: /open file/i })
+      .click();
+    await waitForCode(page, ".review-inspector diffs-container");
+    expect(await allText()).toContain("VERSION_TWO");
+    activeSite = site3;
+    await triggerRefresh(["/api/review.json", "/api/files/new/a.ts.json"], () =>
+      page.keyboard.press("r"),
+    );
+    await expect.poll(allText).toContain("VERSION_THREE");
+    await waitForCode(page, ".review-inspector diffs-container");
+  } finally {
+    await new Promise<void>((resolve) => {
+      server.close(() => resolve());
+      server.closeAllConnections();
+    });
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 function imageCard(page: Page, path: string): Locator {

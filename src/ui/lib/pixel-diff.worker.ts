@@ -2,8 +2,8 @@ import { diffRgba } from "../../schema/image.ts";
 
 /** The image files as the page loaded them, so the worker does not fetch them again. */
 export type PixelDiffInput = {
-  oldImage: { url: string; file: Blob };
-  newImage: { url: string; file: Blob };
+  oldImage: { src: string; file: Blob };
+  newImage: { src: string; file: Blob };
   width: number;
   height: number;
 };

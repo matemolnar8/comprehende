@@ -30,6 +30,7 @@ type Want = { rank: number; seq: number };
 type Entry = {
   url: string;
   state: ImageState;
+  stale: boolean;
   wants: Set<Want>;
   listeners: Set<() => void>;
   loading?: { abort: AbortController; rank: number };
@@ -48,7 +49,7 @@ let scheduled = false;
 const entryFor = (url: string): Entry => {
   let entry = entries.get(url);
   if (!entry) {
-    entry = { url, state: undefined, wants: new Set(), listeners: new Set() };
+    entry = { url, state: undefined, stale: false, wants: new Set(), listeners: new Set() };
     entries.set(url, entry);
   }
   return entry;
@@ -63,6 +64,36 @@ const schedule = () => {
     pumpImages();
   });
 };
+
+/** Marks cached images stale and clears pixel diffs so active views revalidate against the host. */
+export function invalidateImages(): void {
+  diffQueue.length = 0;
+  for (const result of diffCache.values()) result.bitmap.close();
+  diffCache.clear();
+
+  const toRevoke: string[] = [];
+  for (const [url, entry] of entries) {
+    entry.loading?.abort.abort();
+    entry.loading = undefined;
+    if (entry.wants.size === 0 && entry.listeners.size === 0) {
+      if (typeof entry.state === "object") toRevoke.push(entry.state.src);
+      entries.delete(url);
+    } else {
+      // Keep loaded pixels visible while revalidating so Refresh does not blank or collapse images.
+      if (entry.state === "error") {
+        entry.state = undefined;
+        for (const listener of entry.listeners) listener();
+      }
+      entry.stale = true;
+    }
+  }
+  if (toRevoke.length > 0) {
+    setTimeout(() => {
+      for (const src of toRevoke) URL.revokeObjectURL(src);
+    }, 0);
+  }
+  schedule();
+}
 
 export function useImage(url: string | undefined, priority: Priority): ImageState {
   const subscribe = useCallback(
@@ -109,7 +140,7 @@ function pumpImages(): void {
       if (entry.state === "error") entry.state = undefined;
       continue;
     }
-    if (entry.state === undefined) active.push({ entry, ...best });
+    if (entry.state === undefined || entry.stale) active.push({ entry, ...best });
   }
   // Oldest first: page order on the first render, and while a scroll runs, the cards that came
   // into range first, which are the closest to the screen.
@@ -136,9 +167,14 @@ function pumpImages(): void {
     const loading = { abort, rank: top };
     entry.loading = loading;
     const settle = (state: ImageState) => {
+      const previous = entry.state;
       entry.loading = undefined;
+      entry.stale = false;
       entry.state = state;
       for (const listener of entry.listeners) listener();
+      if (typeof previous === "object" && previous !== state) {
+        setTimeout(() => URL.revokeObjectURL(previous.src), 0);
+      }
       schedule();
     };
     loadImage(entry.url, abort.signal).then(
@@ -149,16 +185,29 @@ function pumpImages(): void {
           URL.revokeObjectURL(image.src);
         }
       },
-      () => {
-        if (entry.loading === loading) settle("error");
+      (cause: unknown) => {
+        if (entry.loading !== loading) return;
+        // Keep a loaded image visible on transient revalidation failures; still surface 404 when gone.
+        if (typeof entry.state === "object" && !(cause instanceof MissingImageError)) {
+          entry.loading = undefined;
+          entry.stale = false;
+          schedule();
+          return;
+        }
+        settle("error");
       },
     );
   }
 }
 
+class MissingImageError extends Error {}
+
 async function loadImage(url: string, signal: AbortSignal): Promise<LoadedImage> {
-  const res = await fetch(url, { signal });
-  if (!res.ok) throw new Error(`image ${res.status}`);
+  const res = await fetch(url, { signal, cache: "no-cache" });
+  if (!res.ok) {
+    if (res.status === 404) throw new MissingImageError(`image ${res.status}`);
+    throw new Error(`image ${res.status}`);
+  }
   const file = await res.blob();
   const src = URL.createObjectURL(file);
   try {
@@ -178,11 +227,11 @@ async function loadImage(url: string, signal: AbortSignal): Promise<LoadedImage>
 // One and a half screens above and below, so pixels are ready before a card scrolls in.
 const NEAR_MARGIN = "150% 0px";
 
-export function useViewportPriority(ref: RefObject<Element | null>): Priority {
+export function useViewportPriority(target: RefObject<Element | null> | Element | null): Priority {
   const [visible, setVisible] = useState(false);
   const [near, setNear] = useState(false);
   useEffect(() => {
-    const node = ref.current;
+    const node = target !== null && "current" in target ? target.current : target;
     if (node === null) return;
     // The margin only grows the root, and a scroll container clips what lies past its edge.
     let root: Element | null = null;
@@ -207,7 +256,7 @@ export function useViewportPriority(ref: RefObject<Element | null>): Priority {
     return () => {
       for (const observer of observers) observer.disconnect();
     };
-  }, [ref]);
+  }, [target]);
   if (visible) return "visible";
   return near ? "near" : "background";
 }
@@ -293,7 +342,8 @@ export function queuePixelDiff(
   input: PixelDiffInput,
   done: (result: PixelDiffResult | null) => void,
 ): { cancel: () => void } {
-  const key = `${input.oldImage.url}\n${input.newImage.url}\n${input.width}x${input.height}`;
+  // Key by the per-load object URLs so a diff computed against a stale blob cannot match reloaded bytes.
+  const key = `${input.oldImage.src}\n${input.newImage.src}\n${input.width}x${input.height}`;
   const kept = takeKept(key);
   if (kept !== undefined) {
     done(kept);

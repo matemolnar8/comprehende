@@ -27,6 +27,7 @@ import {
 } from "../PierreDiff.tsx";
 import type { LetteredNote } from "../lib/focus.ts";
 import type { GroupFile } from "../lib/group-files.ts";
+import { useImage, useViewportPriority } from "../lib/image-loader.ts";
 import {
   cellPins,
   codeLineSpan,
@@ -103,6 +104,7 @@ function markdownRowsJob(job: MarkdownJob): Promise<MdRow[] | null> {
 function useRowsJob<K>(
   key: K | undefined,
   load: (input: K) => Promise<MdRow[] | null>,
+  keepPrevious = false,
 ): MdRow[] | null | undefined {
   const [loaded, setLoaded] = useState<{ key: K; rows: MdRow[] | null }>();
   useEffect(() => {
@@ -115,24 +117,30 @@ function useRowsJob<K>(
       cancelled = true;
     };
   }, [key]);
-  return loaded !== undefined && loaded.key === key ? loaded.rows : undefined;
+  if (key === undefined || loaded === undefined) return undefined;
+  if (loaded.key === key) return loaded.rows;
+  return keepPrevious ? loaded.rows : undefined;
 }
 
 export const useMarkdownRows = (file: GroupFile, active: boolean) =>
-  useRowsJob(active ? file : undefined, (target) => {
-    const loadSide = (name: FileSide, missingStatus: GroupFile["status"]) =>
-      target.status === missingStatus
-        ? Promise.resolve(undefined)
-        : fetchFile(target.path, name).then((response) => response.content);
-    return Promise.all([loadSide("old", "added"), loadSide("new", "deleted")])
-      .then(([oldText, newText]) =>
-        markdownRowsJob({ kind: "diff", old: oldText, new: newText, hunks: target.hunks }),
-      )
-      .catch((cause: unknown) => {
-        console.error(cause);
-        return null;
-      });
-  });
+  useRowsJob(
+    active ? file : undefined,
+    (target) => {
+      const loadSide = (name: FileSide, missingStatus: GroupFile["status"]) =>
+        target.status === missingStatus
+          ? Promise.resolve(undefined)
+          : fetchFile(target.path, name).then((response) => response.content);
+      return Promise.all([loadSide("old", "added"), loadSide("new", "deleted")])
+        .then(([oldText, newText]) =>
+          markdownRowsJob({ kind: "diff", old: oldText, new: newText, hunks: target.hunks }),
+        )
+        .catch((cause: unknown) => {
+          console.error(cause);
+          return null;
+        });
+    },
+    true,
+  );
 
 export const useMarkdownFileRows = (source: string | undefined) =>
   useRowsJob(source, (text) => markdownRowsJob({ kind: "file", source: text }));
@@ -1139,6 +1147,13 @@ function Link({ href = "", children }: { href?: string; children?: ReactNode }) 
   );
 }
 
+function cssDimension(value: number | string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value === "number") return `${value}px`;
+  const trimmed = value.trim();
+  return /^\d+(\.\d+)?$/.test(trimmed) ? `${trimmed}px` : trimmed || undefined;
+}
+
 function Picture(props: {
   src?: string;
   alt?: string;
@@ -1158,7 +1173,10 @@ function Picture(props: {
   }, [origin, props.src]);
   // The address that failed, not a flag: another image can take this place in the tree.
   const [failed, setFailed] = useState<string>();
-  if (!target || failed === target.url) {
+  const [slotNode, setSlotNode] = useState<HTMLElement | null>(null);
+  const priority = useViewportPriority(slotNode);
+  const repoImage = useImage(target?.path !== undefined ? target.url : undefined, priority);
+  if (!target || failed === target.url || repoImage === "error") {
     const reason = target?.path
       ? `The repository has no image at ${target.path} on this side of the change.`
       : `This image did not load: ${props.src ?? "it has no address"}.`;
@@ -1170,9 +1188,22 @@ function Picture(props: {
       </Unopened>
     );
   }
+  if (target.path !== undefined && repoImage === undefined) {
+    return (
+      <span
+        ref={setSlotNode}
+        aria-hidden
+        className="inline-block"
+        style={{ width: cssDimension(props.width), height: cssDimension(props.height) }}
+      />
+    );
+  }
+  const src =
+    target.path !== undefined && typeof repoImage === "object" ? repoImage.src : target.url;
   return (
     <img
-      src={target.url}
+      ref={target.path !== undefined ? setSlotNode : undefined}
+      src={src}
       alt={props.alt ?? ""}
       title={props.title}
       width={props.width}

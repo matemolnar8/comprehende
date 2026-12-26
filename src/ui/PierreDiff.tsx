@@ -517,7 +517,7 @@ export const PierreFile = memo(function PierreFile({
     () => ({
       name: path,
       contents,
-      cacheKey: `${path}:${contents.length}:${contents.slice(0, 32)}:${annotations?.length ?? 0}`,
+      cacheKey: `${path}:${patchKey(contents)}:${annotations?.length ?? 0}`,
     }),
     [annotations?.length, contents, path],
   );
@@ -571,6 +571,8 @@ export function PierreFileDiff(props: {
   focusCommentId?: string;
   /** A new file. Its lines keep the green gutter but drop the green line wash. */
   added?: boolean;
+  /** Bumped on in-app Refresh so full-file hydration revalidates even when the patch is unchanged. */
+  refreshId?: number;
 }) {
   const {
     path,
@@ -589,6 +591,7 @@ export function PierreFileDiff(props: {
     notes,
     focusCommentId,
     added = false,
+    refreshId,
   } = props;
   const { resolved } = useTheme();
   const parsed = useMemo(() => {
@@ -623,7 +626,7 @@ export function PierreFileDiff(props: {
     return () => {
       cancelled = true;
     };
-  }, [parsed, hydrate]);
+  }, [parsed, hydrate, refreshId]);
 
   const rendered = fileDiff !== undefined;
   useEffect(() => {

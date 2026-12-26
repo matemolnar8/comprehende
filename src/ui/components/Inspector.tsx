@@ -17,6 +17,7 @@ import { Kbd } from "@/components/ui/kbd.tsx";
 import { Segmented, SegmentedItem } from "@/components/ui/segmented.tsx";
 import { Separator } from "@/components/ui/separator.tsx";
 import { Tip } from "@/components/ui/tooltip.tsx";
+import { useImage } from "../lib/image-loader.ts";
 import { useReview } from "../lib/review-ctx.tsx";
 import { useMarkdownView } from "../lib/theme.ts";
 import { waitCopy } from "../lib/wait.ts";
@@ -24,7 +25,7 @@ import { MarkdownFile, MarkdownViewControl, useMarkdownFileRows } from "./Markdo
 import { WaitMark } from "./WaitMark.tsx";
 
 export function Inspector() {
-  const { meta, inspector, wrap, setInspector, onCloseInspector: onClose } = useReview();
+  const { meta, inspector, wrap, refreshId, setInspector, onCloseInspector: onClose } = useReview();
   const rangeShas = useMemo(
     () => new Set(meta.commits.map((commit) => commit.sha)),
     [meta.commits],
@@ -37,6 +38,21 @@ export function Inspector() {
   const [loading, setLoading] = useState(true);
   const [gutterWidth, setGutterWidth] = useState(0);
   const image = inspector !== null && isImagePath(inspector.path);
+  const imageUrl =
+    image && inspector !== null
+      ? resourceHref({ kind: "image", path: inspector.path, side: inspector.side })
+      : undefined;
+  const imageState = useImage(imageUrl, "visible");
+  const fileMeta =
+    inspector === null
+      ? undefined
+      : (meta.files.find((entry) => entry.path === inspector.path) ??
+        meta.files.find((entry) => entry.oldPath === inspector.path));
+  const imageLoading = image && imageState === undefined;
+  const imageError =
+    image && imageState === "error" ? inspectorImageError(inspector.side, fileMeta) : null;
+  const busy = image ? imageLoading : loading;
+  const activeError = image ? imageError : error;
   const markdown =
     inspector !== null && !image && inspector.mode === "file" && isMarkdownPath(inspector.path);
   const markdownView = useMarkdownView();
@@ -100,9 +116,6 @@ export function Inspector() {
         : fetchBlame(inspector.path, inspector.side).then((payload) => {
             if (!cancelled) setBlame(payload.lines);
           });
-    const fileMeta =
-      meta.files.find((entry) => entry.path === inspector.path) ??
-      meta.files.find((entry) => entry.oldPath === inspector.path);
     void req
       .catch((cause: unknown) => {
         if (!cancelled) setError(inspectorErrorMessage(cause, inspector, fileMeta));
@@ -113,7 +126,7 @@ export function Inspector() {
     return () => {
       cancelled = true;
     };
-  }, [image, inspector, meta.files]);
+  }, [fileMeta, image, inspector, refreshId]);
 
   if (inspector === null) return null;
   const sep = (
@@ -124,7 +137,7 @@ export function Inspector() {
   );
 
   return (
-    <div className="review-inspector flex h-full min-h-0 flex-col" aria-busy={loading}>
+    <div className="review-inspector flex h-full min-h-0 flex-col" aria-busy={busy}>
       <div className="flex flex-wrap items-center gap-3 px-4 pt-3 pb-3 min-[800px]:px-8 min-[800px]:pt-6 min-[800px]:pb-4">
         <Tip
           label={
@@ -192,16 +205,18 @@ export function Inspector() {
           ) : null}
         </div>
       </div>
-      {error !== null ? <p className="px-4 text-warn min-[800px]:px-8">{error}</p> : null}
-      {loading && error === null && !image ? (
+      {activeError !== null ? (
+        <p className="px-4 text-warn min-[800px]:px-8">{activeError}</p>
+      ) : null}
+      {busy && activeError === null ? (
         <div className="px-4 pt-2 min-[800px]:px-8">
-          <WaitMark label={inspector.mode === "file" ? waitCopy.file : waitCopy.blame} />
+          <WaitMark label={image || inspector.mode === "file" ? waitCopy.file : waitCopy.blame} />
         </div>
       ) : null}
-      {image ? (
+      {image && typeof imageState === "object" ? (
         <div className="min-h-0 flex-1 overflow-auto px-4 pb-8 min-[800px]:px-8">
           <img
-            src={resourceHref({ kind: "image", path: inspector.path, side: inspector.side })}
+            src={imageState.src}
             alt={`${inspector.side === "old" ? "Base" : "Head"} ${inspector.path}`}
             className="h-auto max-w-full rounded-lg border border-border bg-[var(--diff-canvas)]"
           />
@@ -284,6 +299,15 @@ const Control = ({ caption, children }: { caption: string; children: ReactNode }
     {children}
   </div>
 );
+
+function inspectorImageError(
+  side: "old" | "new",
+  file: { status: FileStatus } | undefined,
+): string {
+  if (file?.status === "added" && side === "old") return "This file did not exist at base.";
+  if (file?.status === "deleted" && side === "new") return "This file did not exist at head.";
+  return "Could not load this image.";
+}
 
 function inspectorErrorMessage(
   cause: unknown,
