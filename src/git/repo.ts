@@ -1,9 +1,9 @@
 import { basename as nodeBasename, dirname, isAbsolute, resolve, sep } from "node:path";
-import { assertSafePath, isSafePath } from "../api/paths.ts";
+import { assertSafePath } from "../api/paths.ts";
 import { basename as posixBasename } from "../schema/types.ts";
 import { git, gitOk } from "./exec.ts";
 
-export { assertSafePath, isSafePath };
+export { assertSafePath };
 
 export type PinnedRange = {
   baseRef: string;
@@ -39,11 +39,6 @@ export async function assertWorkTree(cwd: string): Promise<void> {
 async function resolveVerifiedCommit(cwd: string, ref: string): Promise<string> {
   const stdout = await git(cwd, ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`]);
   return stdout.trim();
-}
-
-export async function resolveCommit(cwd: string, ref: string): Promise<string> {
-  assertSafeRef(ref);
-  return resolveVerifiedCommit(cwd, ref);
 }
 
 /** Validate both refs before spawning git so one unsafe ref rejects with zero git calls. */

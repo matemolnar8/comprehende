@@ -11,8 +11,6 @@ import { formatStoredHunkRef } from "../schema/identity.ts";
 import { isLockfilePath } from "../schema/lockfile.ts";
 import type { DiffFile, FileStatus } from "../schema/types.ts";
 
-export { bucketShowsFileCount, DIFF_BUCKET_LABELS, type DiffBucketKind, type DiffBucketStat };
-
 export type DigestKind = "logic" | "test" | "docs" | "generated" | "rename" | "copy" | "move";
 
 export type DigestHunk = {
@@ -303,7 +301,7 @@ export const isMechanicalFile = (file: Pick<DigestFile, "kind" | "replaces" | "r
   !file.replacedBy;
 
 /** Collapse deterministic digest kinds into human-scannable buckets. */
-export function fileBucket(
+function fileBucket(
   file: Pick<DigestFile, "path" | "kind" | "replaces" | "replacedBy">,
 ): DiffBucketKind {
   if (isLockfilePath(file.path) || isMechanicalFile(file)) return "mechanical";

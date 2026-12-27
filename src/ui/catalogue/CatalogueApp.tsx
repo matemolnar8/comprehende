@@ -84,7 +84,6 @@ export function CatalogueApp() {
   const sources = useMemo(
     () => ({
       byId: new Map(),
-      staleIds: new Set<string>(),
       onCite: () => {},
       onOpenSource: () => {},
       selectionForSource: () => ({ kind: "overview" as const }),

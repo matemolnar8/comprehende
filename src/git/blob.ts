@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { imageMediaType, LFS_POINTER_VERSION } from "../schema/image.ts";
-import { git, gitBuffer, gitBufferWithInput, GitError, gitOk, MAX_BUFFER } from "./exec.ts";
+import { git, gitBuffer, gitBufferWithInput, GitError, MAX_BUFFER } from "./exec.ts";
 import { assertSafePath, assertSafeRef, gitCommonDir } from "./repo.ts";
 
 export type BlobSpec = { ref: string; path: string };
@@ -34,12 +34,6 @@ export async function readBlob(cwd: string, ref: string, path: string): Promise<
 export async function showFile(cwd: string, ref: string, path: string): Promise<string> {
   const bytes = await readBlob(cwd, ref, path);
   return bytes.toString("utf8");
-}
-
-export async function fileExistsAt(cwd: string, ref: string, path: string): Promise<boolean> {
-  assertSafeRef(ref);
-  assertSafePath(path);
-  return gitOk(cwd, ["cat-file", "-e", `${ref}:${path}`]);
 }
 
 export function parseLfsPointer(bytes: Uint8Array): LfsPointer | undefined {
@@ -78,10 +72,6 @@ export async function resolveImageBlob(
   const object = await readLfsObject(cwd, pointer, commonDir);
   if (!object) return { ok: false, oid: pointer.oid };
   return { ok: true, bytes: object, mediaType: imageMediaType(path), lfs: true };
-}
-
-export async function readImageBlob(cwd: string, ref: string, path: string): Promise<ImageBlob> {
-  return resolveImageBlob(cwd, path, await readBlob(cwd, ref, path));
 }
 
 /**

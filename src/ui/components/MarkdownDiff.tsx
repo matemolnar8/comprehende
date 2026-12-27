@@ -951,7 +951,6 @@ function TableDiff({
                   <Fragment key={row.index}>
                     <tr
                       className="group/md-row"
-                      data-md-side={side}
                       data-md-row-lines={lineAttr}
                       data-md-selected={selected ? "" : undefined}
                     >
@@ -1072,7 +1071,6 @@ function LineCommentButton({
     <Tip label={`${label} (Shift+click for range)`}>
       <button
         type="button"
-        data-md-comment-btn=""
         aria-label={label}
         onClick={(event) => onClick(event.shiftKey)}
         className={cn(

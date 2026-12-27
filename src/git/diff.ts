@@ -45,7 +45,7 @@ const diffCache = new Map<string, Promise<readonly DiffFile[]>>();
 
 export type ReadDiffOptions = { moved?: boolean; generated?: boolean };
 
-export type NameStatusEntry = {
+type NameStatusEntry = {
   status: FileStatus;
   path: string;
   oldPath?: string;
@@ -55,7 +55,7 @@ export type NameStatusEntry = {
   copy?: boolean;
 };
 
-export type NumstatEntry = {
+type NumstatEntry = {
   path: string;
   oldPath?: string;
   added: number | null;
@@ -66,10 +66,7 @@ export type NumstatEntry = {
  * Reads the C-style quoted path that starts at `text[start]`, as git writes it for names with `"`,
  * a backslash, or control characters. Octal escapes are raw bytes, so `\303\251` is UTF-8 "é".
  */
-export function readQuotedGitPath(
-  text: string,
-  start = 0,
-): { path: string; end: number } | undefined {
+function readQuotedGitPath(text: string, start = 0): { path: string; end: number } | undefined {
   if (text[start] !== '"') return undefined;
   const bytes: number[] = [];
 

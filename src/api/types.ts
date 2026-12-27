@@ -1,4 +1,4 @@
-import type { DiffBucketKind, DiffBucketStat } from "../schema/hunk-meta.ts";
+import type { DiffBucketStat } from "../schema/hunk-meta.ts";
 import type { Theme } from "../schema/theme.ts";
 import type {
   Attention,
@@ -27,8 +27,6 @@ export class ApiError extends Error {
 /** Single home for the git side union. SourceSide in schema is the same fact. */
 export type FileSide = SourceSide;
 export type FileKind = "text" | "image" | "lockfile";
-export type ApiDiffBucketKind = DiffBucketKind;
-export type ApiDiffBucket = DiffBucketStat;
 
 /** Hunk group ids outside the review document. The UI fetches them with the same hunks endpoint. */
 export const REVIEW_BUCKETS = {
@@ -188,7 +186,7 @@ export type ApiReview = {
     /** Canonical hunk keys (`hunkKey`) owned by this group, grouped by head path. */
     fileHunks: Record<string, string[]>;
   }[];
-  buckets: ApiDiffBucket[];
+  buckets: DiffBucketStat[];
   unassigned: { hunkCount: number; files: string[]; fileHunks: Record<string, string[]> };
   lockfiles: { fileCount: number; files: string[] };
   stale: ReviewHunkRef[];

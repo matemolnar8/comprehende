@@ -7,9 +7,8 @@ import type {
   PixelDiffResult,
 } from "./pixel-diff.worker.ts";
 
-export type { PixelDiffResult };
 /** How much a card wants its images: on the screen, close to it, or some time later. */
-export type Priority = "visible" | "near" | "background";
+type Priority = "visible" | "near" | "background";
 /** Fit grows or shrinks the image to the card. Actual shows each source pixel as one CSS pixel. */
 export type ImageZoom = "fit" | "actual";
 export type ImageStageSize = { width: number; height: number; scale: number };
@@ -32,7 +31,7 @@ type Entry = {
   state: ImageState;
   wants: Set<Want>;
   listeners: Set<() => void>;
-  loading?: { abort: AbortController; rank: number };
+  loading?: { abort: AbortController };
 };
 
 // A link fills faster with a few images at once than with many: each one arrives sooner, and the
@@ -133,7 +132,7 @@ function pumpImages(): void {
   for (const entry of keep) {
     if (entry.loading) continue;
     const abort = new AbortController();
-    const loading = { abort, rank: top };
+    const loading = { abort };
     entry.loading = loading;
     const settle = (state: ImageState) => {
       entry.loading = undefined;

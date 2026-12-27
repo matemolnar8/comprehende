@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, it } from "vite-plus/test";
@@ -19,7 +19,6 @@ describe("listCommits", () => {
   it("keeps a multiline body and does not treat it as a second commit", async () => {
     const root = await mkdtemp(join(tmpdir(), "comprehende-log-"));
     roots.push(root);
-    await mkdir(root, { recursive: true });
     await git(root, ["init", "-b", "main"]);
     await git(root, ["config", "user.email", "comprehende@example.com"]);
     await git(root, ["config", "user.name", "Comprehende Fixture"]);
@@ -53,7 +52,6 @@ describe("listCommits", () => {
   it("returns an empty list when the range has no commits", async () => {
     const root = await mkdtemp(join(tmpdir(), "comprehende-log-empty-"));
     roots.push(root);
-    await mkdir(root, { recursive: true });
     await git(root, ["init", "-b", "main"]);
     await git(root, ["config", "user.email", "comprehende@example.com"]);
     await git(root, ["config", "user.name", "Comprehende Fixture"]);

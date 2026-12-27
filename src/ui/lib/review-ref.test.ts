@@ -18,25 +18,22 @@ describe("looksLikeSha", () => {
 });
 
 describe("reviewRef", () => {
-  it("shortens a sha ref and copies the full sha", () => {
+  it("copies the full sha for a sha ref", () => {
     assert.deepEqual(reviewRef(sha, sha), {
-      display: "4657d0f",
       copy: sha,
       tooltip: sha,
     });
   });
 
-  it("shortens an abbreviated sha to the resolved short sha", () => {
+  it("resolves an abbreviated sha to the full sha", () => {
     assert.deepEqual(reviewRef("4657d0f3", sha), {
-      display: "4657d0f",
       copy: sha,
       tooltip: sha,
     });
   });
 
-  it("keeps a named ref and puts the sha in the tooltip", () => {
+  it("puts a named ref and its sha in the tooltip", () => {
     assert.deepEqual(reviewRef("main", sha), {
-      display: "main",
       copy: sha,
       tooltip: `main · ${sha}`,
     });

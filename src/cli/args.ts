@@ -60,13 +60,6 @@ export type CliRequest =
 
 export const DEFAULT_PORT = 4567;
 
-export class ArgError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "ArgError";
-  }
-}
-
 const FLAG_HELP: Record<FlagName, readonly [usage: string, description: string]> = {
   base: ["--base <ref>", "Base ref (default: origin/HEAD, else main, master, or trunk)"],
   head: ["--head <ref>", "Head ref (default: HEAD)"],
@@ -252,7 +245,7 @@ function parseFlags(command: CommandName, args: readonly string[]): ParsedFlags 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i] ?? "";
     if (!arg.startsWith("--")) {
-      throw new ArgError(`Unexpected argument: ${arg}\n\n${USAGE}`);
+      throw new Error(`Unexpected argument: ${arg}\n\n${USAGE}`);
     }
 
     const equalsIndex = arg.indexOf("=");
@@ -263,18 +256,18 @@ function parseFlags(command: CommandName, args: readonly string[]): ParsedFlags 
         acceptedFlags.length > 0
           ? acceptedFlags.map((flag) => `--${flag}`).join(", ")
           : "no options";
-      throw new ArgError(`${command} does not take --${flagName}. It takes ${allowed}.`);
+      throw new Error(`${command} does not take --${flagName}. It takes ${allowed}.`);
     }
 
     if (flagName === "open" || flagName === "digest") {
-      if (equalsIndex !== -1) throw new ArgError(`--${flagName} takes no value`);
+      if (equalsIndex !== -1) throw new Error(`--${flagName} takes no value`);
       booleans.add(flagName);
       continue;
     }
 
     const flagValue = equalsIndex === -1 ? args[++i] : arg.slice(equalsIndex + 1);
     if (!flagValue || (equalsIndex === -1 && flagValue.startsWith("-"))) {
-      throw new ArgError(`--${flagName} requires a value`);
+      throw new Error(`--${flagName} requires a value`);
     }
 
     if (flagName === "hunk") {
@@ -283,7 +276,7 @@ function parseFlags(command: CommandName, args: readonly string[]): ParsedFlags 
       targets.push({ kind: "file", path: flagValue });
     } else if (values.has(flagName)) {
       // Reject repeated single-value flags instead of silently keeping only the last value.
-      throw new ArgError(
+      throw new Error(
         `--${flagName} given more than once. Give one --${flagName} per ${command} call.`,
       );
     } else {
@@ -297,7 +290,7 @@ function parseFlags(command: CommandName, args: readonly string[]): ParsedFlags 
 function parsePort(rawPort: string | undefined): number {
   const port = Number(rawPort ?? DEFAULT_PORT);
   if (!Number.isInteger(port) || port < 0) {
-    throw new ArgError("--port must be a non-negative integer");
+    throw new Error("--port must be a non-negative integer");
   }
   return port;
 }
@@ -309,17 +302,17 @@ function parseShowRequest(
   const rawBatch = values.get("batch");
   const batch = rawBatch === undefined ? undefined : Number(rawBatch);
   if (batch !== undefined && (!Number.isInteger(batch) || batch < 1)) {
-    throw new ArgError("--batch must be a positive integer");
+    throw new Error("--batch must be a positive integer");
   }
 
   const [firstTarget, ...restTargets] = targets;
   if (batch !== undefined && firstTarget !== undefined) {
-    throw new ArgError("--batch cannot be combined with --hunk or --file.");
+    throw new Error("--batch cannot be combined with --hunk or --file.");
   }
   if (batch !== undefined) return { kind: "batch", batch };
   if (firstTarget !== undefined) return { kind: "targets", targets: [firstTarget, ...restTargets] };
 
-  throw new ArgError("show needs --batch <n>, --hunk <ref>, or --file <path>");
+  throw new Error("show needs --batch <n>, --hunk <ref>, or --file <path>");
 }
 
 function parseCommand(command: CommandName, cwd: string, args: string[]): CommandRequest {

@@ -37,7 +37,6 @@ export function evalReportHtml(summary: RunSummary): string {
   --card: #ffffff;
   --ok: #1a7f37;
   --fail: #cf222e;
-  --warn: #9a6700;
   --mono: ui-monospace, "IBM Plex Mono", "SF Mono", Menlo, monospace;
   --sans: ui-sans-serif, "IBM Plex Sans", system-ui, sans-serif;
 }

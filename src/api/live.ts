@@ -56,8 +56,8 @@ import {
   type FileSide,
 } from "./types.ts";
 
-export type JsonSnapshot = { encoding: "json"; body: unknown };
-export type BytesSnapshot = { encoding: "bytes"; mediaType: string; body: Uint8Array };
+type JsonSnapshot = { encoding: "json"; body: unknown };
+type BytesSnapshot = { encoding: "bytes"; mediaType: string; body: Uint8Array };
 export type Snapshot = JsonSnapshot | BytesSnapshot;
 
 /** Optional per-export cache of pre-loaded blobs and shared derived values. */
@@ -67,7 +67,7 @@ export type RenderCache = {
   commonDir?: Promise<string>;
 };
 
-export type CodeChanges = {
+type CodeChanges = {
   delta: HunkDelta;
   /** Live hunks of each current group. */
   groups: ReadonlyMap<string, readonly LiveHunk[]>;
@@ -462,7 +462,7 @@ async function readCachedBlob(
   return readBlob(cwd, ref, path);
 }
 
-export async function filePayload(
+async function filePayload(
   ctx: ReviewContext,
   path: string,
   side: FileSide,
@@ -483,11 +483,7 @@ export async function filePayload(
   }
 }
 
-export async function blamePayload(
-  ctx: ReviewContext,
-  path: string,
-  side: FileSide,
-): Promise<ApiBlame> {
+async function blamePayload(ctx: ReviewContext, path: string, side: FileSide): Promise<ApiBlame> {
   const { ref, path: resolvedPath } = resolveSide(ctx, path, side, true);
   try {
     const lines = await blameFile(ctx.cwd, ref, resolvedPath);
@@ -497,7 +493,7 @@ export async function blamePayload(
   }
 }
 
-export async function imagePayload(
+async function imagePayload(
   ctx: ReviewContext,
   path: string,
   side: FileSide,

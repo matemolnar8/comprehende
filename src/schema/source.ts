@@ -1,5 +1,11 @@
 import { groupsHoldingPath } from "./identity.ts";
-import type { LinePinnedSource, ReviewDocument, ReviewGroup, Source } from "./types.ts";
+import type {
+  LinePinnedSource,
+  ReviewDocument,
+  ReviewGroup,
+  Source,
+  StoredReviewDocument,
+} from "./types.ts";
 
 export const SOURCE_HREF_PREFIX = "source:";
 const SOURCE_LINK_RE = /\]\(\s*source:([^)\s]+)(?:\s+"[^"]*")?\s*\)/g;
@@ -131,7 +137,7 @@ export function textLineCount(content: string): number {
 
 export type CitationRef = { where: string; id: string };
 
-export function documentCitationRefs(doc: ReviewDocument): CitationRef[] {
+export function documentCitationRefs(doc: ReviewDocument | StoredReviewDocument): CitationRef[] {
   const refs: CitationRef[] = [];
   const collect = (where: string, text: string | undefined) => {
     if (text === undefined) return;
@@ -166,7 +172,7 @@ export function documentCitationRefs(doc: ReviewDocument): CitationRef[] {
   return refs;
 }
 
-export function sourceCitationErrors(doc: ReviewDocument): string[] {
+export function sourceCitationErrors(doc: ReviewDocument | StoredReviewDocument): string[] {
   const known = new Set((doc.sources ?? []).map((source) => source.id));
   const seen = new Set<string>();
   const errors: string[] = [];

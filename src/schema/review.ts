@@ -120,7 +120,7 @@ const prCommentSourceSchema = strictObject({
   }
 });
 
-export const sourceSchema = z
+const sourceSchema = z
   .discriminatedUnion("kind", [linkedSourceSchema, transcriptSourceSchema, prCommentSourceSchema])
   .meta({ id: "source" });
 
@@ -133,7 +133,7 @@ const attentionSchema = strictObject({
 
 const questionsError = `must be an array of at most ${QUESTIONS_MAX} non-empty strings`;
 
-export const focusSchema = strictObject({
+const focusSchema = strictObject({
   path: nonEmptyString("Git path of a file this group covers."),
   side: lineSide,
   start: lineNumber("First line, 1-based."),
@@ -148,14 +148,14 @@ export const focusSchema = strictObject({
   }
 });
 
-export const noteSchema = strictObject({
+const noteSchema = strictObject({
   path: nonEmptyString("Git path of a file this group covers."),
   side: lineSide,
   line: lineNumber("1-based line inside a hunk this group covers."),
   body: nonEmptyString("What the code alone does not say."),
 });
 
-export const fileNotesSchema = z.record(nonEmptyString(), nonEmptyString(), {
+const fileNotesSchema = z.record(nonEmptyString(), nonEmptyString(), {
   error: "must be an object of strings",
 });
 
@@ -323,14 +323,7 @@ function validateDocumentRelations(
   }
   checkDependencyCycles(ctx, depsByGroup);
 
-  const normalizedDoc: ReviewDocument = {
-    ...doc,
-    groups: doc.groups.map(({ lookFor: _lookFor, ...group }) => ({
-      ...group,
-      hunkRefs: group.hunkRefs.map(parseStoredHunkRef),
-    })),
-  };
-  for (const error of sourceCitationErrors(normalizedDoc)) {
+  for (const error of sourceCitationErrors(doc)) {
     addIssue(ctx, error);
   }
 
@@ -350,7 +343,7 @@ function validateDocumentRelations(
   }
 }
 
-export const reviewDocumentSchema = storedDocumentObject
+const reviewDocumentSchema = storedDocumentObject
   .check(validateDocumentRelations)
   .transform((doc) => ({
     ...doc,
@@ -362,13 +355,10 @@ export const reviewDocumentSchema = storedDocumentObject
   }));
 
 export type { HunkRef, ReviewHunkRef } from "./identity.ts";
-export type GroupSchemaKey = keyof z.input<typeof groupSchema>;
+type GroupSchemaKey = keyof z.input<typeof groupSchema>;
 export type ReviewSource = z.infer<typeof reviewSourceSchema>;
-export type LinkedSource = z.infer<typeof linkedSourceSchema>;
-export type TranscriptSource = z.infer<typeof transcriptSourceSchema>;
 export type PrCommentSource = z.infer<typeof prCommentSourceSchema>;
 export type Source = z.infer<typeof sourceSchema>;
-export type ReviewPart = z.infer<typeof reviewPartSchema>;
 export type ReviewDocument = z.infer<typeof reviewDocumentSchema>;
 /** The on-disk form: hunk refs as strings. */
 export type StoredReviewDocument = z.infer<typeof storedDocumentObject>;
@@ -399,9 +389,9 @@ export function reviewJsonSchema(): Record<string, unknown> {
 
 export const reviewJsonSchemaText = () => `${JSON.stringify(reviewJsonSchema(), null, 2)}\n`;
 
-export type ParseFailure = { ok: false; errors: string[] };
-export type ParseSuccess = { ok: true; document: ReviewDocument };
-export type ParseResult = ParseSuccess | ParseFailure;
+type ParseFailure = { ok: false; errors: string[] };
+type ParseSuccess = { ok: true; document: ReviewDocument };
+type ParseResult = ParseSuccess | ParseFailure;
 
 export type PartialDraftTarget = {
   title?: string;
@@ -409,8 +399,8 @@ export type PartialDraftTarget = {
   groups: readonly { id: string; summary?: string; why?: string }[];
 };
 
-export type PartialReviewForValidate = { document: ReviewDocument; draft: PartialDraftTarget };
-export type ValidateParseResult =
+type PartialReviewForValidate = { document: ReviewDocument; draft: PartialDraftTarget };
+type ValidateParseResult =
   | ParseSuccess
   | { ok: false; errors: string[]; partial?: PartialReviewForValidate };
 

@@ -1,4 +1,4 @@
-import { readFile, rm } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import * as z from "zod";
 import { fenceLanguage } from "./markdown.ts";
@@ -104,23 +104,4 @@ export async function unusedHighlighterChunkPaths(
     unusedPaths.add(`${absPath}.map`);
   }
   return unusedPaths;
-}
-
-/** Keeps the highlighters of the changed paths and of the code fences in changed Markdown. */
-export async function pruneUnusedHighlighterChunks(
-  outDir: string,
-  paths: readonly string[],
-  fences: readonly string[] = [],
-): Promise<string[]> {
-  const manifest = await loadManifest(join(outDir, SHIKI_LANGS_FILE));
-  if (!manifest) return [];
-
-  const removed = unusedHighlighterChunks(manifest, paths, fences);
-  await Promise.all(
-    removed.flatMap((chunk) => [
-      rm(join(outDir, chunk), { force: true }),
-      rm(join(outDir, `${chunk}.map`), { force: true }),
-    ]),
-  );
-  return removed;
 }

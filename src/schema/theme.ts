@@ -1,4 +1,4 @@
-import { converter, parse as parseColor, wcagContrast, wcagLuminance } from "culori";
+import { converter, parse as parseColor, wcagContrast } from "culori";
 import * as z from "zod";
 
 /** The UI colour variables a theme may set. Each one is a `--<token>` in `src/ui/styles.css`, in light and dark. */
@@ -230,10 +230,6 @@ const asCuloriRgb = (color: Pick<SrgbColor, "r" | "g" | "b">) => ({
   g: clamp01(color.g),
   b: clamp01(color.b),
 });
-
-export function relativeLuminance(color: Pick<SrgbColor, "r" | "g" | "b">): number {
-  return wcagLuminance(asCuloriRgb(color));
-}
 
 export function contrastRatio(fg: SrgbColor, bg: SrgbColor): number {
   const effectiveFg = fg.a < 1 ? compositeOver(fg, bg) : fg;

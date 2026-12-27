@@ -1,19 +1,10 @@
 import { basename } from "./types.ts";
 
-export const IMAGE_EXTENSIONS = [
-  "png",
-  "jpg",
-  "jpeg",
-  "gif",
-  "webp",
-  "bmp",
-  "avif",
-  "ico",
-] as const;
+const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "avif", "ico"] as const;
 
 export const LFS_POINTER_VERSION = "version https://git-lfs.github.com/spec/v1";
 
-export const IMAGE_MEDIA_TYPES: Record<(typeof IMAGE_EXTENSIONS)[number], string> = {
+const IMAGE_MEDIA_TYPES: Record<(typeof IMAGE_EXTENSIONS)[number], string> = {
   png: "image/png",
   jpg: "image/jpeg",
   jpeg: "image/jpeg",
@@ -24,7 +15,7 @@ export const IMAGE_MEDIA_TYPES: Record<(typeof IMAGE_EXTENSIONS)[number], string
   ico: "image/x-icon",
 };
 
-export function imageExtension(path: string): (typeof IMAGE_EXTENSIONS)[number] | undefined {
+function imageExtension(path: string): (typeof IMAGE_EXTENSIONS)[number] | undefined {
   const name = basename(path);
   const dot = name.lastIndexOf(".");
   if (dot <= 0) return undefined;
@@ -40,8 +31,7 @@ export function imageMediaType(path: string): string {
   return ext ? IMAGE_MEDIA_TYPES[ext] : "application/octet-stream";
 }
 
-export type PixelDiffStats = { pixels: Uint8ClampedArray; changed: number; total: number };
-export type PixelDiff = PixelDiffStats;
+type PixelDiffStats = { pixels: Uint8ClampedArray; changed: number; total: number };
 
 const UNCHANGED_KEEP = 0.35;
 const THRESHOLD = 8;

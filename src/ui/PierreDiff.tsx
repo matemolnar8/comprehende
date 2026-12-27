@@ -66,8 +66,7 @@ const PIERRE_UNSAFE_CSS = `
 [data-diffs-header],
 [data-diff],
 [data-file],
-[data-error-wrapper],
-[data-virtualizer-buffer] {
+[data-error-wrapper] {
   --diffs-header-font-family: var(--font-sans) !important;
   --diffs-font-family: var(--font-mono) !important;
   --diffs-font-size: var(--diff-font-size) !important;

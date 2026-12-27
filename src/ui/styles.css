@@ -134,7 +134,6 @@
 
 @media (max-width: 799px) {
   :root {
-    --diff-font-size: 13px;
     --diff-line-height: 19px;
   }
 }

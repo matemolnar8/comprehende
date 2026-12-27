@@ -2,10 +2,8 @@ import type { ComponentProps, ReactNode } from "react";
 import { ChevronDownIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge.tsx";
 import { CollapsibleTrigger } from "@/components/ui/collapsible.tsx";
-import { Kbd, KbdGroup } from "@/components/ui/kbd.tsx";
+import { Kbd } from "@/components/ui/kbd.tsx";
 import { cn } from "@/lib/utils.ts";
-
-export { Kbd, KbdGroup };
 
 export const briefProse = "m-0 leading-[1.5] text-pretty text-foreground";
 export const briefRows = "m-0 list-none divide-y divide-border p-0";
