@@ -71,7 +71,8 @@ function stepsBlock(review: ApiReview, kind: "overview" | "group"): string {
     : [
         "2. Load the hunks.",
         "   A hunk ref is a pointer into the live git diff at the pinned SHAs.",
-        `   For each hunk ref, run \`git diff --find-renames ${baseSha} ${headSha} -- <path>\` and keep the hunk whose header matches the @@ range.`,
+        "   `<path>` and `<dir>/` name every change there. `<path>@<old>+<new>` names the hunk that starts at those base and head lines.",
+        `   For each hunk ref, run \`git diff --find-renames ${baseSha} ${headSha} -- <path>\`. For a renamed file, pass the old path too.`,
         "   Done when every hunk ref has a matching live hunk.",
       ];
 

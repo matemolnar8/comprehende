@@ -3,6 +3,7 @@ import { basename, dirname, join } from "node:path";
 import {
   findDiffFile,
   hunkIndexFromFiles,
+  readChangedPaths,
   readDiff,
   readHunkIndex,
   readNameStatus,
@@ -446,11 +447,16 @@ export async function cmdRefresh(
   ]);
   const result = refreshDocument(document, previousFiles, nextFiles, source);
 
-  const [commits, stalePinEntries] = await Promise.all([
+  const [commits, editedPaths, stalePinEntries] = await Promise.all([
     listNewSubjects(cwd, previous.headSha, baseSha, headSha),
+    readChangedPaths(cwd, `${previous.headSha}..${headSha}`),
     staleCommentPins(cwd, result.document, { baseSha, headSha }),
   ]);
-  const stalePins = stalePinEntries.map((pin) => pin.id);
+  const context = {
+    commits,
+    stalePins: stalePinEntries.map((pin) => pin.id),
+    editedSinceHead: new Set(editedPaths),
+  };
 
   const previousFileName = `${basename(dataPath, ".json")}.${shortSha(previous.headSha)}.json`;
   await copyFile(dataPath, join(dirname(dataPath), previousFileName));
@@ -462,7 +468,7 @@ export async function cmdRefresh(
   const budget = options?.budget ?? Math.max(0, BATCH_CHARS - reviewFileBody(refreshed).length);
   return {
     document: refreshed,
-    report: formatRefresh(result, nextFiles, { commits, stalePins }, budget),
+    report: formatRefresh(result, nextFiles, context, budget),
     changed: true,
   };
 }

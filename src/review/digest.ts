@@ -11,7 +11,15 @@ import { formatStoredHunkRef } from "../schema/identity.ts";
 import { isLockfilePath } from "../schema/lockfile.ts";
 import { basename, type DiffFile, type FileStatus } from "../schema/types.ts";
 
-export type DigestKind = "logic" | "test" | "docs" | "generated" | "rename" | "copy" | "move";
+export type DigestKind =
+  | "logic"
+  | "test"
+  | "docs"
+  | "lockfile"
+  | "generated"
+  | "rename"
+  | "copy"
+  | "move";
 
 export type DigestHunk = {
   /** Same syntax as hunkRefs: a path, or path@oldStart+newStart. */
@@ -211,6 +219,7 @@ function classifyDigestKind(
     return file.relocation?.kind === "copy" ? "copy" : "rename";
   }
 
+  if (isLockfilePath(file.path)) return "lockfile";
   if (file.generated) return "generated";
 
   const base = basename(file.path);
@@ -255,8 +264,9 @@ function digestFile(file: DiffFile, renamedTo: ReadonlyMap<string, string>): Dig
     };
   });
 
-  const added = hunks.reduce((sum, hunk) => sum + hunk.added, 0);
-  const removed = hunks.reduce((sum, hunk) => sum + hunk.removed, 0);
+  // A lockfile has counts and no hunks: its patch is read only on request.
+  const added = file.added ?? hunks.reduce((sum, hunk) => sum + hunk.added, 0);
+  const removed = file.removed ?? hunks.reduce((sum, hunk) => sum + hunk.removed, 0);
 
   const fromCounts = new Map<string, number>();
   const toCounts = new Map<string, number>();

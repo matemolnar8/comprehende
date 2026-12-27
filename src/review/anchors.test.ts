@@ -241,7 +241,11 @@ describe("refresh carries focus ranges, notes, and file notes", () => {
     assert.equal(api?.focus, undefined);
     assert.equal(api?.notes, undefined);
     assert.equal(api?.fileNotes, undefined);
-    const text = formatRefresh(result, next, { commits: [], stalePins: [] });
+    const text = formatRefresh(result, next, {
+      commits: [],
+      stalePins: [],
+      editedSinceHead: new Set(),
+    });
     assert.match(
       text,
       /^- login: 1 hunk changed · 1 focus range dropped · 1 note dropped · 1 file note dropped$/m,

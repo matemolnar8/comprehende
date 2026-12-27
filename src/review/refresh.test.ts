@@ -106,7 +106,11 @@ describe("matchHunks", () => {
       result.groups.map((group) => [group.id, group.changed.length, group.reformatted.length]),
       [["a", 0, 1]],
     );
-    const text = formatRefresh(result, next, { commits: [], stalePins: [] });
+    const text = formatRefresh(result, next, {
+      commits: [],
+      stalePins: [],
+      editedSinceHead: new Set(),
+    });
     assert.match(
       text,
       /^- a\.ts · modified \+4\/-0 · logic · hunks: a\.ts@10\+10 reformat · in a$/m,
@@ -134,6 +138,29 @@ describe("matchHunks", () => {
 });
 
 describe("refreshDocument", () => {
+  it("counts an edited hunk once, in the group whose ref is the most specific", () => {
+    const files = (text: string) => [
+      file("shots/a.ts", [hunk("shots/a.ts", 1, 1, [text])]),
+      file("shots/b.ts", [hunk("shots/b.ts", 1, 1, ["same"])]),
+    ];
+    const group = { title: "T", why: "w", summary: "s" };
+    const before = document([
+      { ...group, id: "mechanical", suggestedOrder: 0, hunkRefs: [{ dir: "shots/" }] },
+      {
+        ...group,
+        id: "story",
+        suggestedOrder: 1,
+        hunkRefs: [{ path: "shots/a.ts" }, { path: "shots/a.ts", oldStart: 1, newStart: 1 }],
+      },
+    ]);
+    const result = refreshDocument(before, files("old"), files("new"), before.source);
+    assert.deepEqual(
+      result.groups.map((change) => [change.id, change.changed.length]),
+      [["story", 1]],
+    );
+    assert.deepEqual(result.unchanged, ["mechanical"]);
+  });
+
   it("drafts a new hunk under a directory ref into update", () => {
     const previous = [file("shots/a.png", [hunk("shots/a.png", 1, 1, ["a"])])];
     const next = [
@@ -244,7 +271,11 @@ describe("refreshDocument", () => {
     ]);
     assert.equal(before.groups.length, 3, "input document is not mutated");
 
-    const text = formatRefresh(result, next, { commits: ["Add fresh"], stalePins: ["s9"] });
+    const text = formatRefresh(result, next, {
+      commits: ["Add fresh"],
+      stalePins: ["s9"],
+      editedSinceHead: new Set(),
+    });
     assert.match(text, /^# Refresh main\.\.\.feat — head bbbbbbb -> ccccccc · base unchanged$/m);
     assert.match(text, /^# 2 files changed · 1 new · 1 gone · 0 same$/m);
     assert.match(text, /^Commits since bbbbbbb:\n- Add fresh$/m);
@@ -351,7 +382,11 @@ describe("refreshDocument", () => {
     ]);
     const source = { ...before.source, headSha: "c".repeat(40) };
     const result = refreshDocument(before, previous, next, source);
-    const text = formatRefresh(result, next, { commits: ["Update run"], stalePins: [] });
+    const text = formatRefresh(result, next, {
+      commits: ["Update run"],
+      stalePins: [],
+      editedSinceHead: new Set(),
+    });
 
     assert.match(text, /^read: inline · 3 hunks in 2 files · 4 changed lines$/m);
     assert.match(text, /^# Delta · 3 hunks in 2 files · 4 changed lines$/m);
@@ -429,7 +464,12 @@ describe("refreshDocument", () => {
     ]);
     const source = { ...before.source, headSha: "c".repeat(40) };
     const result = refreshDocument(before, previous, next, source);
-    const text = formatRefresh(result, next, { commits: [], stalePins: [] }, 600);
+    const text = formatRefresh(
+      result,
+      next,
+      { commits: [], stalePins: [], editedSinceHead: new Set() },
+      600,
+    );
 
     assert.doesNotMatch(text, /^read: inline/m);
     assert.doesNotMatch(text, /^# Delta/m);
@@ -469,14 +509,24 @@ describe("refreshDocument", () => {
     const before = document([]);
     const source = { ...before.source, headSha: "c".repeat(40) };
     const result = refreshDocument(before, previous, next, source);
-    const overBudget = formatRefresh(result, next, { commits: [], stalePins: [] }, 100);
+    const overBudget = formatRefresh(
+      result,
+      next,
+      { commits: [], stalePins: [], editedSinceHead: new Set() },
+      100,
+    );
     assert.ok(
       overBudget.includes("--file 'src/$price`1`.ts'"),
       `expected single-quoted path in:\n${overBudget}`,
     );
     assert.doesNotMatch(overBudget, /--file 'src\/gen\.ts'/);
 
-    const inline = formatRefresh(result, next, { commits: [], stalePins: [] }, 27_000);
+    const inline = formatRefresh(
+      result,
+      next,
+      { commits: [], stalePins: [], editedSinceHead: new Set() },
+      27_000,
+    );
     assert.match(inline, /^read: inline · 1 hunk in 1 file/m);
     assert.doesNotMatch(inline, /diff --git a\/src\/gen\.ts/);
   });
@@ -535,7 +585,11 @@ describe("refreshDocument", () => {
     ]);
     const source = { ...before.source, headSha: "c".repeat(40) };
     const result = refreshDocument(before, previous, next, source);
-    const text = formatRefresh(result, next, { commits: ["Format and drop gone"], stalePins: [] });
+    const text = formatRefresh(result, next, {
+      commits: ["Format and drop gone"],
+      stalePins: [],
+      editedSinceHead: new Set(),
+    });
 
     assert.doesNotMatch(text, /^read:/m);
     assert.doesNotMatch(text, /^# Delta/m);
@@ -547,6 +601,28 @@ describe("refreshDocument", () => {
 });
 
 describe("cmdRefresh", () => {
+  it("names a changed lockfile and a changed binary, which have no hunks", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-refresh-hunkless-"));
+    roots.push(root);
+    const repo = await createExampleRepo(join(root, "repo"));
+    const commit = async (lock: string, bytes: number[]) => {
+      await writeFile(join(repo.root, "pnpm-lock.yaml"), lock);
+      await writeFile(join(repo.root, "font.woff2"), Buffer.from(bytes));
+      await git(repo.root, ["add", "-A"]);
+      await git(repo.root, ["commit", "-m", "Update dependencies"]);
+    };
+    await commit("a@1.0.0\n", [0, 1]);
+    const dataPath = join(root, "review.json");
+    const index = await cmdIndex(repo.root, repo.base, "main");
+    await writeFile(dataPath, reviewFileBody(mixedCoveringDocument(index)));
+
+    await commit("a@1.0.1\n", [0, 2]);
+    const { report } = await cmdRefresh(repo.root, dataPath, undefined, undefined);
+    assert.match(report, /^# 2 files changed · 0 new · 0 gone · \d+ same$/m);
+    assert.match(report, /^- pnpm-lock\.yaml · lockfile changed$/m);
+    assert.match(report, /^- font\.woff2 · binary changed$/m);
+  });
+
   it("carries a review over a new commit, exports the draft, and validate rejects the update stub until filled", async () => {
     const root = await mkdtemp(join(tmpdir(), "comprehende-refresh-"));
     roots.push(root);

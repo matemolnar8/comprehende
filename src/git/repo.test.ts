@@ -35,7 +35,7 @@ describe("nameFromRemoteUrl", () => {
 });
 
 describe("stripRemoteCredentials", () => {
-  it("removes userinfo from https remotes and leaves scp urls alone", () => {
+  it("removes userinfo from https remotes and leaves ssh urls alone", () => {
     assert.equal(
       stripRemoteCredentials("https://x-access-token:secret@github.com/acme/widgets.git"),
       "https://github.com/acme/widgets.git",
@@ -43,6 +43,10 @@ describe("stripRemoteCredentials", () => {
     assert.equal(
       stripRemoteCredentials("git@github.com:acme/widgets.git"),
       "git@github.com:acme/widgets.git",
+    );
+    assert.equal(
+      stripRemoteCredentials("ssh://git@git.acme.dev:7999/web/widgets.git"),
+      "ssh://git@git.acme.dev:7999/web/widgets.git",
     );
   });
 });

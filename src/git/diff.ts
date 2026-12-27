@@ -272,6 +272,19 @@ function mergeLockfileStubs(
   return merged;
 }
 
+/** Every path whose content differs across the range. A rename gives both paths. */
+export async function readChangedPaths(cwd: string, range: string): Promise<string[]> {
+  const output = await git(cwd, [
+    "diff",
+    "--no-renames",
+    "--name-only",
+    "-z",
+    "--end-of-options",
+    range,
+  ]);
+  return output.split("\0").filter(Boolean);
+}
+
 /** Every changed path of the range, with the old path of a rename or copy. No patch text. */
 export async function readNameStatus(
   cwd: string,
@@ -297,15 +310,7 @@ async function readDiffAt(
   options: Required<ReadDiffOptions>,
 ): Promise<DiffFile[]> {
   const range = `${baseRef}...${headRef}`;
-  const nameOnlyOutput = await git(cwd, [
-    "diff",
-    "--no-renames",
-    "--name-only",
-    "-z",
-    "--end-of-options",
-    range,
-  ]);
-  const changed = nameOnlyOutput.split("\0").filter(Boolean);
+  const changed = await readChangedPaths(cwd, range);
   if (changed.length === 0) return [];
 
   const entries = changed.some(isLockfilePath) ? await readNameStatus(cwd, baseRef, headRef) : [];
