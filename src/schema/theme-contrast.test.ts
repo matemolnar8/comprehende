@@ -6,13 +6,11 @@ import { findPackageRoot } from "../package-root.ts";
 import {
   checkThemeContrast,
   compositeOver,
-  CONTRAST_PAIRS,
   contrastRatio,
   DEFAULT_THEME_COLORS,
   formatContrastFailure,
   MIN_CONTRAST_RATIO,
   parseCssColor,
-  relativeLuminance,
   type SrgbColor,
 } from "./theme.ts";
 
@@ -125,14 +123,12 @@ describe("parseCssColor", () => {
   });
 });
 
-describe("WCAG 2.1 luminance, compositing, and contrast", () => {
-  it("computes reference luminances and contrast ratios", () => {
+describe("WCAG 2.1 compositing and contrast", () => {
+  it("computes reference contrast ratios", () => {
     const black = parseCssColor("#000000")!;
     const white = parseCssColor("#ffffff")!;
     const amber = parseCssColor("#fbbf24")!;
 
-    assert.equal(relativeLuminance(black), 0);
-    assert.equal(relativeLuminance(white), 1);
     assert.equal(contrastRatio(black, white), 21);
     assert.equal(contrastRatio(white, white), 1);
     assert.ok(Math.abs(contrastRatio(amber, white) - 1.669) < 0.005);
@@ -186,7 +182,6 @@ describe("styles.css built-in theme defaults", () => {
       }
     }
 
-    assert.equal(CONTRAST_PAIRS.length, 21);
     const report = checkThemeContrast({});
     assert.deepEqual(report.unchecked, []);
     assert.deepEqual(report.failures, []);

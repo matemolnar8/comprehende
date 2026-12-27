@@ -66,7 +66,7 @@ export function draftStubErrors(doc: PartialDraftTarget): string[] {
   ];
 }
 
-export type SkeletonDocument = {
+type SkeletonDocument = {
   version: 1;
   source: ReviewSource;
   size: "small";

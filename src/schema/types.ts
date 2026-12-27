@@ -4,26 +4,20 @@ export type {
   Attention,
   AttentionKind,
   FocusRange,
-  GroupSchemaKey,
   HunkRef,
   LineNote,
-  LinkedSource,
   PrCommentSource,
   Questions,
   ReviewDocument,
   ReviewGroup,
   ReviewHunkRef,
-  ReviewPart,
   ReviewSource,
   Source,
   StoredReviewDocument,
-  TranscriptSource,
 } from "./review.ts";
 
 export const REVIEW_SIZES = ["trivial", "small", "medium", "large", "very-large"] as const;
 export type ReviewSize = (typeof REVIEW_SIZES)[number];
-export const isReviewSize = (value: unknown): value is ReviewSize =>
-  typeof value === "string" && (REVIEW_SIZES as readonly string[]).includes(value);
 
 export const padIndex = (index: number) => String(index).padStart(2, "0");
 export const sizeLabel = (size: ReviewSize) => size.replace("-", " ");
@@ -44,8 +38,6 @@ export const isSafeGroupId = (value: string) =>
 
 export const SOURCE_KINDS = ["ticket", "pr", "pr-comment", "commit", "transcript"] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
-export const isSourceKind = (value: unknown): value is SourceKind =>
-  typeof value === "string" && (SOURCE_KINDS as readonly string[]).includes(value);
 
 export type SourceSide = "old" | "new";
 export const isSourceSide = (value: unknown): value is SourceSide =>

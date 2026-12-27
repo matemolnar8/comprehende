@@ -1,4 +1,5 @@
 import { expect, test as base, type Page } from "@playwright/test";
+import { collectRuntimeErrors } from "../src/test/runtime-errors.ts";
 
 export const UI_TEST_URL_ENV = "UI_TEST_URL";
 
@@ -15,22 +16,7 @@ export const PHONE = {
 /** Strict test fixture: fails automatically on uncaught page errors, console errors, or failed API/5xx responses. */
 export const test = base.extend({
   page: async ({ page }, use) => {
-    const failures: string[] = [];
-    page.on("pageerror", (error) => {
-      failures.push(`pageerror: ${error.message}`);
-    });
-    page.on("console", (msg) => {
-      if (msg.type() === "error") {
-        failures.push(`console.error: ${msg.text()}`);
-      }
-    });
-    page.on("response", (res) => {
-      const url = res.url();
-      const status = res.status();
-      if (status >= 500 || (status >= 400 && url.includes("/api/"))) {
-        failures.push(`HTTP ${status} ${url}`);
-      }
-    });
+    const failures = collectRuntimeErrors(page);
     await use(page);
     expect(failures, `Unexpected runtime errors:\n${failures.join("\n")}`).toEqual([]);
   },

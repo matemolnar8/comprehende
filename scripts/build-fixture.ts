@@ -7,25 +7,22 @@ import { cmdIndex } from "../src/cli/commands.ts";
 import { writeMixedCoveringDocument } from "../src/test/covering-document.ts";
 import { createExampleRepo, type ExampleRepo } from "../src/test/example-repo.ts";
 
-export type BuiltFixture = {
+type BuiltFixture = {
   repo: ExampleRepo;
   dataPath: string;
 };
 
-export function fixtureCommands(opts: {
-  cwd: string;
-  packageRoot: string;
-  dataPath: string;
-  port?: number;
-}): { serve: string; export: string } {
+export function fixtureCommands(opts: { cwd: string; packageRoot: string; dataPath: string }): {
+  serve: string;
+  export: string;
+} {
   // Forward slashes paste into bash, zsh, and PowerShell alike.
   const rel = (to: string): string => relative(opts.cwd, to).split(sep).join("/");
   const cli = rel(join(opts.packageRoot, "dist/cli/main.js"));
   const data = rel(opts.dataPath);
   const out = rel(join(opts.packageRoot, "fixtures/site"));
-  const port = opts.port ?? DEFAULT_PORT;
   return {
-    serve: `node ${cli} serve --data ${data} --port ${port}`,
+    serve: `node ${cli} serve --data ${data} --port ${DEFAULT_PORT}`,
     export: `node ${cli} export --data ${data} --out ${out}`,
   };
 }
@@ -44,11 +41,8 @@ export async function buildExampleFixture(dir: string): Promise<BuiltFixture> {
 }
 
 function parseFixtureArgv(argv: string[]): void {
-  for (const arg of argv) {
-    if (arg === "--mixed") {
-      continue;
-    }
-    throw new Error(`unknown argument: ${arg}\n\nUsage: pnpm fixture [--mixed]`);
+  if (argv[0] !== undefined) {
+    throw new Error(`unknown argument: ${argv[0]}\n\nUsage: pnpm fixture`);
   }
 }
 

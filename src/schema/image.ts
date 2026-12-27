@@ -1,19 +1,10 @@
 import { basename } from "./types.ts";
 
-export const IMAGE_EXTENSIONS = [
-  "png",
-  "jpg",
-  "jpeg",
-  "gif",
-  "webp",
-  "bmp",
-  "avif",
-  "ico",
-] as const;
+const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "avif", "ico"] as const;
 
 export const LFS_POINTER_VERSION = "version https://git-lfs.github.com/spec/v1";
 
-export const IMAGE_MEDIA_TYPES: Record<(typeof IMAGE_EXTENSIONS)[number], string> = {
+const IMAGE_MEDIA_TYPES: Record<(typeof IMAGE_EXTENSIONS)[number], string> = {
   png: "image/png",
   jpg: "image/jpeg",
   jpeg: "image/jpeg",
@@ -24,7 +15,7 @@ export const IMAGE_MEDIA_TYPES: Record<(typeof IMAGE_EXTENSIONS)[number], string
   ico: "image/x-icon",
 };
 
-export function imageExtension(path: string): (typeof IMAGE_EXTENSIONS)[number] | undefined {
+function imageExtension(path: string): (typeof IMAGE_EXTENSIONS)[number] | undefined {
   const name = basename(path);
   const dot = name.lastIndexOf(".");
   if (dot <= 0) return undefined;
@@ -40,8 +31,7 @@ export function imageMediaType(path: string): string {
   return ext ? IMAGE_MEDIA_TYPES[ext] : "application/octet-stream";
 }
 
-export type PixelDiffStats = { pixels: Uint8ClampedArray; changed: number; total: number };
-export type PixelDiff = PixelDiffStats;
+type PixelDiffStats = { pixels: Uint8ClampedArray; changed: number; total: number };
 
 const UNCHANGED_KEEP = 0.35;
 const THRESHOLD = 8;
@@ -52,13 +42,12 @@ function changedPixelRgb(oldAlpha: number, newAlpha: number): readonly [number, 
   return [200, 40, 160];
 }
 
-/** Paint a same-size RGBA pair. Unchanged pixels go gray; changed pixels go magenta. */
+/** Paint a same-size RGBA pair. Unchanged pixels go gray, new ones green, gone ones red, and other changes magenta. */
 export function diffRgba(
   oldPx: Uint8ClampedArray,
   newPx: Uint8ClampedArray,
   width: number,
   height: number,
-  threshold = THRESHOLD,
 ): PixelDiffStats {
   const total = width * height;
   const pixels = new Uint8ClampedArray(total * 4);
@@ -83,7 +72,7 @@ export function diffRgba(
       Math.abs(oldA - newA),
     );
 
-    if ((oldA === 0 && newA === 0) || delta <= threshold) {
+    if ((oldA === 0 && newA === 0) || delta <= THRESHOLD) {
       const luma = Math.round(
         Math.round(0.2126 * newR + 0.7152 * newG + 0.0722 * newB) * UNCHANGED_KEEP,
       );

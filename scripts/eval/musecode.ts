@@ -1,9 +1,8 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { spawnChild } from "./children.ts";
 import { TASK_TIMEOUT_MS } from "./constants.ts";
-import { clipToolDetail, rawToolDetail } from "./headless.ts";
+import { clipToolDetail, rawToolDetail, runHeadless } from "./headless.ts";
 import { errorLine } from "./infra.ts";
 import {
   emptyCommandCounts,
@@ -20,7 +19,7 @@ export type ToolCallRecord = {
 
 export type AgentRunResult = {
   text: string;
-  status: "finished" | "error" | "cancelled";
+  status: "finished" | "error";
   durationMs: number;
   tokens: number;
   inputTokens?: number;
@@ -40,7 +39,7 @@ export type AgentRunResult = {
   error?: string;
 };
 
-export type MuseExecResult = {
+type MuseExecResult = {
   text: string;
   terminal: string;
   reason?: string;
@@ -49,7 +48,7 @@ export type MuseExecResult = {
   sessionId?: string;
 };
 
-export type MuseUsage = {
+type MuseUsage = {
   inputTokens: number;
   outputTokens: number;
   cachedTokens: number;
@@ -106,7 +105,10 @@ export function parseMuseExecJsonl(stdout: string): MuseExecResult {
     const operation = typeof inner.operation === "string" ? inner.operation : "";
     if (operation.startsWith("tool:")) {
       const name = operation.slice("tool:".length);
-      const detail = clipToolDetail(rawDetailOf(inner.input ?? inner.args));
+      const input = inner.input ?? inner.args;
+      const detail = clipToolDetail(
+        isRecord(input) ? rawToolDetail(input, MUSE_DETAIL_KEYS) : undefined,
+      );
       toolCalls.push(detail === undefined ? { name } : { name, detail });
     } else if (operation.startsWith("model.")) {
       steps += 1;
@@ -144,7 +146,7 @@ export function parseExportUsage(document: unknown): MuseUsage {
   return total;
 }
 
-export type MuseExportTelemetry = {
+type MuseExportTelemetry = {
   commands?: CommandCounts;
   validateErrors: string[];
 };
@@ -240,11 +242,6 @@ function toCount(value: unknown): number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
 
-/** Unclipped tool detail (command, path, pattern) before clipping for `toolCalls` and cli-hunt. */
-function rawDetailOf(input: unknown): string | undefined {
-  return isRecord(input) ? rawToolDetail(input, MUSE_DETAIL_KEYS) : undefined;
-}
-
 /**
  * Flags producer calls that hunt for the CLI instead of running the pinned
  * one from the prompt: reads or searches under dist, or another build/pack.
@@ -286,29 +283,10 @@ async function readMuseExport(
   includeTelemetry: boolean,
 ): Promise<{ usage: MuseUsage; telemetry: MuseExportTelemetry }> {
   const outPath = join(cwd, "usage-export.json");
-  const code = await new Promise<number>((resolve) => {
-    let child;
-    try {
-      child = spawnChild("muse", ["export", "--session", sessionId, "--out", outPath], { cwd });
-    } catch {
-      resolve(127);
-      return;
-    }
-    child.stdin.end();
-    child.stdout.resume();
-    child.stderr.resume();
-    const timer = setTimeout(() => {
-      child.kill("SIGKILL");
-      resolve(124);
-    }, 60_000);
-    child.on("error", () => {
-      clearTimeout(timer);
-      resolve(127);
-    });
-    child.on("close", (exit) => {
-      clearTimeout(timer);
-      resolve(exit ?? 1);
-    });
+  const { code } = await runHeadless("muse", ["export", "--session", sessionId, "--out", outPath], {
+    cwd,
+    env: process.env,
+    timeoutMs: 60_000,
   });
   if (code !== 0) {
     return { usage: { ...ZERO_USAGE }, telemetry: { validateErrors: [] } };
@@ -346,7 +324,7 @@ export function contributorMode(model: string): "on" | "off" {
   return resolved.endsWith("-contributor") || resolved.startsWith("muse-wonder") ? "on" : "off";
 }
 
-export type MuseAllowance = { exhausted: boolean; line: string };
+type MuseAllowance = { exhausted: boolean; line: string };
 
 /**
  * Reads `muse usage --json`: each allowance window with its percent used. Undefined when the
@@ -455,38 +433,25 @@ export async function runMuseCodeAgent(opts: {
       throw new Error(`agent timed out after ${timeoutMs}ms`);
     }
     const parsed = parseMuseExecJsonl(stdout);
+    const fail = (error: string): AgentRunResult => ({
+      text: parsed.text,
+      status: "error",
+      durationMs: Date.now() - started,
+      tokens: 0,
+      steps: parsed.steps,
+      toolCalls: parsed.toolCalls,
+      error,
+    });
     if (code !== 0 && parsed.terminal === "") {
-      return {
-        text: parsed.text,
-        status: "error",
-        durationMs: Date.now() - started,
-        tokens: 0,
-        steps: parsed.steps,
-        toolCalls: parsed.toolCalls,
-        error: museErrorLine(stderr) || `muse exec exited ${String(code)}`,
-      };
+      return fail(museErrorLine(stderr) || `muse exec exited ${String(code)}`);
     }
     if (parsed.terminal !== "" && parsed.terminal !== "completed") {
-      return {
-        text: parsed.text,
-        status: "error",
-        durationMs: Date.now() - started,
-        tokens: 0,
-        steps: parsed.steps,
-        toolCalls: parsed.toolCalls,
-        error: parsed.reason ?? museErrorLine(stderr) ?? `muse run ended ${parsed.terminal}`,
-      };
+      return fail(parsed.reason ?? museErrorLine(stderr) ?? `muse run ended ${parsed.terminal}`);
     }
     if (parsed.terminal === "") {
-      return {
-        text: parsed.text,
-        status: "error",
-        durationMs: Date.now() - started,
-        tokens: 0,
-        steps: parsed.steps,
-        toolCalls: parsed.toolCalls,
-        error: museErrorLine(stderr) ?? `muse exec exited ${String(code)} with no terminal event`,
-      };
+      return fail(
+        museErrorLine(stderr) ?? `muse exec exited ${String(code)} with no terminal event`,
+      );
     }
     const exported =
       parsed.sessionId === undefined
@@ -518,66 +483,14 @@ export async function runMuseCodeAgent(opts: {
   }
 }
 
-async function spawnMuse(
-  args: string[],
-  cwd: string,
-  apiKey: string,
-  timeoutMs: number,
-): Promise<{ code: number | "timeout"; stdout: string; stderr: string }> {
-  return new Promise((resolve) => {
-    let settled = false;
-    const done = (value: { code: number | "timeout"; stdout: string; stderr: string }): void => {
-      if (!settled) {
-        settled = true;
-        resolve(value);
-      }
-    };
-    let child;
-    try {
-      // META_API_KEY beats the account login, so never inherit it (or the eval
-      // key var): the login is the default, and an explicit key travels by stdin.
-      const env = { ...process.env };
-      delete env.META_API_KEY;
-      delete env.MUSE_CODE_API_KEY;
-      delete env.MUSE_AUTH_JSON;
-      child = spawnChild("muse", args, { cwd, env });
-    } catch (error) {
-      done({
-        code: 127,
-        stdout: "",
-        stderr: error instanceof Error ? error.message : String(error),
-      });
-      return;
-    }
-    let stdout = "";
-    let stderr = "";
-    child.stdout.on("data", (chunk: Buffer) => {
-      stdout += chunk.toString();
-    });
-    child.stderr.on("data", (chunk: Buffer) => {
-      stderr += chunk.toString();
-    });
-    child.on("error", (error) => {
-      done({ code: 127, stdout, stderr: `${stderr}\n${error.message}` });
-    });
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      done({ code: code ?? 1, stdout, stderr });
-    });
-    const timer = setTimeout(() => {
-      child.kill("SIGKILL");
-      done({ code: "timeout", stdout, stderr });
-    }, timeoutMs);
-    // A muse that exits before it reads stdin gives EPIPE here; its exit code already reports the failure.
-    child.stdin.on("error", () => {});
-    if (args.includes("--api-key-stdin")) {
-      child.stdin.write(apiKey, () => {
-        child.stdin.end();
-      });
-    } else {
-      child.stdin.end();
-    }
-  });
+function spawnMuse(args: string[], cwd: string, apiKey: string, timeoutMs: number) {
+  // META_API_KEY beats the account login, so never inherit it (or the eval
+  // key var): the login is the default, and an explicit key travels by stdin.
+  const env = { ...process.env };
+  delete env.META_API_KEY;
+  delete env.MUSE_CODE_API_KEY;
+  delete env.MUSE_AUTH_JSON;
+  return runHeadless("muse", args, { cwd, env, stdin: apiKey, timeoutMs });
 }
 
 /** Muse prints status notes as `muse: ...` lines; they are the error only when they name a quota or login failure. */

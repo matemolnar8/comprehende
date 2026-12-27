@@ -172,12 +172,12 @@ describe("eval argv", () => {
   });
 
   it("documents models and login in usage", () => {
-    assert.match(EVAL_USAGE, /--no-graders/);
+    assert.match(EVAL_USAGE, /^ {2}--no-graders /m);
     assert.match(EVAL_USAGE, /--rescore/);
     assert.match(EVAL_USAGE, /--producer-model/);
     assert.match(EVAL_USAGE, /--grader-model/);
     assert.match(EVAL_USAGE, /--cli-login/);
-    assert.match(EVAL_USAGE, /--use-api-key/);
+    assert.match(EVAL_USAGE, /^ {2}--use-api-key /m);
     assert.match(EVAL_USAGE, /Producer defaults to muse-spark-1\.3-contributor/);
     assert.match(EVAL_USAGE, /grader defaults to muse-ember-1\.0/);
     assert.match(EVAL_USAGE, /MUSE_CODE_API_KEY/);

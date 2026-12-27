@@ -12,7 +12,7 @@ import {
   hunkGaps,
 } from "./focus.ts";
 
-function hunk(oldStart: number, newStart: number, body: string[]): LiveHunk {
+function hunk(oldStart: number, newStart: number, body: string[]): LiveHunk & { header: string } {
   let oldNumber = oldStart;
   let newNumber = newStart;
   const lines = body.map((raw) => {
@@ -32,7 +32,6 @@ function hunk(oldStart: number, newStart: number, body: string[]): LiveHunk {
     newStart,
     newLines: newNumber - newStart,
     header: `@@ -${oldStart},${oldNumber - oldStart} +${newStart},${newNumber - newStart} @@`,
-    language: "typescript",
     lines,
   };
 }

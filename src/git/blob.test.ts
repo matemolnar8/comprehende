@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
-import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, it } from "vite-plus/test";
+import { describe, it } from "vite-plus/test";
 import { createImageRepo } from "../test/init-repo.ts";
 import {
   parseCatFileBatchCheck,
@@ -13,14 +12,9 @@ import {
   resolveImageBlob,
 } from "./blob.ts";
 import { MAX_BUFFER, git } from "./exec.ts";
+import { tempRoots } from "../test/temp-roots.ts";
 
-const roots: string[] = [];
-
-afterAll(() => {
-  for (const root of roots) {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+const roots = tempRoots();
 
 async function makeTestRepo(): Promise<{ root: string; head: string; binary: Buffer }> {
   const root = await mkdtemp(join(tmpdir(), "comprehende-blob-batch-"));

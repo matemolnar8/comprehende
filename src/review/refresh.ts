@@ -19,11 +19,11 @@ import {
 } from "../schema/types.ts";
 import { carryAnchors, joinCoverage, type CarriedHunk } from "./coverage.ts";
 import { BATCH_CHARS, plural } from "./batch.ts";
-import { buildDigest } from "./digest.ts";
+import { appendToMap, buildDigest } from "./digest.ts";
 import { numberedPatch } from "./show.ts";
 import { DRAFT_GROUP_STUB, draftUpdateWhy } from "./draft.ts";
 
-export type HunkMatch = { previous: LiveHunk; next: LiveHunk };
+type HunkMatch = { previous: LiveHunk; next: LiveHunk };
 
 export type HunkDelta = {
   /** Same path, same added and removed lines. The starts may differ. */
@@ -36,7 +36,7 @@ export type HunkDelta = {
   removed: LiveHunk[];
 };
 
-export type GroupRefresh = {
+type GroupRefresh = {
   id: string;
   /** Refs whose hunk or file left the diff. */
   dropped: ReviewHunkRef[];
@@ -53,7 +53,7 @@ export type GroupRefresh = {
   empty: boolean;
 };
 
-export type RefreshResult = {
+type RefreshResult = {
   document: ReviewDocument;
   previous: ReviewSource;
   delta: HunkDelta;
@@ -62,18 +62,12 @@ export type RefreshResult = {
   update?: { id: string; hunks: LiveHunk[] };
 };
 
-export type RefreshContext = {
+type RefreshContext = {
   /** Subjects of commits in the new head that the previous head did not have. */
   commits: string[];
   /** Source ids whose comment pin no longer sits on a live line. */
   stalePins: string[];
 };
-
-function appendToMap<K, V>(map: Map<K, V[]>, key: K, value: V): void {
-  const list = map.get(key);
-  if (list) list.push(value);
-  else map.set(key, [value]);
-}
 
 /** A hunk keeps its identity across a push or rebase when its path and its changed lines are the same. */
 function contentKey(file: DiffFile, hunk: LiveHunk): string {
@@ -145,13 +139,13 @@ export function matchHunks(previous: readonly DiffFile[], next: readonly DiffFil
     const matchIndex = removed.findIndex(
       (candidate) => candidate.path === hunk.path && overlapsOldLines(candidate, hunk),
     );
-    if (matchIndex === -1) {
+    const previousHunk = removed[matchIndex];
+    if (!previousHunk) {
       added.push(hunk);
       continue;
     }
 
-    const [previousHunk] = removed.splice(matchIndex, 1);
-    if (!previousHunk) continue;
+    removed.splice(matchIndex, 1);
     const target = squashedContent(previousHunk) === squashedContent(hunk) ? reformat : changed;
     target.push({ previous: previousHunk, next: hunk });
   }

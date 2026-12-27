@@ -180,8 +180,16 @@ describe("openTargetForSource", () => {
   });
 
   it("stays on the current group that lists the source without citing it", () => {
-    assert.deepEqual(openTargetForSource(ticket, claims, document, "login"), {
-      selection: { kind: "group", id: "login" },
+    const withAttention = withLoginAttention(document);
+    const bothList: ReviewDocument = {
+      ...withAttention,
+      groups: withAttention.groups.map((group) =>
+        group.id === "cookie" ? { ...group, sources: ["s1"] } : group,
+      ),
+    };
+    const nextClaims = reviewClaims(bothList, bothList.groups);
+    assert.deepEqual(openTargetForSource(ticket, nextClaims, bothList, "cookie"), {
+      selection: { kind: "group", id: "cookie" },
     });
   });
 

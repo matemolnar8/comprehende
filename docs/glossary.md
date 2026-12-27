@@ -22,7 +22,7 @@
 
 **Focus range.** Lines of one hunk the UI opens first, labeled Agent focus, with a caption that says why to read them: on one side, inside one live hunk of the group, at most 25 lines. An added file gets none. A row at each cut edge counts the lines not shown, and one click shows the whole hunk. `validate` fails a range that leaves its hunk.
 
-**Note.** One or two sentences pinned to one line of a hunk the group covers. It says what the code alone does not say. At most three per group, lettered A, B, C in the UI. A judgment call is an attention, not a note.
+**Note.** One sentence pinned to one line of a hunk the group covers. It says what the code alone does not say. At most three per group, lettered A, B, C in the UI. A judgment call is an attention, not a note.
 
 **File note.** One line on one file of a group of two or more files: what changed in that file, past what the group summary says. A generated or mechanical file gets a short one. Keyed by the file's head path. `validate` fails a note on a path the group does not cover.
 
@@ -58,4 +58,4 @@
 
 **Skill.** Grouping instructions. Reads git and the code host (pull requests, issues) to choose refs and sources; the CLI reads the diff.
 
-**CLI.** review, pregroup, digest, show, refresh, validate, serve, export. Cwd is the repo. `review` and `pregroup` write a covering draft only; the skill fills interpretation.
+**CLI.** review, pregroup, digest, show, refresh, validate, serve, export, theme. Cwd is the repo. `review` and `pregroup` write a covering draft only; the skill fills interpretation.

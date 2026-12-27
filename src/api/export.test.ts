@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
-import { existsSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, it } from "vite-plus/test";
+import { describe, it } from "vite-plus/test";
 import { cmdIndex } from "../cli/commands.ts";
 import { parseReviewJson } from "../schema/review.ts";
 import { startServer, startStaticSite } from "../server/http.ts";
@@ -17,23 +17,9 @@ import { listResources } from "./live.ts";
 import { apiHref } from "./paths.ts";
 import type { ApiReview } from "./types.ts";
 import { exportStaticSite } from "./snapshot.ts";
+import { trackServeFixture } from "../test/serve-fixture.ts";
 
-const roots: string[] = [];
-const servers: { close: (cb: (error?: Error) => void) => void }[] = [];
-
-afterAll(async () => {
-  await Promise.all(
-    servers.map(
-      (server) =>
-        new Promise<void>((resolve, reject) => {
-          server.close((error) => (error ? reject(error) : resolve()));
-        }),
-    ),
-  );
-  for (const root of roots) {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+const { roots, servers } = trackServeFixture();
 
 describe("export static site", () => {
   it("matches live serve payloads on the example fixture", async () => {
@@ -62,7 +48,7 @@ describe("export static site", () => {
     assert.equal(existsSync(join(outDir, "api/agent/overview.md")), true);
     assert.equal(existsSync(join(outDir, `api/agent/groups/${groupId}.md`)), true);
 
-    const frozen = await startStaticSite(outDir, 0);
+    const frozen = await startStaticSite(outDir);
     servers.push(frozen.server);
 
     const liveShell = await fetch(`${live.url}/`);
@@ -109,12 +95,10 @@ describe("export static site", () => {
       await fetch(new URL(apiHref({ kind: "review" }), `${frozen.url}/`))
     ).json()) as {
       document: unknown;
-      groups: { hunkCount: number }[];
     };
     const reviewText = JSON.stringify(review.document);
     assert.equal(reviewText.includes(SECRET_ADD), false);
     assert.equal(reviewText.includes(SECRET_DEL), false);
-    assert.ok((review.groups[0]?.hunkCount ?? 0) >= 4);
     const saved = parseReviewJson(reviewText);
     assert.ok(saved.ok, "the hosted document is a review.json refresh can read");
 

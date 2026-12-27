@@ -70,5 +70,3 @@ export const fetchFile = (path: string, side: FileSide) =>
   getJson<ApiFile>({ kind: "file", path, side });
 export const fetchBlame = (path: string, side: FileSide) =>
   getJson<ApiBlame>({ kind: "blame", path, side });
-export const groupIndex = (groups: { id: string }[], id: string) =>
-  groups.findIndex((group) => group.id === id) + 1;

@@ -1,4 +1,4 @@
-import { converter, parse as parseColor, wcagContrast, wcagLuminance } from "culori";
+import { converter, parse as parseColor, wcagContrast } from "culori";
 import * as z from "zod";
 
 /** The UI colour variables a theme may set. Each one is a `--<token>` in `src/ui/styles.css`, in light and dark. */
@@ -43,7 +43,7 @@ export const THEME_TOKENS = [
   "diff-hover",
 ] as const;
 
-export type ThemeToken = (typeof THEME_TOKENS)[number];
+type ThemeToken = (typeof THEME_TOKENS)[number];
 
 const COLOR_ARG = String.raw`([-+]?(\d+\.?\d*|\.\d+)(%|deg|rad|grad|turn)?|none)`;
 const COLOR_RE = new RegExp(
@@ -69,7 +69,7 @@ export const themeSchema = z.strictObject({
 });
 
 export type Theme = z.infer<typeof themeSchema>;
-export type ThemeParseResult = { ok: true; theme: Theme } | { ok: false; error: string };
+type ThemeParseResult = { ok: true; theme: Theme } | { ok: false; error: string };
 
 export function parseThemeJson(text: string): ThemeParseResult {
   try {
@@ -91,11 +91,11 @@ export type SrgbColor = {
 
 /** WCAG 2.1 AA minimum contrast ratio for normal text. */
 export const MIN_CONTRAST_RATIO = 4.5;
-export const THEME_MODES = ["light", "dark"] as const;
-export type ThemeMode = (typeof THEME_MODES)[number];
+const THEME_MODES = ["light", "dark"] as const;
+type ThemeMode = (typeof THEME_MODES)[number];
 
 /** Every text-on-surface pair rendered by the UI. */
-export const CONTRAST_PAIRS = [
+const CONTRAST_PAIRS = [
   { foreground: "foreground", background: "background" },
   { foreground: "foreground", background: "card" },
   { foreground: "card-foreground", background: "card" },
@@ -122,7 +122,7 @@ export const CONTRAST_PAIRS = [
   readonly background: ThemeToken;
 }[];
 
-export type ContrastToken = (typeof CONTRAST_PAIRS)[number]["foreground" | "background"];
+type ContrastToken = (typeof CONTRAST_PAIRS)[number]["foreground" | "background"];
 const CONTRAST_TOKENS: readonly ContrastToken[] = [
   ...new Set(CONTRAST_PAIRS.flatMap((pair) => [pair.foreground, pair.background])),
 ];
@@ -180,11 +180,11 @@ type PairInfo = {
   readonly backgroundValue: string;
 };
 
-export type ContrastFailure = PairInfo & { readonly ratio: number; readonly minimum: number };
-export type UncheckedContrastPair = PairInfo & {
+type ContrastFailure = PairInfo & { readonly ratio: number; readonly minimum: number };
+type UncheckedContrastPair = PairInfo & {
   readonly unparsedTokens: readonly ContrastToken[];
 };
-export type ThemeContrastReport = {
+type ThemeContrastReport = {
   readonly failures: readonly ContrastFailure[];
   readonly unchecked: readonly UncheckedContrastPair[];
 };
@@ -230,10 +230,6 @@ const asCuloriRgb = (color: Pick<SrgbColor, "r" | "g" | "b">) => ({
   g: clamp01(color.g),
   b: clamp01(color.b),
 });
-
-export function relativeLuminance(color: Pick<SrgbColor, "r" | "g" | "b">): number {
-  return wcagLuminance(asCuloriRgb(color));
-}
 
 export function contrastRatio(fg: SrgbColor, bg: SrgbColor): number {
   const effectiveFg = fg.a < 1 ? compositeOver(fg, bg) : fg;

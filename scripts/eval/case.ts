@@ -49,7 +49,7 @@ export type EvalCase = z.infer<typeof caseSchema>;
 export type EvalExpect = NonNullable<EvalCase["expect"]>;
 export type Rubric = z.infer<typeof rubricSchema>;
 
-export type ListedCase = { dir: string; spec: EvalCase; rubric: Rubric };
+type ListedCase = { dir: string; spec: EvalCase; rubric: Rubric };
 
 const RUBRIC_SECTIONS: { key: keyof Rubric; heading: string }[] = [
   { key: "must", heading: "## Must" },
@@ -81,12 +81,15 @@ export function parseExpectedMd(text: string): Rubric {
   );
 }
 
-export async function loadRubric(dir: string): Promise<Rubric> {
+async function loadRubric(dir: string): Promise<Rubric> {
   let text: string;
   try {
     text = await readFile(join(dir, "expected.md"), "utf8");
-  } catch {
-    return { must: [], good: [], mustNot: [] };
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      return { must: [], good: [], mustNot: [] };
+    }
+    throw error;
   }
   try {
     return parseExpectedMd(text);
@@ -97,7 +100,7 @@ export async function loadRubric(dir: string): Promise<Rubric> {
   }
 }
 
-export function parseEvalCase(value: unknown): EvalCase {
+function parseEvalCase(value: unknown): EvalCase {
   return caseSchema.parse(value);
 }
 
@@ -105,8 +108,8 @@ export function parseEvalCaseJson(text: string): EvalCase {
   let value: unknown;
   try {
     value = JSON.parse(text);
-  } catch {
-    throw new Error("case.json is not valid JSON");
+  } catch (error) {
+    throw new Error("case.json is not valid JSON", { cause: error });
   }
   return parseEvalCase(value);
 }

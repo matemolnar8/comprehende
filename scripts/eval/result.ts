@@ -171,7 +171,7 @@ export function formatCaseLine(result: CaseResult): string {
   return bits.join("  ");
 }
 
-export type BaselineCase = Outcome & {
+type BaselineCase = Outcome & {
   id: string;
   trial?: number;
   checks?: { words?: number; failures: readonly unknown[] };
@@ -267,7 +267,7 @@ function rubricBits(rubric: RubricResult): string[] {
   return formatRubricCounts(rubricCounts(rubric.output));
 }
 
-export function formatRubricCounts(counts: RubricCounts): string[] {
+function formatRubricCounts(counts: RubricCounts): string[] {
   return [
     `must ${counts.must.yes}/${counts.must.total}`,
     `good ${counts.good.yes}/${counts.good.total}`,

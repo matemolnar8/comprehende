@@ -53,7 +53,7 @@ const resultEvent = z.object({
 
 const streamEvent = z.union([initEvent, toolCallEvent, resultEvent]);
 
-export type CursorStreamResult = {
+type CursorStreamResult = {
   steps: number;
   toolCalls: ToolCallRecord[];
   commands?: CommandCounts;
@@ -201,9 +201,7 @@ export async function runCursorAgent(opts: {
   prompt: string;
   /** Folders outside cwd the agent reads or writes: the skill, sources, and output. */
   addDirs: readonly string[];
-  timeoutMs?: number;
 }): Promise<AgentRunResult> {
-  const timeoutMs = opts.timeoutMs ?? TASK_TIMEOUT_MS;
   const started = Date.now();
   const args = [
     "-p",
@@ -224,10 +222,10 @@ export async function runCursorAgent(opts: {
   const { code, stdout, stderr } = await runHeadless("cursor-agent", args, {
     cwd: opts.cwd,
     env,
-    timeoutMs,
+    timeoutMs: TASK_TIMEOUT_MS,
   });
   if (code === "timeout") {
-    throw new Error(`agent timed out after ${timeoutMs}ms`);
+    throw new Error(`agent timed out after ${TASK_TIMEOUT_MS}ms`);
   }
   const { steps, toolCalls, commands, validateErrors, sessionId, result } =
     parseCursorStreamJson(stdout);

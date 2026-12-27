@@ -1,6 +1,6 @@
 import { dirname, join } from "node:path";
 import { blobCacheKey, readBlob, resolveImageBlob, type BlobSpec } from "../git/blob.ts";
-import { fileLanguage, filePatchFromGit, readDiff, readPathDiff, toHunkRef } from "../git/diff.ts";
+import { filePatchFromGit, readDiff, readPathDiff, toHunkRef } from "../git/diff.ts";
 import { GitError } from "../git/exec.ts";
 import { blameFile, listCommits } from "../git/log.ts";
 import { gitCommonDir, pinRange, readRepoIdentity, type PinnedRange } from "../git/repo.ts";
@@ -52,12 +52,11 @@ import {
   type ApiListChange,
   type ApiReview,
   type ApiTextChanges,
-  type FileKind,
   type FileSide,
 } from "./types.ts";
 
-export type JsonSnapshot = { encoding: "json"; body: unknown };
-export type BytesSnapshot = { encoding: "bytes"; mediaType: string; body: Uint8Array };
+type JsonSnapshot = { encoding: "json"; body: unknown };
+type BytesSnapshot = { encoding: "bytes"; mediaType: string; body: Uint8Array };
 export type Snapshot = JsonSnapshot | BytesSnapshot;
 
 /** Optional per-export cache of pre-loaded blobs and shared derived values. */
@@ -67,7 +66,7 @@ export type RenderCache = {
   commonDir?: Promise<string>;
 };
 
-export type CodeChanges = {
+type CodeChanges = {
   delta: HunkDelta;
   /** Live hunks of each current group. */
   groups: ReadonlyMap<string, readonly LiveHunk[]>;
@@ -130,8 +129,6 @@ function lockfileFiles(files: readonly DiffFile[]): DiffFile[] {
 function serializeHunk(hunk: LiveHunk): ApiHunk {
   return {
     ...toHunkRef(hunk),
-    header: hunk.header,
-    language: fileLanguage(hunk.path),
     lines: hunk.lines,
   };
 }
@@ -192,7 +189,6 @@ export async function openReview(
     resolved: {
       baseRef: document.source.baseRef,
       headRef: document.source.headRef,
-      range: document.source.range ?? `${document.source.baseRef}...${document.source.headRef}`,
       baseSha: range.baseSha,
       headSha: range.headSha,
     },
@@ -258,7 +254,6 @@ function serializeReviewGroup(
     part: group.part,
     sources: groupSourceIds(group),
     suggestedOrder: group.suggestedOrder,
-    hunkCount: hunks.length,
     staleCount: stale.length,
     added: delta.added,
     removed: delta.removed,
@@ -292,11 +287,8 @@ export function reviewPayload(ctx: ReviewContext): ApiReview {
     repo,
     resolved,
     coverage: {
-      totalHunks: coverage.totalHunks,
-      assignedHunks: coverage.assignedHunks,
       unassignedCount: coverage.unassigned.length,
       staleCount: coverage.stale.length,
-      staleSourceCount: pins.length,
     },
     groups: sortedGroups.map((entry) => serializeReviewGroup(entry, digestByPath)),
     buckets: summarizeBuckets(digest.files),
@@ -309,16 +301,12 @@ export function reviewPayload(ctx: ReviewContext): ApiReview {
       fileCount: lockfiles.length,
       files: lockfiles.map((file) => file.path),
     },
-    stale: coverage.stale,
     staleSources: pins,
     files: files.map((file) => ({
       path: file.path,
       ...(file.oldPath ? { oldPath: file.oldPath } : {}),
       ...(file.relocation ? { relocation: file.relocation } : {}),
       status: file.status,
-      binary: file.binary,
-      image: file.image,
-      hunkCount: file.hunks.length,
     })),
     skipped: files
       .filter((file) => file.binary && !file.image)
@@ -335,12 +323,6 @@ export function reviewProblems(ctx: ReviewContext): string[] {
     ...commentPinErrors(ctx.staleCommentPins),
     ...legacyLookForErrors(ctx.document),
   ];
-}
-
-function groupFileKind(file: DiffFile, isLockfile: boolean): FileKind {
-  if (file.image) return "image";
-  if (isLockfile) return "lockfile";
-  return "text";
 }
 
 function groupFilePatch(
@@ -367,7 +349,7 @@ function serializeGroupFile(
     ...(file.relocation ? { relocation: file.relocation } : {}),
     ...(file.added !== undefined ? { added: file.added } : {}),
     ...(file.removed !== undefined ? { removed: file.removed } : {}),
-    kind: groupFileKind(file, isLockfile),
+    kind: file.image ? "image" : isLockfile ? "lockfile" : "text",
     status: file.status,
     patch: groupFilePatch(file, fileHunks, isLockfile, deferLockfile),
     complete: file.hunks.length === fileHunks.length,
@@ -391,7 +373,6 @@ function serializeGroup(files: readonly DiffFile[], hunks: LiveHunk[]): ApiHunks
   }
 
   return {
-    hunks: hunks.map(serializeHunk),
     files: [...grouped.values()].map(({ file, hunks: fileHunks }) =>
       serializeGroupFile(file, fileHunks, true),
     ),
@@ -399,14 +380,11 @@ function serializeGroup(files: readonly DiffFile[], hunks: LiveHunk[]): ApiHunks
 }
 
 export function hunksPayload(ctx: ReviewContext, groupId: string): ApiHunks {
-  if (!groupId) throw new ApiError(400, "missing group");
-
   if (groupId === REVIEW_BUCKETS.unassigned) {
     return serializeGroup(ctx.files, ctx.coverage.unassigned);
   }
   if (groupId === REVIEW_BUCKETS.lockfiles) {
     return {
-      hunks: [],
       files: lockfileFiles(ctx.files).map((file) => serializeGroupFile(file, [], true)),
     };
   }
@@ -462,7 +440,7 @@ async function readCachedBlob(
   return readBlob(cwd, ref, path);
 }
 
-export async function filePayload(
+async function filePayload(
   ctx: ReviewContext,
   path: string,
   side: FileSide,
@@ -476,28 +454,23 @@ export async function filePayload(
       ref,
       side,
       content: blob.toString("utf8"),
-      language: fileLanguage(resolvedPath),
     };
   } catch (error) {
     throw new ApiError(404, error instanceof Error ? error.message : "file not found");
   }
 }
 
-export async function blamePayload(
-  ctx: ReviewContext,
-  path: string,
-  side: FileSide,
-): Promise<ApiBlame> {
+async function blamePayload(ctx: ReviewContext, path: string, side: FileSide): Promise<ApiBlame> {
   const { ref, path: resolvedPath } = resolveSide(ctx, path, side, true);
   try {
     const lines = await blameFile(ctx.cwd, ref, resolvedPath);
-    return { path: resolvedPath, ref, side, lines };
+    return { lines };
   } catch (error) {
     throw new ApiError(404, error instanceof Error ? error.message : "blame not available");
   }
 }
 
-export async function imagePayload(
+async function imagePayload(
   ctx: ReviewContext,
   path: string,
   side: FileSide,

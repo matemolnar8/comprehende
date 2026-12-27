@@ -1,6 +1,6 @@
 import type { DiffFile, FileStatus, LiveHunk } from "../schema/types.ts";
 
-export type NumberingMode = "both" | "new" | "old";
+type NumberingMode = "both" | "new" | "old";
 export type NumberedLine = { text: string; changed: boolean };
 export type NumberedHunkLines = { header: string; lines: NumberedLine[] };
 
@@ -22,7 +22,7 @@ export function lineNumberWidth(hunks: readonly LiveHunk[]): number {
 export function numberedHunkLines(
   hunk: LiveHunk,
   width: number,
-  mode: NumberingMode = "both",
+  mode: NumberingMode,
 ): NumberedHunkLines {
   const formatCell = (num?: number) => (num === undefined ? "" : String(num)).padStart(width);
   const [header = hunk.header, ...rawLines] = hunk.patch.replace(/\n$/, "").split("\n");
@@ -46,7 +46,7 @@ export function numberedHunkLines(
   return { header, lines };
 }
 
-export function numberedHunk(hunk: LiveHunk, width: number, mode: NumberingMode = "both"): string {
+function numberedHunk(hunk: LiveHunk, width: number, mode: NumberingMode): string {
   const { header, lines } = numberedHunkLines(hunk, width, mode);
   if (lines.length === 0) return header;
   return `${header}\n${lines.map((line) => line.text).join("\n")}`;

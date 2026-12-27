@@ -12,7 +12,7 @@ import {
   type GithubRepo,
 } from "./github.ts";
 
-export type CheckFailure = {
+type CheckFailure = {
   check: string;
   message: string;
 };
@@ -41,7 +41,7 @@ const EM_DASH = /[\u2013\u2014]/u;
 const PATH_TOKEN = /(?:[\w.-]+\/)+[\w.-]+|\b[\w-]{2,}\.[a-z]{1,5}\b/gu;
 const SUMMARY_PATHS_MAX = 3;
 
-export async function worktreeDirty(cwd: string): Promise<boolean> {
+async function worktreeDirty(cwd: string): Promise<boolean> {
   const status = (await git(cwd, ["status", "--porcelain"])).trim();
   return status !== "";
 }
@@ -71,8 +71,7 @@ export async function runDeterministicChecks(opts: {
     failures.push({ check: "worktree", message: "producer left the work tree dirty" });
   }
 
-  const why: "present" | "absent" =
-    opts.document.why !== undefined && opts.document.why.trim() !== "" ? "present" : "absent";
+  const why: "present" | "absent" = opts.document.why !== undefined ? "present" : "absent";
   const parts = distinctParts(opts.document.groups);
   const groups = opts.document.groups.length;
   const size = opts.document.size;
@@ -385,8 +384,8 @@ export function proseLints(document: ReviewDocument): string[] {
 }
 
 /**
- * The skill asks for at most two sentences for the document summary and multi-file group
- * summaries, and allows a third sentence in a one-file group for file-level facts.
+ * The skill asks for one sentence and an optional second. The lint allows a third sentence only
+ * in a one-file group.
  */
 function summaryFields(
   document: ReviewDocument,

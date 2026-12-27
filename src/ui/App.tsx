@@ -399,13 +399,12 @@ export function App() {
   const sourcesHandle = useMemo(
     () => ({
       byId: new Map((meta?.document.sources ?? []).map((source) => [source.id, source])),
-      staleIds: staleSourceIds,
       onCite: openSource,
       onOpenSource: openSource,
       selectionForSource: (source: Source) =>
         targetForSource(source)?.selection ?? { kind: "overview" as const },
     }),
-    [meta, openSource, staleSourceIds, targetForSource],
+    [meta, openSource, targetForSource],
   );
   const toggleComments = useCallback(() => setShowComments((current) => !current), []);
   const onToggleComments = pinnedComments.length > 0 ? toggleComments : undefined;
@@ -521,7 +520,7 @@ export function App() {
                       >
                         <Sidebar />
                       </ResizablePanel>
-                      <ResizableHandle withHandle />
+                      <ResizableHandle />
                       <ResizablePanel
                         id="main"
                         defaultSize="80"

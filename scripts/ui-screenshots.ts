@@ -9,6 +9,7 @@ import { THEME_FILE } from "../src/api/theme.ts";
 import { loadDocument } from "../src/review/load.ts";
 import { startServer } from "../src/server/http.ts";
 import { decodePng } from "../src/test/png.ts";
+import { collectRuntimeErrors } from "../src/test/runtime-errors.ts";
 import { THEME_STORAGE_KEY, type ResolvedTheme } from "../src/ui/lib/theme.ts";
 import { loadEvalCase } from "./eval/case.ts";
 import { addDetachedWorktree, CASE_BUNDLE, cloneCaseBundle } from "./eval/clone.ts";
@@ -174,22 +175,7 @@ async function shoot(opts: {
     scene.theme,
   ] as const);
   const page = await context.newPage();
-  const runtimeErrors: string[] = [];
-  page.on("pageerror", (error) => {
-    runtimeErrors.push(`pageerror: ${error.message}`);
-  });
-  page.on("console", (msg) => {
-    if (msg.type() === "error") {
-      runtimeErrors.push(`console.error: ${msg.text()}`);
-    }
-  });
-  page.on("response", (res) => {
-    const status = res.status();
-    const url = res.url();
-    if (status >= 500 || (status >= 400 && url.includes("/api/"))) {
-      runtimeErrors.push(`HTTP ${status} ${url}`);
-    }
-  });
+  const runtimeErrors = collectRuntimeErrors(page);
   try {
     await page.goto(`${opts.baseUrl}/${scene.hash}`);
     await settle(page);
@@ -236,7 +222,7 @@ async function buildRepo(
   return { cwd, dataPath };
 }
 
-export async function runUiScreenshots(opts: {
+async function runUiScreenshots(opts: {
   packageRoot: string;
   outDir: string;
   /** A theme file to serve the case with, as its `.comprehende/theme.json`. */
@@ -290,7 +276,7 @@ function pickScenes(names: readonly string[] | undefined): readonly Scene[] {
 }
 
 /** Names of the shots that differ from the PNG of the same name in `baselineDir`, with why. */
-export async function compareScreenshots(
+async function compareScreenshots(
   files: readonly string[],
   baselineDir: string,
 ): Promise<string[]> {

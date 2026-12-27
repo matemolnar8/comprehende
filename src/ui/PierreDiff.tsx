@@ -29,7 +29,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { LetteredNote } from "@/lib/focus.ts";
 import { EXPANSION_LINE_COUNT, GAP_CSS, GAP_SEPARATOR } from "@/lib/gap-style.ts";
 import { canHydrateDiff, loadDiffFilesWith, splitHasTwoSides } from "@/lib/load-diff-files.ts";
-import { patchSpans, type CodeBlockPins } from "@/lib/markdown-diff.ts";
+import {
+  patchSpans,
+  type CodeBlockPins,
+  type MdCode,
+  type PlacedPin,
+} from "@/lib/markdown-diff.ts";
 import {
   gapSeparator,
   isPlainDownClick,
@@ -47,7 +52,7 @@ import {
   type LineComment,
   type LineTarget,
 } from "@/lib/review-comments.ts";
-import { commentsByLine, type FileComment } from "@/lib/source-display.ts";
+import type { FileComment } from "@/lib/source-display.ts";
 import { DIFF_THEMES, recolorTheme, SYNTAX_RECOLORS, useTheme } from "@/lib/theme.ts";
 import { cn } from "@/lib/utils.ts";
 import { MovedChip } from "./components/MovedChip.tsx";
@@ -66,8 +71,7 @@ const PIERRE_UNSAFE_CSS = `
 [data-diffs-header],
 [data-diff],
 [data-file],
-[data-error-wrapper],
-[data-virtualizer-buffer] {
+[data-error-wrapper] {
   --diffs-header-font-family: var(--font-sans) !important;
   --diffs-font-family: var(--font-mono) !important;
   --diffs-font-size: var(--diff-font-size) !important;
@@ -212,7 +216,6 @@ const STAMP_DATE = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
 });
 
-export type Snippet = { lang: string | null; value: string; startLine?: number };
 export type SnippetCommentContext = {
   pins: CodeBlockPins["inside"];
   draft: LineTarget | null;
@@ -256,12 +259,10 @@ type RowMeta = {
   yours?: YourLineThread;
 };
 
-type Placed<T> = { item: T; side: "old" | "new"; line: number };
-
 function buildRowAnnotations(opts: {
-  notes?: readonly Placed<LetteredNote>[];
-  comments?: readonly Placed<FileComment>[];
-  yours?: readonly Placed<LineComment>[];
+  notes?: readonly PlacedPin<LetteredNote>[];
+  comments?: readonly PlacedPin<FileComment>[];
+  yours?: readonly PlacedPin<LineComment>[];
   draft?: {
     target: LineTarget;
     side: "old" | "new";
@@ -326,7 +327,7 @@ function buildRowAnnotations(opts: {
   return byKey.size === 0 ? undefined : [...byKey.values()];
 }
 
-export const clampSplitRatio = (ratio: number) => Math.min(0.8, Math.max(0.2, ratio));
+const clampSplitRatio = (ratio: number) => Math.min(0.8, Math.max(0.2, ratio));
 
 /**
  * A line whose commit is in the reviewed range gets a primary gutter bar: "touched in this review", not "added".
@@ -351,23 +352,18 @@ export function blameGutterCss(runs: readonly FileAnnotation["metadata"][]): str
 }
 
 export function PierreDiffPool({ children }: { children: ReactNode }) {
-  const poolOptions = useMemo(() => {
-    const cores =
-      typeof navigator === "undefined" ? 4 : Math.max(1, navigator.hardwareConcurrency || 4);
-    return {
-      workerFactory: () => new DiffsWorker(),
-      poolSize: Math.max(2, Math.min(6, Math.floor(cores / 2))),
-    };
-  }, []);
-  const highlighterOptions = useMemo(
-    () => ({
-      theme: DIFF_THEMES,
-      tokenizeMaxLineLength: 1000,
-      useTokenTransformer: true,
-      lineDiffType: "none" as const,
-    }),
-    [],
-  );
+  const cores =
+    typeof navigator === "undefined" ? 4 : Math.max(1, navigator.hardwareConcurrency || 4);
+  const poolOptions = {
+    workerFactory: () => new DiffsWorker(),
+    poolSize: Math.max(2, Math.min(6, Math.floor(cores / 2))),
+  };
+  const highlighterOptions = {
+    theme: DIFF_THEMES,
+    tokenizeMaxLineLength: 1000,
+    useTokenTransformer: true,
+    lineDiffType: "none" as const,
+  };
   return (
     <WorkerPoolContextProvider poolOptions={poolOptions} highlighterOptions={highlighterOptions}>
       {children}
@@ -560,9 +556,9 @@ export function PierreFileDiff(props: {
   splitRatio: number;
   onSplitRatio: (ratio: number) => void;
   /** False for grouped subset patches. Full-file blobs do not match those patches. */
-  hydrate?: boolean;
+  hydrate: boolean;
   /** One block of a focused file. Separators show no line counts. */
-  excerpt?: boolean;
+  excerpt: boolean;
   /** Digits of the file's largest line number, so every block of one file has the same gutter. */
   gutterDigits?: number;
   comments?: FileComment[];
@@ -570,7 +566,7 @@ export function PierreFileDiff(props: {
   notes?: readonly LetteredNote[];
   focusCommentId?: string;
   /** A new file. Its lines keep the green gutter but drop the green line wash. */
-  added?: boolean;
+  added: boolean;
 }) {
   const {
     path,
@@ -581,14 +577,14 @@ export function PierreFileDiff(props: {
     wrap,
     splitRatio,
     onSplitRatio,
-    hydrate = true,
-    excerpt = false,
+    hydrate,
+    excerpt,
     gutterDigits,
     comments,
     moves,
     notes,
     focusCommentId,
-    added = false,
+    added,
   } = props;
   const { resolved } = useTheme();
   const parsed = useMemo(() => {
@@ -676,11 +672,11 @@ export function PierreFileDiff(props: {
       side: note.side,
       line: note.line,
     }));
-    const placedComments = comments
-      ? [...commentsByLine(comments).values()].flatMap((list) =>
-          list.map((comment) => ({ item: comment, side: comment.side, line: comment.line })),
-        )
-      : [];
+    const placedComments = (comments ?? []).map((comment) => ({
+      item: comment,
+      side: comment.side,
+      line: comment.line,
+    }));
     const placedYours = lineCommentsOn(yourComments, { path, oldPath }).flatMap((comment) => {
       const line = anchorLineInHunks(hunks, comment.target, siblingHunks);
       return line === undefined ? [] : [{ item: comment, side: comment.target.side, line }];
@@ -792,7 +788,7 @@ export function PierreFileDiff(props: {
   );
 }
 
-const snippetFile = (code: Snippet, contents = code.value, salt = "") => ({
+const snippetFile = (code: MdCode, contents = code.value, salt = "") => ({
   name: "code",
   contents,
   lang:
@@ -865,27 +861,26 @@ function useSnippetAnnotations(commenting: SnippetCommentContext | undefined) {
 export const PierreSnippet = memo(function PierreSnippet({
   code,
   wrap,
-  side = "new",
-  plainNumbers = false,
+  side,
+  plainNumbers,
   commenting,
 }: {
-  code: Snippet;
+  code: MdCode;
   wrap: boolean;
-  side?: "old" | "new";
+  side: "old" | "new";
   /** True for context or moved code blocks, keeping gutter line numbers neutral instead of green/red. */
-  plainNumbers?: boolean;
+  plainNumbers: boolean;
   commenting?: SnippetCommentContext;
 }) {
   const { resolved } = useTheme();
-  const commentable =
-    commenting !== undefined && code.value.length > 0 && code.startLine !== undefined;
+  const commentable = commenting !== undefined && code.value.length > 0;
   const onCommentRef = useRef(commenting?.onComment);
   onCommentRef.current = commenting?.onComment;
   const { annotations, draftLines } = useSnippetAnnotations(commentable ? commenting : undefined);
 
-  const file = useMemo(() => (commentable ? undefined : snippetFile(code)), [code, commentable]);
+  const file = useMemo(() => snippetFile(code), [code]);
   const fileDiff = useMemo(() => {
-    if (!commentable || code.startLine === undefined) return undefined;
+    if (!commentable) return undefined;
     const body = `${code.value}\n`;
     const filled = snippetFile(code, body, `${side}:${code.startLine}`);
     const empty = snippetFile(code, "", `empty:${side}:${code.startLine}`);
@@ -931,7 +926,7 @@ export const PierreSnippet = memo(function PierreSnippet({
       />
     );
   }
-  return <File className="block w-full" file={file!} options={fileOptions} />;
+  return <File className="block w-full" file={file} options={fileOptions} />;
 });
 
 export const PierreSnippetDiff = memo(function PierreSnippetDiff({
@@ -941,15 +936,14 @@ export const PierreSnippetDiff = memo(function PierreSnippetDiff({
   wrap,
   commenting,
 }: {
-  before: Snippet;
-  after: Snippet;
+  before: MdCode;
+  after: MdCode;
   split: boolean;
   wrap: boolean;
   commenting?: SnippetCommentContext;
 }) {
   const { resolved } = useTheme();
-  const commentable =
-    commenting !== undefined && before.startLine !== undefined && after.startLine !== undefined;
+  const commentable = commenting !== undefined;
   const onCommentRef = useRef(commenting?.onComment);
   onCommentRef.current = commenting?.onComment;
   const { annotations, draftLines } = useSnippetAnnotations(commentable ? commenting : undefined);
@@ -959,13 +953,11 @@ export const PierreSnippetDiff = memo(function PierreSnippetDiff({
     const afterBody = after.value === "" ? "" : `${after.value}\n`;
     const context = Math.max(snippetLineCount(before.value), snippetLineCount(after.value), 1);
     const parsed = parseDiffFromFile(
-      snippetFile(before, beforeBody, `before:${before.startLine ?? 1}`),
-      snippetFile(after, afterBody, `after:${after.startLine ?? 1}`),
+      snippetFile(before, beforeBody, `before:${before.startLine}`),
+      snippetFile(after, afterBody, `after:${after.startLine}`),
       { context },
     );
-    if (!commentable || before.startLine === undefined || after.startLine === undefined) {
-      return parsed;
-    }
+    if (!commentable) return parsed;
     return shiftHunkLines(parsed, before.startLine - 1, after.startLine - 1);
   }, [after, before, commentable]);
   const options = useMemo(

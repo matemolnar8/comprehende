@@ -33,14 +33,3 @@ export function visibleFileComments(
 ): FileComment[] {
   return show ? comments.map((comment) => ({ ...comment, stale: staleIds.has(comment.id) })) : [];
 }
-
-export function commentsByLine(comments: readonly FileComment[]): Map<string, FileComment[]> {
-  const map = new Map<string, FileComment[]>();
-  for (const comment of comments) {
-    const key = `${comment.side}:${comment.line}`;
-    const list = map.get(key) ?? [];
-    list.push(comment);
-    map.set(key, list);
-  }
-  return map;
-}

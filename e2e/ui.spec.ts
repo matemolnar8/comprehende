@@ -235,7 +235,7 @@ test("rendered Markdown allows commenting on blocks, table rows, code lines, and
   await open(page, group(MIXED_GROUP_DOCS));
   await expect(page.getByText("Writes static site")).toBeVisible();
 
-  // 1. Comment on a single-line list item (line 7) and verify typing 'm'/'w' does not trigger shortcuts.
+  // Comment on a single-line list item (line 7).
   const listCell = page.locator('[data-md-tone="add"][data-md-lines="7"]');
   await listCell.hover();
   await listCell.getByRole("button", { name: "Comment on line 7" }).click();
@@ -251,7 +251,7 @@ test("rendered Markdown allows commenting on blocks, table rows, code lines, and
   await expect(listCell.getByText("Make word match list item.")).toBeVisible();
   await expect(listCell.getByText("line 7")).toBeVisible();
 
-  // 2. Comment on a multi-line wrapped paragraph (lines 3–4, block-range compromise).
+  // Comment on a multi-line wrapped paragraph (lines 3–4, block-range compromise).
   const paraCell = page.locator('[data-md-tone="add"][data-md-lines="3-4"]');
   await paraCell.hover();
   await paraCell.getByRole("button", { name: "Comment on lines 3–4" }).click();
@@ -260,7 +260,6 @@ test("rendered Markdown allows commenting on blocks, table rows, code lines, and
   await page.getByRole("button", { name: "Add comment" }).click();
   await expect(paraCell.getByText("Shorten this intro paragraph.")).toBeVisible();
 
-  // 3. Comment on a removed (base-side) paragraph (base lines 3–4).
   const oldParaCell = page.locator('[data-md-tone="del"][data-md-lines="3-4"]');
   await oldParaCell.hover();
   await oldParaCell.getByRole("button", { name: "Comment on base lines 3–4" }).click();
@@ -269,7 +268,6 @@ test("rendered Markdown allows commenting on blocks, table rows, code lines, and
   await page.getByRole("button", { name: "Add comment" }).click();
   await expect(oldParaCell.getByText("Keep one detail from the old intro.")).toBeVisible();
 
-  // 4. Comment row-by-row on a GFM table (new side body row at line 12).
   const tableRow12 = page.locator('[data-md-tone="add"] tr[data-md-row-lines="12"]');
   await tableRow12.hover();
   await tableRow12.getByRole("button", { name: "Comment on line 12" }).click();
@@ -281,7 +279,6 @@ test("rendered Markdown allows commenting on blocks, table rows, code lines, and
   );
   await expect(row12Comment.getByText("Mention the output flag for export.")).toBeVisible();
 
-  // 5. Comment line-by-line inside a changed code block (line 16) and an added code block (line 21).
   await waitForCode(page);
   const codeDiffLine16 = page
     .locator("diffs-container")
@@ -314,7 +311,7 @@ test("rendered Markdown allows commenting on blocks, table rows, code lines, and
   await page.getByRole("button", { name: "Add comment" }).click();
   await expect(page.getByText("Run check:changed here too.")).toBeVisible();
 
-  // 6. Shift+click range across list items (lines 6–7) preserves already-typed text, then cancels with Escape.
+  // Shift+click range across list items (lines 6–7) preserves already-typed text, then cancels with Escape.
   const item6 = page.locator('[data-md-tone="context"][data-md-lines="6"]');
   await item6.hover();
   await item6.getByRole("button", { name: "Comment on line 6" }).click();
@@ -329,7 +326,7 @@ test("rendered Markdown allows commenting on blocks, table rows, code lines, and
   await page.keyboard.press("Escape");
   await expect(composer).toHaveCount(0);
 
-  // 7. Verify Your comments sheet lists exact consistent source locations for all 6 comments.
+  // Verify Your comments sheet lists exact consistent source locations for all 6 comments.
   await page.getByRole("button", { name: "Your comments: 6" }).click();
   const sheet = page.getByRole("dialog", { name: "Your comments" });
   for (const label of [
@@ -345,7 +342,7 @@ test("rendered Markdown allows commenting on blocks, table rows, code lines, and
   await page.keyboard.press("Escape");
   await expect(sheet).toBeHidden();
 
-  // 8. Switch to Source view: all rendered comments appear in Source, and a Source comment on the
+  // Switch to Source view: all rendered comments appear in Source, and a Source comment on the
   //    table delimiter row (line 10) attaches cleanly to the header row (line 9) back in Rendered view.
   await page.getByRole("button", { name: "Source", exact: true }).click();
   await waitForCode(page);
@@ -374,7 +371,7 @@ test("rendered Markdown allows commenting on blocks, table rows, code lines, and
   await expect(headerCommentRow.getByText("Right-align the second column.")).toBeVisible();
   await expect(headerCommentRow.getByText("line 10")).toBeVisible();
 
-  // 9. Split view: commenting on the left (base) context heading creates a base-side comment,
+  // Split view: commenting on the left (base) context heading creates a base-side comment,
   //    and table comment cards fit inside the split pane without clipping their action buttons.
   await page.getByRole("button", { name: "Split", exact: true }).click();
   const splitTableOverflow = await page
@@ -395,7 +392,6 @@ test("rendered Markdown allows commenting on blocks, table rows, code lines, and
   await page.getByRole("button", { name: "Add comment" }).click();
   await expect(baseHeading.getByText("Base heading note.")).toBeVisible();
 
-  // 10. Edit and delete a rendered comment inline.
   await baseHeading.getByRole("button", { name: "Edit comment" }).click();
   await baseHeading.locator("[data-composer] textarea").fill("Base heading note. Updated.");
   await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -403,7 +399,7 @@ test("rendered Markdown allows commenting on blocks, table rows, code lines, and
   await baseHeading.getByRole("button", { name: "Delete comment" }).click();
   await expect(baseHeading.getByText("Base heading note. Updated.")).toHaveCount(0);
 
-  // 11. Keyboard-only users can focus a rendered comment button and open the composer with Enter.
+  // Keyboard-only users can focus a rendered comment button and open the composer with Enter.
   const headHeadingBtn = page
     .locator('[data-md-tone="context"][data-md-side="new"][data-md-lines="1"]')
     .getByRole("button", { name: "Comment on line 1" });
@@ -900,7 +896,6 @@ test("mark group viewed works from Overview mechanical rows and Group headers", 
     page.getByRole("checkbox", { name: "Mark File move and copy as not viewed" }),
   ).toHaveAttribute("aria-checked", "true");
 
-  // Toggle back from Overview
   await page.getByRole("checkbox", { name: "Mark File move and copy as not viewed" }).click();
   await expect(
     page.getByRole("checkbox", { name: "Mark File move and copy as viewed" }),
@@ -963,7 +958,6 @@ test("marking a file viewed in one group keeps its other hunks unviewed and expa
       "true",
     );
 
-    // Mark src/app.ts viewed in group `app`.
     await goto(group(MIXED_GROUP_APP));
     const appCardInApp = page.locator("article").filter({ hasText: "app.ts" }).first();
     await expect(appCardInApp).toContainText("1 hunk");
@@ -1156,7 +1150,6 @@ test("files section resize handle drags, persists across reloads, adapts on shor
   const stored = await page.evaluate((key) => localStorage.getItem(key), FILES_PANE_RATIO_KEY);
   expect(stored).not.toBeNull();
 
-  // Persists across reload.
   await page.reload();
   await expect(page.locator('[aria-busy="false"]').first()).toBeVisible();
   await expect(handle).toBeVisible();
@@ -1232,7 +1225,6 @@ test("files section resize handle drags, persists across reloads, adapts on shor
   expect(Number(await handle.getAttribute("aria-valuenow"))).toBe(minVal);
   expect(await page.evaluate((key) => localStorage.getItem(key), FILES_PANE_RATIO_KEY)).toBeNull();
 
-  // No horizontal overflow after resizing.
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - window.innerWidth,
   );
@@ -1567,7 +1559,7 @@ test("normal reload picks up a republished static export under max-age=600 while
     if (!address || typeof address === "string") throw new Error("server failed to bind");
     const baseUrl = `http://127.0.0.1:${address.port}`;
 
-    // 1. Initial load on export 1, with no in-app Refresh button or `r` shortcut.
+    // Initial load on export 1, with no in-app Refresh button or `r` shortcut.
     await page.goto(`${baseUrl}/${group("all")}`);
     await waitReady();
     await expect(page.getByRole("button", { name: "Refresh" })).toHaveCount(0);
@@ -1601,7 +1593,6 @@ test("normal reload picks up a republished static export under max-age=600 while
     await frames(page, 3);
     expect([...apiHits.keys()]).toEqual([]);
 
-    // 2. Republish export 2, normal browser reload.
     activeSite = site2;
     await triggerReload(["/api/review.json", "/api/hunks/all.json"]);
     await waitReady();
@@ -1634,7 +1625,7 @@ test("normal reload picks up a republished static export under max-age=600 while
     expect(await allText()).toContain("VERSION_TWO");
     await page.keyboard.press("Escape");
 
-    // 3. Reload when nothing changed: every API payload revalidates with 304.
+    // Reload when nothing changed: every API payload revalidates with 304.
     apiHits.clear();
     await triggerReload(["/api/review.json", "/api/hunks/all.json"]);
     await waitReady();

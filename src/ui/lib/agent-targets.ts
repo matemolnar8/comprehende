@@ -41,7 +41,7 @@ export const AGENT_TARGETS = {
   { label: string; link: ((prompt: string, repo: Repo) => string) | null }
 >;
 
-export type AgentTargetId = keyof typeof AGENT_TARGETS;
+type AgentTargetId = keyof typeof AGENT_TARGETS;
 export const AGENT_TARGET_IDS = Object.keys(AGENT_TARGETS) as AgentTargetId[];
 
 const agentTargetStore = persistedStore<AgentTargetId>("comprehende.agent-target", (raw) =>

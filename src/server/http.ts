@@ -9,7 +9,7 @@ import { GitError } from "../git/exec.ts";
 import { resolveInsideRoot, type PinnedRange } from "../git/repo.ts";
 import { findPackageRoot } from "../package-root.ts";
 
-export type ServeOptions = {
+type ServeOptions = {
   cwd: string;
   dataPath: string;
   port: number;
@@ -17,7 +17,7 @@ export type ServeOptions = {
   pin?: PinnedRange;
 };
 
-export type RunningServer = { server: Server; port: number; url: string };
+type RunningServer = { server: Server; port: number; url: string };
 
 const LOOPBACK = "127.0.0.1";
 /** How many ports from the requested one serve tries before it gives up. */
@@ -190,9 +190,7 @@ async function serveUi(
   let diskAsset: Buffer | undefined;
   if (!cachedAsset) {
     if (!isSafePath(relativePath)) throw new ApiError(400, "invalid path");
-    try {
-      diskAsset = await readWholeFile(resolveInsideRoot(uiRoot, relativePath));
-    } catch {}
+    diskAsset = await readWholeFile(resolveInsideRoot(uiRoot, relativePath));
   }
 
   const body = cachedAsset ?? diskAsset ?? startupAssets.get(relativePath);
@@ -244,8 +242,8 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
 }
 
 /** Static file server for an exported site. No git. Used by tests to prove the folder is self-contained. */
-export function startStaticSite(root: string, port = 0): Promise<RunningServer> {
-  return startGetServer("static", port, async (url, res) => {
+export function startStaticSite(root: string): Promise<RunningServer> {
+  return startGetServer("static", 0, async (url, res) => {
     const relativePath =
       url.pathname === "/" ? "index.html" : decodeURIComponent(url.pathname.replace(/^\/+/, ""));
     if (!isSafePath(relativePath)) throw new ApiError(400, "invalid path");

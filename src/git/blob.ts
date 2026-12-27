@@ -2,12 +2,12 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { imageMediaType, LFS_POINTER_VERSION } from "../schema/image.ts";
-import { git, gitBuffer, gitBufferWithInput, GitError, gitOk, MAX_BUFFER } from "./exec.ts";
+import { git, gitBuffer, gitBufferWithInput, GitError, MAX_BUFFER } from "./exec.ts";
 import { assertSafePath, assertSafeRef, gitCommonDir } from "./repo.ts";
 
 export type BlobSpec = { ref: string; path: string };
-export type LfsPointer = { oid: string; size: number };
-export type ImageBlob =
+type LfsPointer = { oid: string; size: number };
+type ImageBlob =
   | { ok: true; bytes: Buffer; mediaType: string; lfs: boolean }
   | { ok: false; oid: string };
 
@@ -36,12 +36,6 @@ export async function showFile(cwd: string, ref: string, path: string): Promise<
   return bytes.toString("utf8");
 }
 
-export async function fileExistsAt(cwd: string, ref: string, path: string): Promise<boolean> {
-  assertSafeRef(ref);
-  assertSafePath(path);
-  return gitOk(cwd, ["cat-file", "-e", `${ref}:${path}`]);
-}
-
 export function parseLfsPointer(bytes: Uint8Array): LfsPointer | undefined {
   if (bytes.length === 0 || bytes.length > 1024 || bytes.includes(0)) return undefined;
   const text = new TextDecoder("utf8").decode(bytes);
@@ -55,13 +49,12 @@ export function parseLfsPointer(bytes: Uint8Array): LfsPointer | undefined {
 export const lfsObjectPath = (commonDir: string, oid: string) =>
   join(commonDir, "lfs", "objects", oid.slice(0, 2), oid.slice(2, 4), oid);
 
-export async function readLfsObject(
+async function readLfsObject(
   cwd: string,
   pointer: LfsPointer,
-  commonDir?: string | (() => Promise<string>),
+  commonDir?: () => Promise<string>,
 ): Promise<Buffer | undefined> {
-  const common =
-    typeof commonDir === "function" ? await commonDir() : (commonDir ?? (await gitCommonDir(cwd)));
+  const common = commonDir ? await commonDir() : await gitCommonDir(cwd);
   const stored = lfsObjectPath(common, pointer.oid);
   return existsSync(stored) ? readFile(stored) : undefined;
 }
@@ -70,7 +63,7 @@ export async function resolveImageBlob(
   cwd: string,
   path: string,
   blob: Buffer,
-  commonDir?: string | (() => Promise<string>),
+  commonDir?: () => Promise<string>,
 ): Promise<ImageBlob> {
   const pointer = parseLfsPointer(blob);
   if (!pointer) return { ok: true, bytes: blob, mediaType: imageMediaType(path), lfs: false };
@@ -78,10 +71,6 @@ export async function resolveImageBlob(
   const object = await readLfsObject(cwd, pointer, commonDir);
   if (!object) return { ok: false, oid: pointer.oid };
   return { ok: true, bytes: object, mediaType: imageMediaType(path), lfs: true };
-}
-
-export async function readImageBlob(cwd: string, ref: string, path: string): Promise<ImageBlob> {
-  return resolveImageBlob(cwd, path, await readBlob(cwd, ref, path));
 }
 
 /**

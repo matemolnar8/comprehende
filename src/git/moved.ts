@@ -1,6 +1,6 @@
 import type { DiffFile, LiveHunk } from "../schema/types.ts";
 
-/** Git `--color-moved=plain` ignores a block under 20 alphanumeric characters. */
+/** Git `--color-moved=blocks` ignores a block under 20 alphanumeric characters. */
 const MOVED_MIN_ALNUM = 20;
 
 type Slot = {
@@ -204,7 +204,7 @@ function applyMovedMatch(match: Match): void {
 
 /**
  * Mark add/delete lines that are the same block elsewhere in this diff.
- * Same rule as `git diff --color-moved=plain`: exact text, at least 20
+ * Same rule as `git diff --color-moved=blocks`: exact text, at least 20
  * alphanumeric characters in the block. Does not change patch text.
  */
 export function markMovedLines(files: readonly DiffFile[]): void {

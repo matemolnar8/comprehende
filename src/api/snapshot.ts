@@ -20,8 +20,8 @@ import { apiFsRel, type ApiResource } from "./paths.ts";
 import { highlightPathsFromFiles, unusedHighlighterChunkPaths } from "./shiki-langs.ts";
 import { unusedShikiThemeChunkPaths } from "./shiki-themes.ts";
 
-export type ExportOptions = { cwd: string; dataPath: string; outDir: string; uiRoot?: string };
-export type ExportResult = { outDir: string; apiFiles: string[]; ctx: ReviewContext };
+type ExportOptions = { cwd: string; dataPath: string; outDir: string; uiRoot?: string };
+type ExportResult = { outDir: string; apiFiles: string[]; ctx: ReviewContext };
 
 type ResourceEntry = { resource: ApiResource; rel: string };
 
@@ -132,8 +132,6 @@ async function writeResources(
   resources: readonly ResourceEntry[],
   cache: RenderCache,
 ): Promise<string[]> {
-  if (resources.length === 0) return [];
-
   const written = Array.from<string | undefined>({ length: resources.length });
   const dirReady = new Map<string, Promise<void>>();
   const inFlight = new Set<Promise<void>>();

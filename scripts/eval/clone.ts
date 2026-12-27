@@ -70,7 +70,7 @@ export async function cloneCaseFromCache(opts: {
     await git(opts.cacheDir, ["clone", "--bare", "--quiet", cached, opts.dest]);
   });
   await git(opts.dest, ["remote", "set-url", "origin", opts.repoUrl]);
-  // The cache keeps head and base under refs that a bare clone does not copy.
+  // fetchCaseRefs writes no refs/eval/head or refs/eval/base, and a bare clone copies no refs/eval/*.
   await git(opts.dest, ["update-ref", "refs/eval/head", opts.head]);
   await git(opts.dest, ["update-ref", "refs/eval/base", opts.base]);
 }
@@ -117,12 +117,7 @@ async function lockOwnerDead(lockDir: string): Promise<boolean> {
   }
 }
 
-export async function fetchCaseRefs(
-  bare: string,
-  pr: number,
-  base: string,
-  head: string,
-): Promise<void> {
+async function fetchCaseRefs(bare: string, pr: number, base: string, head: string): Promise<void> {
   const remote = (await gitOk(bare, ["remote", "get-url", "github"])) ? "github" : "origin";
   await git(
     bare,

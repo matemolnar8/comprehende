@@ -1,8 +1,5 @@
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
-import { assertSafePath, isSafePath } from "../api/paths.ts";
-
-export { assertSafePath, isSafePath };
 
 const execFileAsync = promisify(execFile);
 export const MAX_BUFFER = 64 * 1024 * 1024;

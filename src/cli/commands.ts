@@ -127,7 +127,7 @@ async function validateLive(
 export async function cmdValidate(
   cwd: string,
   dataPath: string,
-): Promise<{ document: ReviewDocument; warnings: string[]; assignedHunks: number }> {
+): Promise<{ document: ReviewDocument; assignedHunks: number }> {
   const parsed = parseReviewJsonForValidate(await readDocumentText(dataPath));
   if (!parsed.ok) {
     const errors = [formatParseErrors(parsed.errors)];
@@ -145,15 +145,15 @@ export async function cmdValidate(
   const { errors, assignedHunks } = await validateLive(cwd, parsed.document);
   if (errors.length > 0) throw new Error(errors.join("\n\n"));
 
-  return { document: parsed.document, warnings: [], assignedHunks };
+  return { document: parsed.document, assignedHunks };
 }
 
 /** One line per file. No patch text. Group from this; fetch patch with show. */
 export async function cmdDigest(cwd: string, base?: string, head?: string): Promise<string> {
   const { baseRef, headRef } = await resolveRefs(cwd, base, head);
-  const { source, baseSha, headSha } = await resolveSource(cwd, baseRef, headRef);
+  const { baseSha, headSha } = await resolveSource(cwd, baseRef, headRef);
   const plan = readingPlan(await readDiff(cwd, baseSha, headSha));
-  const range = source.range ?? `${baseRef}...${headRef}`;
+  const range = `${baseRef}...${headRef}`;
   return `${formatDigest(plan.digest, range, [formatReadLine(plan), formatSizeLine(plan)])}\n`;
 }
 
@@ -238,7 +238,7 @@ export async function cmdShow(
     .join("\n");
 }
 
-export type PregroupOptions = { digest?: boolean; budget?: number };
+type PregroupOptions = { digest?: boolean; budget?: number };
 
 type DraftPregroup = {
   id: string;
@@ -363,7 +363,7 @@ export async function cmdPregroup(
   const files = await readDiff(cwd, baseSha, headSha);
 
   if (files.length === 0) {
-    const range = source.range ?? `${baseRef}...${headRef}`;
+    const range = `${baseRef}...${headRef}`;
     throw new Error(await emptyDiffMessage(cwd, range));
   }
 
@@ -385,7 +385,7 @@ export async function cmdPregroup(
 
   const [, facts] = await Promise.all([writeDraft, readFacts(cwd, baseSha, headSha, files)]);
   const document = await loadDocument(dataPath);
-  const range = source.range ?? `${baseRef}...${headRef}`;
+  const range = `${baseRef}...${headRef}`;
   const inlineAttempt = buildPregroupDigest(plan, range, { budget: options?.budget, facts });
 
   if (inlineAttempt.inline) {
@@ -406,7 +406,7 @@ export async function cmdPregroup(
   };
 }
 
-export type RefreshOptions = { budget?: number };
+type RefreshOptions = { budget?: number };
 
 /**
  * Carry an existing review over to the range's current commits. Refs follow their hunks,

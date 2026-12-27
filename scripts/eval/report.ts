@@ -9,7 +9,7 @@ import {
 import { caseFailed, caseKey, formatCaseLine, type CaseResult, type RunSummary } from "./result.ts";
 
 export async function writeEvalReport(runDir: string, summary: RunSummary): Promise<string> {
-  const path = evalReportPath(runDir);
+  const path = join(runDir, "index.html");
   await writeFile(path, evalReportHtml(summary));
   return path;
 }
@@ -37,7 +37,6 @@ export function evalReportHtml(summary: RunSummary): string {
   --card: #ffffff;
   --ok: #1a7f37;
   --fail: #cf222e;
-  --warn: #9a6700;
   --mono: ui-monospace, "IBM Plex Mono", "SF Mono", Menlo, monospace;
   --sans: ui-sans-serif, "IBM Plex Sans", system-ui, sans-serif;
 }
@@ -125,7 +124,7 @@ function caseHtml(result: CaseResult): string {
   const fail = caseFailed(result);
   const key = escapeHtml(caseKey(result));
   const parts: string[] = [
-    `<section class="case ${fail ? "fail" : "ok"}" id="${key}">`,
+    `<section class="${fail ? "case fail" : "case"}" id="${key}">`,
     `<h2>${key} <span class="mark ${fail ? "fail" : "ok"}">${fail ? "FAIL" : "ok"}</span></h2>`,
     `<p class="line">${escapeHtml(formatCaseLine(result))}</p>`,
   ];
@@ -274,8 +273,4 @@ export function escapeHtml(text: string): string {
         return "&#39;";
     }
   });
-}
-
-export function evalReportPath(runDir: string): string {
-  return join(runDir, "index.html");
 }

@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { rmSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, it } from "vite-plus/test";
+import { describe, it } from "vite-plus/test";
 import { readDiff } from "../git/diff.ts";
 import { git } from "../git/exec.ts";
 import {
@@ -13,6 +12,7 @@ import {
   writeRepoFiles,
 } from "../test/init-repo.ts";
 import { formatFacts, readFacts } from "./facts.ts";
+import { tempRoots } from "../test/temp-roots.ts";
 
 async function commitFiles(
   root: string,
@@ -23,13 +23,7 @@ async function commitFiles(
   return commitRepo(root, message);
 }
 
-const roots: string[] = [];
-
-afterAll(() => {
-  for (const root of roots) {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+const roots = tempRoots();
 
 describe("readFacts", () => {
   it("reports byte-identical head copies, JSON semantic diffs, and lockfile totals", async () => {

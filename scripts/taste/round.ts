@@ -21,7 +21,7 @@ const roundSchema = z.object({
   duels: z.array(z.custom<Duel>((value) => typeof value === "object" && value !== null)),
   ideas: ideasSchema,
 });
-export type Round = z.infer<typeof roundSchema>;
+type Round = z.infer<typeof roundSchema>;
 
 /** round.json is written by this module, so only its outer shape is checked. */
 export function parseRound(text: string): Round {
@@ -44,10 +44,10 @@ export function limitDuels(duels: Duel[], max: number): Duel[] {
 const DUEL_ANSWERS = { x: "x", y: "y", s: "same", n: "both-bad", "-": "open" } as const;
 const IDEA_ANSWERS = { y: "try", n: "skip", "-": "open" } as const;
 
-export type DuelAnswer = (typeof DUEL_ANSWERS)[keyof typeof DUEL_ANSWERS];
-export type IdeaAnswer = (typeof IDEA_ANSWERS)[keyof typeof IDEA_ANSWERS];
+type DuelAnswer = (typeof DUEL_ANSWERS)[keyof typeof DUEL_ANSWERS];
+type IdeaAnswer = (typeof IDEA_ANSWERS)[keyof typeof IDEA_ANSWERS];
 
-export type Picks = {
+type Picks = {
   duels: { duel: Duel; answer: DuelAnswer }[];
   ideas: { idea: Idea; answer: IdeaAnswer }[];
 };
@@ -91,7 +91,7 @@ export function readCode(round: Round, code: string): Picks {
   };
 }
 
-export type Tally = { label: string; wins: number; losses: number };
+type Tally = { label: string; wins: number; losses: number };
 
 /** Wins and losses per side label, best win rate first, as the page shows them. "Same", "both bad" and open cards count for no side. */
 export function tally(picks: Picks): Tally[] {

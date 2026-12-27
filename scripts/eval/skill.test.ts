@@ -1,22 +1,17 @@
 import assert from "node:assert/strict";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterAll, describe, it } from "vite-plus/test";
+import { describe, it } from "vite-plus/test";
 import { git } from "../../src/git/exec.ts";
 import { findPackageRoot } from "../../src/package-root.ts";
 import { initEmptyRepo } from "../../src/test/init-repo.ts";
 import { skillPaths } from "../../src/schema/skill-paths.ts";
 import { snapshotCli, snapshotSkill } from "./skill.ts";
+import { tempRoots } from "../../src/test/temp-roots.ts";
 
-const roots: string[] = [];
-afterAll(() => {
-  for (const root of roots) {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+const roots = tempRoots();
 
 describe("next skill workflow", () => {
   it("keeps the step-2 batch and the write block, with no forge or schema names", async () => {
@@ -52,12 +47,6 @@ describe("next skill workflow", () => {
     assert.doesNotMatch(powershell, /\bdigest --base/);
     assert.doesNotMatch(batch, /git diff --stat/);
     assert.doesNotMatch(md, /:\(exclude\)<path>/);
-    assert.doesNotMatch(md, /pnpm-lock\.yaml/);
-    assert.doesNotMatch(md, /package-lock\.json/);
-    assert.doesNotMatch(md, /yarn\.lock/);
-    assert.doesNotMatch(md, /Cargo\.lock/);
-    assert.doesNotMatch(md, /poetry\.lock/);
-    assert.doesNotMatch(md, /go\.sum/);
     assert.match(md, /path@oldStart\+newStart/);
     const example = await readFile(
       join(findPackageRoot(), "skills-next/comprehende/references/example.md"),

@@ -50,7 +50,6 @@ type DiffFile = { path: string; oldPath?: string };
 const sidePath = (file: DiffFile, side: LineTarget["side"]) =>
   side === "old" ? (file.oldPath ?? file.path) : file.path;
 
-/** The line comments on either side of one diff file. */
 export function lineCommentsOn(comments: readonly ReviewComment[], file: DiffFile): LineComment[] {
   return comments.filter(
     (comment): comment is LineComment =>
@@ -59,7 +58,7 @@ export function lineCommentsOn(comments: readonly ReviewComment[], file: DiffFil
   );
 }
 
-export const commentsStorageKey = (baseSha: string, headSha: string) =>
+const commentsStorageKey = (baseSha: string, headSha: string) =>
   `comprehende.comments.${baseSha}.${headSha}`;
 
 /** Bad or old data reads as no comments: a draft is not worth a broken page. */
@@ -139,7 +138,7 @@ export function anchorLineInHunks(
 }
 
 /** `src/a.ts:4` or `src/a.ts:4-9`, with `(base)` when the lines are on the old side. */
-export function lineTargetLabel(target: LineTarget): string {
+function lineTargetLabel(target: LineTarget): string {
   const lines = target.start === target.end ? `${target.end}` : `${target.start}-${target.end}`;
   return `${target.path}:${lines}${target.side === "old" ? " (base)" : ""}`;
 }
@@ -162,7 +161,7 @@ export function commentLabel(target: CommentTarget): string {
   return target.kind === "lines" ? lineTargetLabel(target) : target.label;
 }
 
-export const COMMENTS_PROMPT_MODE_STORAGE_KEY = "comprehende.comments-prompt-mode";
+const COMMENTS_PROMPT_MODE_STORAGE_KEY = "comprehende.comments-prompt-mode";
 export const parseCommentsPromptMode = (raw: string | null): CommentsPromptMode =>
   raw === "comments" ? "comments" : "full";
 export const readStoredCommentsPromptMode = () =>

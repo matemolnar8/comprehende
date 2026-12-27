@@ -1,22 +1,17 @@
 import assert from "node:assert/strict";
 import { mkdtemp, writeFile } from "node:fs/promises";
-import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, it } from "vite-plus/test";
+import { describe, it } from "vite-plus/test";
 import { openReview } from "../../src/api/live.ts";
 import { coveringDocument } from "../../src/test/covering-document.ts";
 import { createExampleRepo } from "../../src/test/example-repo.ts";
 import { cmdIndex } from "../../src/cli/commands.ts";
 import { git } from "../../src/git/exec.ts";
 import { gradingPacket, writeGradingPacket } from "./packet.ts";
+import { tempRoots } from "../../src/test/temp-roots.ts";
 
-const roots: string[] = [];
-afterAll(() => {
-  for (const root of roots) {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+const roots = tempRoots();
 
 describe("grading packet", () => {
   it("includes live patch text for a group", async () => {

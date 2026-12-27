@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { access, chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, describe, it } from "vite-plus/test";
+import { describe, it } from "vite-plus/test";
 import {
   cmdDigest,
   cmdIndex,
@@ -25,16 +24,11 @@ import { isLockfilePath } from "../schema/lockfile.ts";
 import type { ReviewDocument } from "../schema/types.ts";
 import { createExampleRepo, SECRET_ADD } from "../test/example-repo.ts";
 import { initEmptyRepo, createLockfileRepo, LOCKFILE_SECRET } from "../test/init-repo.ts";
+import { tempRoots } from "../test/temp-roots.ts";
 
 // The git log shim is a bash script on PATH. Windows spawns only git.exe, so those tests run on POSIX.
 const itWithGitLog = it.skipIf(process.platform === "win32");
-const roots: string[] = [];
-
-afterAll(() => {
-  for (const root of roots) {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+const roots = tempRoots();
 
 describe("cmdReview git work", { concurrent: false }, () => {
   itWithGitLog(

@@ -1,4 +1,4 @@
-export const cliPin = (version: string) => `npx comprehende@${version}`;
+const cliPin = (version: string) => `npx comprehende@${version}`;
 
 /** Sentence in SKILL.md that `scripts/install-local-skill.ts` rewrites for local dev installs. */
 export const SKILL_UPDATE_HINT =
@@ -12,7 +12,6 @@ export const listedCliPins = (markdown: string) =>
 export const applyCliPin = (markdown: string, version: string) =>
   markdown.replace(PIN, cliPin(version));
 
-/** Rewrite every `npx comprehende@…` invocation to `command`. */
 export const replaceCliPin = (markdown: string, command: string) => markdown.replace(PIN, command);
 
 export function cliPinErrors(markdown: string, version: string): string[] {

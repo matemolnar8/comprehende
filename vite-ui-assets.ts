@@ -5,7 +5,7 @@ import {
   shikiThemeId,
   type ShikiThemesManifest,
 } from "./src/api/shiki-themes.ts";
-import { chunkClosure } from "./vite-shiki-langs.ts";
+import { chunkClosure, splitChunks } from "./vite-shiki-langs.ts";
 
 const FONTSOURCE_CSS_RE = /[/\\]@fontsource[/\\].*\.css(?:\?|$)/;
 const WOFF_FALLBACK_RE = /,\s*url\([^)]+\.woff\)\s*format\(['"]woff['"]\)/g;
@@ -30,27 +30,7 @@ export function woff2OnlyFonts(): Plugin {
 export function shikiThemeChunks(): Plugin {
   return {
     name: "shiki-theme-chunks",
-    outputOptions(options) {
-      const previous = options.codeSplitting;
-      const previousGroups =
-        typeof previous === "object" && previous !== null ? (previous.groups ?? []) : [];
-      options.codeSplitting = {
-        ...(typeof previous === "object" && previous !== null ? previous : {}),
-        includeDependenciesRecursively: false,
-        groups: [
-          {
-            debugName: "shiki-themes",
-            test: (id) => shikiThemeId(id) !== undefined,
-            name(id) {
-              const theme = shikiThemeId(id);
-              return theme === undefined ? undefined : `shiki-theme-${theme}`;
-            },
-          },
-          ...previousGroups,
-        ],
-      };
-      return options;
-    },
+    outputOptions: splitChunks("shiki-theme", shikiThemeId),
     generateBundle(_options, bundle) {
       const chunkImports = new Map<string, string[]>();
       const themeFiles = new Map<string, string>();

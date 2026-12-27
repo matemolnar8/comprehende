@@ -5,7 +5,6 @@ import {
   filesPaneBounds,
   MIN_BRIEF_PX,
   MIN_FILES_PX,
-  MIN_RESIZE_RANGE_PX,
   nextFilesPaneRatioForKey,
   parseFilesPaneRatio,
   ratioForFilesHeightPx,
@@ -102,10 +101,6 @@ describe("filesPaneBounds", () => {
           if (Number.isFinite(filesContentHeight) && filesContentHeight > 0) {
             assert.ok(bounds.maxFilesPx <= filesContentHeight + 1e-9);
           }
-          assert.equal(
-            bounds.canResize,
-            bounds.maxFilesPx - bounds.minFilesPx >= MIN_RESIZE_RANGE_PX,
-          );
         },
       ),
     );

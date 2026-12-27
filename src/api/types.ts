@@ -1,4 +1,4 @@
-import type { DiffBucketKind, DiffBucketStat } from "../schema/hunk-meta.ts";
+import type { DiffBucketStat } from "../schema/hunk-meta.ts";
 import type { Theme } from "../schema/theme.ts";
 import type {
   Attention,
@@ -7,7 +7,6 @@ import type {
   HunkRef,
   Questions,
   Relocation,
-  ReviewHunkRef,
   SkippedFile,
   SourceSide,
   StoredReviewDocument,
@@ -27,8 +26,6 @@ export class ApiError extends Error {
 /** Single home for the git side union. SourceSide in schema is the same fact. */
 export type FileSide = SourceSide;
 export type FileKind = "text" | "image" | "lockfile";
-export type ApiDiffBucketKind = DiffBucketKind;
-export type ApiDiffBucket = DiffBucketStat;
 
 /** Hunk group ids outside the review document. The UI fetches them with the same hunks endpoint. */
 export const REVIEW_BUCKETS = {
@@ -39,8 +36,6 @@ export const REVIEW_BUCKETS = {
 export type ReviewBucket = (typeof REVIEW_BUCKETS)[keyof typeof REVIEW_BUCKETS];
 
 export type ApiHunk = HunkRef & {
-  header: string;
-  language: string;
   lines: DiffLine[];
 };
 
@@ -59,7 +54,6 @@ export type ApiGroupFile = {
 };
 
 export type ApiHunks = {
-  hunks: ApiHunk[];
   files: ApiGroupFile[];
 };
 
@@ -68,8 +62,6 @@ export type ApiCommit = {
   shortSha: string;
   subject: string;
   body: string;
-  author: string;
-  date: string;
 };
 
 export type ApiBlameLine = {
@@ -140,13 +132,9 @@ export type ApiFile = {
   ref: string;
   side: FileSide;
   content: string;
-  language: string;
 };
 
 export type ApiBlame = {
-  path: string;
-  ref: string;
-  side: FileSide;
   lines: ApiBlameLine[];
 };
 
@@ -159,13 +147,10 @@ export type ApiReview = {
     /** Local work tree path. Null in an export: it names a folder on the machine that wrote it. */
     root: string | null;
   };
-  resolved: { baseRef: string; headRef: string; range: string; baseSha: string; headSha: string };
+  resolved: { baseRef: string; headRef: string; baseSha: string; headSha: string };
   coverage: {
-    totalHunks: number;
-    assignedHunks: number;
     unassignedCount: number;
     staleCount: number;
-    staleSourceCount: number;
   };
   groups: {
     id: string;
@@ -178,7 +163,6 @@ export type ApiReview = {
     part?: string;
     sources: string[];
     suggestedOrder: number;
-    hunkCount: number;
     staleCount: number;
     added: number;
     removed: number;
@@ -188,19 +172,15 @@ export type ApiReview = {
     /** Canonical hunk keys (`hunkKey`) owned by this group, grouped by head path. */
     fileHunks: Record<string, string[]>;
   }[];
-  buckets: ApiDiffBucket[];
+  buckets: DiffBucketStat[];
   unassigned: { hunkCount: number; files: string[]; fileHunks: Record<string, string[]> };
   lockfiles: { fileCount: number; files: string[] };
-  stale: ReviewHunkRef[];
   staleSources: { id: string; path: string; side: FileSide; line: number }[];
   files: {
     path: string;
     oldPath?: string;
     relocation?: Relocation;
     status: FileStatus;
-    binary: boolean;
-    image: boolean;
-    hunkCount: number;
   }[];
   skipped: SkippedFile[];
   commits: ApiCommit[];

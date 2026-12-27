@@ -45,7 +45,7 @@ const diffCache = new Map<string, Promise<readonly DiffFile[]>>();
 
 export type ReadDiffOptions = { moved?: boolean; generated?: boolean };
 
-export type NameStatusEntry = {
+type NameStatusEntry = {
   status: FileStatus;
   path: string;
   oldPath?: string;
@@ -55,7 +55,7 @@ export type NameStatusEntry = {
   copy?: boolean;
 };
 
-export type NumstatEntry = {
+type NumstatEntry = {
   path: string;
   oldPath?: string;
   added: number | null;
@@ -66,10 +66,7 @@ export type NumstatEntry = {
  * Reads the C-style quoted path that starts at `text[start]`, as git writes it for names with `"`,
  * a backslash, or control characters. Octal escapes are raw bytes, so `\303\251` is UTF-8 "é".
  */
-export function readQuotedGitPath(
-  text: string,
-  start = 0,
-): { path: string; end: number } | undefined {
+function readQuotedGitPath(text: string, start = 0): { path: string; end: number } | undefined {
   if (text[start] !== '"') return undefined;
   const bytes: number[] = [];
 
@@ -665,8 +662,6 @@ const markerHunk = (path: string, oldPath: string | undefined, header: string): 
   patch: "",
 });
 
-export const imageLiveHunk = (path: string, oldPath?: string) => markerHunk(path, oldPath, "image");
-
 export const flattenHunks = (files: readonly DiffFile[]) =>
   files.flatMap((file) =>
     (file.binary && !file.image) || isLockfilePath(file.path) ? [] : file.hunks,
@@ -675,36 +670,6 @@ export const flattenHunks = (files: readonly DiffFile[]) =>
 export const classifyDiffFiles = (files: DiffFile[]) =>
   files.map((file) =>
     isImagePath(file.path) || (file.oldPath !== undefined && isImagePath(file.oldPath))
-      ? { ...file, image: true, hunks: [imageLiveHunk(file.path, file.oldPath)] }
+      ? { ...file, image: true, hunks: [markerHunk(file.path, file.oldPath, "image")] }
       : file,
   );
-
-const EXT_LANGUAGES: Record<string, string> = {
-  ts: "typescript",
-  mts: "typescript",
-  cts: "typescript",
-  tsx: "tsx",
-  js: "javascript",
-  mjs: "javascript",
-  cjs: "javascript",
-  jsx: "jsx",
-  json: "json",
-  css: "css",
-  html: "html",
-  htm: "html",
-  md: "markdown",
-  mdx: "markdown",
-  yml: "yaml",
-  yaml: "yaml",
-  py: "python",
-  go: "go",
-  rs: "rust",
-  sh: "bash",
-  bash: "bash",
-};
-
-export function fileLanguage(path: string): string {
-  if (isImagePath(path)) return "image";
-  const ext = path.split(".").pop()?.toLowerCase() ?? "";
-  return EXT_LANGUAGES[ext] ?? "plaintext";
-}

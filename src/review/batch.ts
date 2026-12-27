@@ -21,16 +21,16 @@ const BATCH_CHROME_CHARS = 100;
 /** Above this many skipped files, batch 1 prints a count per reason instead of one line each. */
 const MAX_SKIPPED_LINES = 20;
 
-export type SkipReason =
+type SkipReason =
   | { kind: "lockfile" | "binary" | "image" | "rename" | "copy" | "move" | "generated" }
   | { kind: "mirror"; of: string };
 
-export type SkippedFile = { path: string; reason: SkipReason };
-export type ReadFile = { file: DiffFile; digest: DigestFile };
+type SkippedFile = { path: string; reason: SkipReason };
+type ReadFile = { file: DiffFile; digest: DigestFile };
 type Piece = { path: string; text: string; changed: number };
-export type Batch = { pieces: Piece[]; chars: number };
+type Batch = { pieces: Piece[]; chars: number };
 
-export type ReadingSummary = {
+type ReadingSummary = {
   digest: ChangeDigest;
   read: ReadFile[];
   skipped: SkippedFile[];
@@ -358,13 +358,13 @@ export const formatReadLine = (plan: ReadingPlan, options?: { inline?: boolean }
 export const formatSizeLine = (plan: ReadingPlan) =>
   `size guess: ${plan.size.size} · ${plan.size.reason}`;
 
-export type FormatPregroupDigestOptions = {
+type FormatPregroupDigestOptions = {
   budget?: number;
   facts?: readonly string[];
   batchFiles?: readonly string[];
 };
 
-export type PregroupDigestResult = {
+type PregroupDigestResult = {
   inline: boolean;
   text: string;
 };

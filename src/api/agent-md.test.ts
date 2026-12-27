@@ -150,16 +150,12 @@ function sampleReview(): ApiReview {
     resolved: {
       baseRef: "main",
       headRef: "HEAD",
-      range: "main...HEAD",
       baseSha,
       headSha,
     },
     coverage: {
-      totalHunks: 5,
-      assignedHunks: 3,
       unassignedCount: 2,
       staleCount: 0,
-      staleSourceCount: 0,
     },
     groups: [
       {
@@ -173,7 +169,6 @@ function sampleReview(): ApiReview {
         part: "Session cookie",
         sources: [],
         suggestedOrder: 0,
-        hunkCount: 3,
         staleCount: 0,
         added: 12,
         removed: 3,
@@ -198,7 +193,6 @@ function sampleReview(): ApiReview {
         dependsOn: ["cookie"],
         suggestedOrder: 1,
         sources: [],
-        hunkCount: 1,
         staleCount: 0,
         added: 4,
         removed: 1,
@@ -221,17 +215,13 @@ function sampleReview(): ApiReview {
       },
     },
     lockfiles: { fileCount: 0, files: [] },
-    stale: [],
     staleSources: [],
     files: [
       {
         path: "src/auth/session.ts",
         status: "modified",
-        binary: false,
-        image: false,
-        hunkCount: 1,
       },
-      { path: "src/api/login.ts", status: "modified", binary: false, image: false, hunkCount: 1 },
+      { path: "src/api/login.ts", status: "modified" },
     ],
     skipped: [],
     commits: [
@@ -240,8 +230,6 @@ function sampleReview(): ApiReview {
         shortSha: headSha.slice(0, 7),
         subject: "Split session cookie helper",
         body: "",
-        author: "Comprehende Fixture",
-        date: "2026-08-24",
       },
     ],
     repo: {

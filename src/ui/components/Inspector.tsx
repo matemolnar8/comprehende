@@ -129,12 +129,7 @@ export function Inspector() {
   }, [fileMeta, image, inspector]);
 
   if (inspector === null) return null;
-  const sep = (
-    <Separator
-      orientation="vertical"
-      className="data-[orientation=vertical]:h-5 max-[800px]:mb-1.5"
-    />
-  );
+  const sep = <Separator className="data-[orientation=vertical]:h-5 max-[800px]:mb-1.5" />;
 
   return (
     <div className="review-inspector flex h-full min-h-0 flex-col" aria-busy={busy}>
@@ -290,7 +285,6 @@ function InspectorFileBody({
   return <MarkdownFile path={contentPath} side={side} rows={markdownRows} wrap={wrap} />;
 }
 
-/** A caption next to its control. Under 800px the caption stacks above it. */
 const Control = ({ caption, children }: { caption: string; children: ReactNode }) => (
   <div className="flex items-center gap-2 max-[800px]:flex-col max-[800px]:items-start max-[800px]:gap-1">
     <span aria-hidden className="text-xs text-muted-foreground">

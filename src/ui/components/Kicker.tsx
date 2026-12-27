@@ -2,10 +2,8 @@ import type { ComponentProps, ReactNode } from "react";
 import { ChevronDownIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge.tsx";
 import { CollapsibleTrigger } from "@/components/ui/collapsible.tsx";
-import { Kbd, KbdGroup } from "@/components/ui/kbd.tsx";
+import { Kbd } from "@/components/ui/kbd.tsx";
 import { cn } from "@/lib/utils.ts";
-
-export { Kbd, KbdGroup };
 
 export const briefProse = "m-0 leading-[1.5] text-pretty text-foreground";
 export const briefRows = "m-0 list-none divide-y divide-border p-0";
@@ -71,18 +69,9 @@ export function HintWithKey({ text, shortcut }: { text: string; shortcut: string
   );
 }
 
-export function Kicker({
-  children,
-  id,
-  className,
-}: {
-  children: ReactNode;
-  id?: string;
-  className?: string;
-}) {
+export function Kicker({ children, className }: { children: ReactNode; className?: string }) {
   return (
     <p
-      id={id}
       className={cn(
         "m-0 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 font-medium",
         metaText,

@@ -4,7 +4,7 @@ import { agentMdGroupHref, type ApiResource } from "./paths.ts";
 import type { ApiReview } from "./types.ts";
 
 export const AGENT_MD_MEDIA_TYPE = "text/markdown; charset=utf-8";
-export type AgentMdResource = Extract<ApiResource, { kind: "agent-md" }>;
+type AgentMdResource = Extract<ApiResource, { kind: "agent-md" }>;
 
 export function agentClipboardPrompt(url: string, question?: string): string {
   const suffix = question === undefined ? "" : `: ${question}`;
@@ -30,7 +30,7 @@ function dependsOnBlock(review: ApiReview, dependsOn: readonly string[]): string
   const lines = dependsOn.map((dependencyId) => {
     const groupIndex = review.groups.findIndex((group) => group.id === dependencyId);
     const group = review.groups[groupIndex];
-    if (!group) return dependencyId;
+    if (!group) throw new Error(`unknown dependsOn group "${dependencyId}"`);
     return `${padIndex(groupIndex + 1)} ${group.title} (\`${dependencyId}\`)`;
   });
   return listBlock("Depends on:", lines);

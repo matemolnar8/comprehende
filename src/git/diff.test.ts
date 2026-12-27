@@ -3,8 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, it } from "vite-plus/test";
-import { rmSync } from "node:fs";
+import { describe, it } from "vite-plus/test";
 import {
   classifyDiffFiles,
   filePatchFromGit,
@@ -23,6 +22,7 @@ import {
   createLockfileRepo,
   LOCKFILE_SECRET,
 } from "../test/init-repo.ts";
+import { tempRoots } from "../test/temp-roots.ts";
 
 const SAMPLE = `diff --git a/src/app.ts b/src/app.ts
 index 111..222 100644
@@ -229,13 +229,7 @@ describe("classifyDiffFiles", () => {
   });
 });
 
-const roots: string[] = [];
-
-afterAll(() => {
-  for (const root of roots) {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+const roots = tempRoots();
 
 describe("readDiff", () => {
   it("reads a ref name again after it moves", async () => {

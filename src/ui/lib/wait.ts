@@ -14,13 +14,13 @@ export function waitVisible(active: boolean, elapsedMs: number, delayMs = WAIT_R
   return active && elapsedMs >= delayMs;
 }
 
-export function useDelayedFlag(active: boolean, delayMs: number): boolean {
+export function useDelayedFlag(delayMs: number): boolean {
   const [elapsedMs, setElapsedMs] = useState(delayMs <= 0 ? delayMs : 0);
   useEffect(() => {
     setElapsedMs(0);
-    if (!active || delayMs <= 0) return;
+    if (delayMs <= 0) return;
     const id = window.setTimeout(() => setElapsedMs(delayMs), delayMs);
     return () => window.clearTimeout(id);
-  }, [active, delayMs]);
-  return waitVisible(active, elapsedMs, delayMs);
+  }, [delayMs]);
+  return waitVisible(true, elapsedMs, delayMs);
 }

@@ -14,11 +14,8 @@ function params(link: string | null): Record<string, string> {
 
 describe("agentLink", () => {
   it("keeps the whole prompt for every app, with & + and new lines", () => {
-    for (const id of AGENT_TARGET_IDS) {
-      const link = agentLink(id, prompt, local);
-      if (link === null) {
-        continue;
-      }
+    for (const id of AGENT_TARGET_IDS.filter((target) => target !== "copy")) {
+      const link = agentLink(id, prompt, local) ?? "";
       assert.ok(Object.values(params(link)).includes(prompt), id);
       assert.doesNotMatch(link, /[ +\n]/, id);
     }

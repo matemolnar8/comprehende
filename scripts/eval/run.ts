@@ -28,7 +28,7 @@ import { exitOnStopSignals, isStopping } from "./children.ts";
 import { claimBullets, runRubricGrader } from "./graders.ts";
 import { classifyInfraError, formatInfraStop, type InfraStop } from "./infra.ts";
 import { checkMuseAllowance, contributorModel } from "./musecode.ts";
-import { parseGithubRepoRemote } from "./github.ts";
+import { parseGithubRepo } from "../pages-review.ts";
 import { writeGradingPacket } from "./packet.ts";
 import { producerModelId, producerPrompt, runProducer, type Producer } from "./producer.ts";
 import {
@@ -53,7 +53,7 @@ type CaseMode =
   | { kind: "produce"; cliPath: string; skillMd: string }
   | { kind: "rescore"; dir: string };
 
-export async function runEval(argv: string[], packageRoot = findPackageRoot()): Promise<number> {
+export async function runEval(argv: string[]): Promise<number> {
   const request = parseEvalArgv(argv);
   if (request.kind === "help") {
     console.log(EVAL_USAGE);
@@ -65,6 +65,7 @@ export async function runEval(argv: string[], packageRoot = findPackageRoot()): 
     return 1;
   }
   const rescoreDir = request.rescore === undefined ? undefined : resolve(request.rescore);
+  const packageRoot = findPackageRoot();
   await loadDotEnv(packageRoot);
   // The muse CLI login spends the subscription and is the default. Only an
   // explicit --use-api-key spends API credit; CI passes it. An empty key makes
@@ -130,7 +131,7 @@ export async function runEval(argv: string[], packageRoot = findPackageRoot()): 
       }
       mode = { kind: "produce", cliPath: cli.cliPath, skillMd: join(skillDir, "SKILL.md") };
     } else {
-      skillTree = (await readSummary(rescoreDir).catch(() => undefined))?.skillTree ?? "unknown";
+      skillTree = (await readSummary(rescoreDir)).skillTree;
       mode = { kind: "rescore", dir: rescoreDir };
     }
     const cacheDir = await evalCacheDir(packageRoot);
@@ -398,7 +399,7 @@ async function evalOneCase(opts: {
           document,
           expect: opts.spec.expect,
           frozen,
-          repo: parseGithubRepoRemote(opts.spec.repo),
+          repo: parseGithubRepo(opts.spec.repo),
         });
       } catch (error) {
         result.validateError ??= error instanceof Error ? error.message : String(error);

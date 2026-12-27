@@ -26,7 +26,7 @@ import { Segmented, SegmentedItem } from "@/components/ui/segmented.tsx";
 import { Tip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/utils.ts";
 
-export type ImageMode = "side-by-side" | "slider" | "diff";
+type ImageMode = "side-by-side" | "slider" | "diff";
 
 const PAD = 12;
 // A small image grows to fill the card, at most to twice its size.
@@ -326,7 +326,6 @@ export function ImageModeControl() {
   );
 }
 
-/** The images show once both are loaded. */
 function WipeStage({
   oldSrc,
   newSrc,

@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, it } from "vite-plus/test";
-import { rmSync } from "node:fs";
+import { describe, it } from "vite-plus/test";
 import { cmdIndex } from "../cli/commands.ts";
 import { startServer, startStaticSite } from "../server/http.ts";
 import { writeCoveringDocument } from "../test/covering-document.ts";
@@ -11,23 +10,9 @@ import { APP_SECRET, createLockfileRepo, LOCKFILE_SECRET } from "../test/init-re
 import { listResources } from "./live.ts";
 import { apiHref } from "./paths.ts";
 import { exportStaticSite } from "./snapshot.ts";
+import { trackServeFixture } from "../test/serve-fixture.ts";
 
-const roots: string[] = [];
-const servers: { close: (cb: (error?: Error) => void) => void }[] = [];
-
-afterAll(async () => {
-  await Promise.all(
-    servers.map(
-      (server) =>
-        new Promise<void>((resolve, reject) => {
-          server.close((error) => (error ? reject(error) : resolve()));
-        }),
-    ),
-  );
-  for (const root of roots) {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+const { roots, servers } = trackServeFixture();
 
 describe("lockfile payloads", () => {
   it("omits lockfile patch from the group until the patch resource is read", async () => {
@@ -109,7 +94,7 @@ describe("lockfile payloads", () => {
 
     const outDir = join(root, "site");
     const { ctx } = await exportStaticSite({ cwd: repo.root, dataPath, outDir, uiRoot });
-    const frozen = await startStaticSite(outDir, 0);
+    const frozen = await startStaticSite(outDir);
     servers.push(frozen.server);
 
     const patchResource = listResources(ctx).find(

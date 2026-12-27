@@ -9,9 +9,7 @@ import {
 } from "../schema/hunk-meta.ts";
 import { formatStoredHunkRef } from "../schema/identity.ts";
 import { isLockfilePath } from "../schema/lockfile.ts";
-import type { DiffFile, FileStatus } from "../schema/types.ts";
-
-export { bucketShowsFileCount, DIFF_BUCKET_LABELS, type DiffBucketKind, type DiffBucketStat };
+import { basename, type DiffFile, type FileStatus } from "../schema/types.ts";
 
 export type DigestKind = "logic" | "test" | "docs" | "generated" | "rename" | "copy" | "move";
 
@@ -70,7 +68,7 @@ const DOCS_PATH_RE = /\.(md|mdx|txt|rst)$/i;
 const GENERATED_PATH_RE =
   /(^|\/)(dist|build|coverage|__snapshots__|snapshots?)\/|\.(min\.js|bundle\.js|snap)$|\.gen\./i;
 
-function appendToMap<K, V>(map: Map<K, V[]>, key: K, value: V): void {
+export function appendToMap<K, V>(map: Map<K, V[]>, key: K, value: V): void {
   const list = map.get(key);
   if (list) list.push(value);
   else map.set(key, [value]);
@@ -128,7 +126,7 @@ function markTestPairs(digests: readonly DigestFile[]): void {
   for (const digest of digests) {
     if (digest.kind === "test" || digest.kind === "docs" || digest.kind === "generated") continue;
     const dir = dirName(digest.path);
-    const base = digest.path.slice(digest.path.lastIndexOf("/") + 1);
+    const base = basename(digest.path);
     sourceStems.add(digest.path);
 
     const withoutDts = base.replace(/\.d\.[cm]?ts$/i, "");
@@ -141,7 +139,7 @@ function markTestPairs(digests: readonly DigestFile[]): void {
   for (const digest of digests) {
     if (digest.kind !== "test") continue;
     const dir = dirName(digest.path);
-    const base = digest.path.slice(digest.path.lastIndexOf("/") + 1);
+    const base = basename(digest.path);
     const stem = base
       .replace(/\.(test|spec)(\.[a-z]+)?$/i, "")
       .replace(/^test_(.+?)(?:\.[a-z]+)?$/i, "$1")
@@ -157,7 +155,7 @@ function markReplacedFiles(digests: readonly DigestFile[]): void {
   const byName = new Map<string, { added: DigestFile[]; deleted: DigestFile[] }>();
   for (const digest of digests) {
     if (digest.oldPath || (digest.status !== "added" && digest.status !== "deleted")) continue;
-    const name = digest.path.split("/").at(-1) ?? digest.path;
+    const name = basename(digest.path);
     const bucket = byName.get(name) ?? { added: [], deleted: [] };
     bucket[digest.status].push(digest);
     byName.set(name, bucket);
@@ -215,7 +213,7 @@ function classifyDigestKind(
 
   if (file.generated) return "generated";
 
-  const base = file.path.split("/").pop() ?? file.path;
+  const base = basename(file.path);
   if (TEST_PATH_RE.test(file.path) || TEST_BASENAME_RE.test(base)) return "test";
   if (DOCS_PATH_RE.test(file.path)) return "docs";
   if (GENERATED_PATH_RE.test(file.path)) return "generated";
@@ -302,8 +300,7 @@ export const isMechanicalFile = (file: Pick<DigestFile, "kind" | "replaces" | "r
   !file.replaces &&
   !file.replacedBy;
 
-/** Collapse deterministic digest kinds into human-scannable buckets. */
-export function fileBucket(
+function fileBucket(
   file: Pick<DigestFile, "path" | "kind" | "replaces" | "replacedBy">,
 ): DiffBucketKind {
   if (isLockfilePath(file.path) || isMechanicalFile(file)) return "mechanical";
@@ -332,12 +329,11 @@ export function summarizeBuckets(
   const ordered: DiffBucketStat[] = [];
   for (const bucket of DIFF_BUCKET_ORDER) {
     const stat = totals.get(bucket);
-    if (stat && stat.files > 0) ordered.push(stat);
+    if (stat) ordered.push(stat);
   }
   return ordered;
 }
 
-/** Compact single-line summary of non-empty buckets for digest output. */
 export function formatBucketStats(buckets: readonly DiffBucketStat[]): string | undefined {
   if (buckets.length === 0) return undefined;
   return buckets
@@ -400,7 +396,7 @@ function mechanicalDirs(files: DigestFile[]): DigestDir[] {
       held
         .filter((file) => file.kind === "rename")
         .map((file) =>
-          file.oldPath && file.oldPath.split("/").at(-1) === file.path.split("/").at(-1)
+          file.oldPath && basename(file.oldPath) === basename(file.path)
             ? `${dirName(file.oldPath)}\0${dirName(file.path)}`
             : "",
         ),
@@ -418,7 +414,6 @@ function mechanicalDirs(files: DigestFile[]): DigestDir[] {
   return dirs;
 }
 
-/** The collapsed directory whose ref covers `path`, if any. */
 export const digestDirOf = (digest: ChangeDigest, path: string) =>
   digest.dirs.find((entry) => path.startsWith(entry.dir));
 

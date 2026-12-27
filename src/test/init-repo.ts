@@ -42,7 +42,7 @@ export async function commitRepo(
   return (await git(root, ["rev-parse", "HEAD"])).trim();
 }
 
-export type ImageRepo = ExampleRepo & {
+type ImageRepo = ExampleRepo & {
   shotOld: Buffer;
   shotNew: Buffer;
   lfsOld: Buffer;
@@ -94,7 +94,7 @@ export async function createImageRepo(root: string): Promise<ImageRepo> {
   return { root, base, head, shotOld, shotNew, lfsOld, lfsNew };
 }
 
-export function screenshotPng(variant: "old" | "new" | "lfs-old" | "lfs-new"): Buffer {
+function screenshotPng(variant: "old" | "new" | "lfs-old" | "lfs-new"): Buffer {
   const accent: readonly [number, number, number] = variant.endsWith("new")
     ? [61, 79, 216]
     : [26, 127, 55];

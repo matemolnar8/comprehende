@@ -1,4 +1,5 @@
-import { readFile, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import * as z from "zod";
 import { fenceLanguage } from "./markdown.ts";
@@ -65,7 +66,7 @@ export function chunksToKeep(manifest: ShikiLangsManifest, langs: readonly strin
   return [...new Set(langs.flatMap((lang) => manifest.files[lang] ?? []))];
 }
 
-export function unusedHighlighterChunks(
+function unusedHighlighterChunks(
   manifest: ShikiLangsManifest,
   paths: readonly string[],
   fences: readonly string[] = [],
@@ -80,13 +81,13 @@ export function unusedHighlighterChunks(
 }
 
 async function loadManifest(manifestPath: string): Promise<ShikiLangsManifest | undefined> {
-  try {
-    const text = await readFile(manifestPath, "utf8");
-    return parseShikiLangsManifest(JSON.parse(text));
-  } catch {
-    return undefined;
-  }
+  if (!existsSync(manifestPath)) return undefined;
+  return parseShikiLangsManifest(JSON.parse(await readFile(manifestPath, "utf8")));
 }
+
+/** Absolute paths of the chunks and their `.map` siblings. */
+export const chunkFilePaths = (uiRoot: string, chunks: readonly string[]) =>
+  new Set(chunks.map((chunk) => resolve(uiRoot, chunk)).flatMap((path) => [path, `${path}.map`]));
 
 /** Absolute paths under `uiRoot` (chunks and `.map` siblings) that this diff does not need. */
 export async function unusedHighlighterChunkPaths(
@@ -97,30 +98,5 @@ export async function unusedHighlighterChunkPaths(
   const manifest = await loadManifest(join(uiRoot, SHIKI_LANGS_FILE));
   if (!manifest) return new Set();
 
-  const unusedPaths = new Set<string>();
-  for (const chunk of unusedHighlighterChunks(manifest, paths, fences)) {
-    const absPath = resolve(uiRoot, chunk);
-    unusedPaths.add(absPath);
-    unusedPaths.add(`${absPath}.map`);
-  }
-  return unusedPaths;
-}
-
-/** Keeps the highlighters of the changed paths and of the code fences in changed Markdown. */
-export async function pruneUnusedHighlighterChunks(
-  outDir: string,
-  paths: readonly string[],
-  fences: readonly string[] = [],
-): Promise<string[]> {
-  const manifest = await loadManifest(join(outDir, SHIKI_LANGS_FILE));
-  if (!manifest) return [];
-
-  const removed = unusedHighlighterChunks(manifest, paths, fences);
-  await Promise.all(
-    removed.flatMap((chunk) => [
-      rm(join(outDir, chunk), { force: true }),
-      rm(join(outDir, `${chunk}.map`), { force: true }),
-    ]),
-  );
-  return removed;
+  return chunkFilePaths(uiRoot, unusedHighlighterChunks(manifest, paths, fences));
 }

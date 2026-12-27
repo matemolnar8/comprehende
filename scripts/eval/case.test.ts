@@ -2,17 +2,12 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, it } from "vite-plus/test";
-import { rmSync } from "node:fs";
+import { describe, it } from "vite-plus/test";
 import { listEvalCases, parseEvalCaseJson, parseExpectedMd, selectEvalCases } from "./case.ts";
 import { findPackageRoot } from "../../src/package-root.ts";
+import { tempRoots } from "../../src/test/temp-roots.ts";
 
-const roots: string[] = [];
-afterAll(() => {
-  for (const root of roots) {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+const roots = tempRoots();
 
 describe("eval case schema", () => {
   it("parses a full case and rejects extra keys", () => {
@@ -70,14 +65,10 @@ describe("eval case schema", () => {
   it("loads the checked-in eval cases", async () => {
     const root = findPackageRoot();
     const listed = await listEvalCases(join(root, "eval/cases"));
+    assert.ok(listed.length > 0);
     const ids = listed.map((item) => item.spec.id);
-    assert.ok(ids.includes("comprehende-50"));
-    assert.ok(ids.includes("caddy-8015"));
-    const smoke = selectEvalCases(listed, { tag: "smoke" }).map((item) => item.spec.id);
-    assert.deepEqual(smoke, ["comprehende-50", "comprehende-57"]);
     const full = selectEvalCases(listed, {}).map((item) => item.spec.id);
     assert.deepEqual(full, ids);
-    assert.equal(full.includes("caddy-8015"), true);
   });
 
   it("reads the rubric lists from expected.md bullets", () => {

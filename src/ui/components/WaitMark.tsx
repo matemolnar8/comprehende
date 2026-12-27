@@ -2,22 +2,12 @@ import { cn } from "@/lib/utils.ts";
 import { useDelayedFlag, WAIT_REVEAL_MS } from "../lib/wait.ts";
 import styles from "./WaitMark.module.css";
 
-export function WaitMark({
-  label,
-  layout = "well",
-  delayMs = layout === "page" ? 0 : WAIT_REVEAL_MS,
-  className,
-}: {
-  label: string;
-  layout?: "page" | "well";
-  delayMs?: number;
-  className?: string;
-}) {
-  const visible = useDelayedFlag(true, delayMs);
+export function WaitMark({ label, layout = "well" }: { label: string; layout?: "page" | "well" }) {
+  const visible = useDelayedFlag(layout === "page" ? 0 : WAIT_REVEAL_MS);
   if (!visible) return null;
   return (
     <div
-      className={cn("flex items-center gap-3", layout === "well" && "px-3 py-5", className)}
+      className={cn("flex items-center gap-3", layout === "well" && "px-3 py-5")}
       role="status"
       aria-live="polite"
     >

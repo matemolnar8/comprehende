@@ -59,17 +59,14 @@ async function settleAndAssertInvariants(page: Page, label: string): Promise<voi
   await expect(page.locator('[aria-busy="true"]'), `${label}: stuck aria-busy`).toHaveCount(0);
   await frames(page, 2);
 
-  // 1. No horizontal page overflow.
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - window.innerWidth,
   );
   expect(overflow, `${label}: horizontal overflow ${overflow}px`).toBeLessThanOrEqual(1);
 
-  // 2. Hash is always canonical (non-empty).
   const hash = await page.evaluate(() => window.location.hash);
   expect(hash.startsWith("#"), `${label}: missing hash (${hash})`).toBe(true);
 
-  // 3. Every visible <img> loaded cleanly (naturalWidth > 0).
   const brokenImages = await page.evaluate(() =>
     [...document.querySelectorAll("img")]
       .filter((img) => {
@@ -81,7 +78,6 @@ async function settleAndAssertInvariants(page: Page, label: string): Promise<voi
   );
   expect(brokenImages, `${label}: broken images`).toEqual([]);
 
-  // 4. No raw HTML tags leaked into rendered text outside <pre> / <code>.
   const leakedTags = await page.evaluate(() => {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     const found: string[] = [];
@@ -160,7 +156,6 @@ async function runFuzzWalk(opts: {
         }
       }
     } else {
-      // Hash reload parity: reloading the current URL must land on the exact same hash cleanly.
       const before = await page.evaluate(() => window.location.hash);
       action = `reload ${before}`;
       await page.reload();
@@ -218,7 +213,7 @@ test("seeded UI state-machine fuzz on exported static site (no git)", async ({ p
   try {
     const built = await buildExampleFixture(work);
     await exportStaticSite({ cwd: built.repo.root, dataPath: built.dataPath, outDir });
-    const site = await startStaticSite(outDir, 0);
+    const site = await startStaticSite(outDir);
     close = () =>
       new Promise<void>((resolve, reject) => {
         site.server.close((error) => (error ? reject(error) : resolve()));

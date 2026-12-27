@@ -213,24 +213,20 @@ async function run(): Promise<void> {
     1,
     "prebuilt UI must deduplicate the Oniguruma wasm chunk to a single file",
   );
-  const packedManifest = JSON.parse(await readFile(join(packedUi, "shiki-langs.json"), "utf8")) as {
-    chunks: string[];
-  };
-  assert.ok(packedManifest.chunks.length > 20, "prebuilt UI must keep every highlighter chunk");
+  const packedChunks = await readChunks(join(packedUi, "shiki-langs.json"));
+  assert.ok(packedChunks.length > 20, "prebuilt UI must keep every highlighter chunk");
   assert.ok(
-    packedManifest.chunks.every((file) => existsSync(join(packedUi, file))),
+    packedChunks.every((file) => existsSync(join(packedUi, file))),
     "serve UI must keep unused highlighter files on disk",
   );
   assert.ok(
-    packedManifest.chunks.some((file) => file.includes("shiki-lang-python")),
+    packedChunks.some((file) => file.includes("shiki-lang-python")),
     "serve UI must still include unused languages such as python",
   );
 
-  const exportedManifest = JSON.parse(await readFile(join(outDir, "shiki-langs.json"), "utf8")) as {
-    chunks: string[];
-  };
-  const kept = exportedManifest.chunks.filter((file) => existsSync(join(outDir, file)));
-  const dropped = exportedManifest.chunks.filter((file) => !existsSync(join(outDir, file)));
+  const exportedChunks = await readChunks(join(outDir, "shiki-langs.json"));
+  const kept = exportedChunks.filter((file) => existsSync(join(outDir, file)));
+  const dropped = exportedChunks.filter((file) => !existsSync(join(outDir, file)));
   assert.ok(
     kept.some((file) => file.includes("shiki-lang-typescript")),
     "export must keep typescript",
@@ -245,12 +241,10 @@ async function run(): Promise<void> {
   );
   assert.ok(dropped.length > kept.length, "export must drop most highlighter files");
 
-  const packedThemes = JSON.parse(await readFile(join(packedUi, "shiki-themes.json"), "utf8")) as {
-    chunks: string[];
-  };
-  assert.ok(packedThemes.chunks.length > 20, "prebuilt UI must keep every theme chunk");
-  const keptThemes = packedThemes.chunks.filter((file) => existsSync(join(outDir, file)));
-  const droppedThemes = packedThemes.chunks.filter((file) => !existsSync(join(outDir, file)));
+  const packedThemeChunks = await readChunks(join(packedUi, "shiki-themes.json"));
+  assert.ok(packedThemeChunks.length > 20, "prebuilt UI must keep every theme chunk");
+  const keptThemes = packedThemeChunks.filter((file) => existsSync(join(outDir, file)));
+  const droppedThemes = packedThemeChunks.filter((file) => !existsSync(join(outDir, file)));
   assert.ok(
     keptThemes.some((file) => file.includes("shiki-theme-github-light")),
     "export must keep github-light theme",
@@ -269,6 +263,16 @@ async function run(): Promise<void> {
   );
 
   console.log("pack-smoke ok");
+}
+
+async function readChunks(path: string): Promise<string[]> {
+  const manifest: unknown = JSON.parse(await readFile(path, "utf8"));
+  const chunks: unknown = isRecord(manifest) ? manifest.chunks : undefined;
+  assert.ok(
+    Array.isArray(chunks) && chunks.every((chunk) => typeof chunk === "string"),
+    `${path} must list its chunks`,
+  );
+  return chunks;
 }
 
 function waitForLocalhost(child: ReturnType<typeof spawn>): Promise<string> {

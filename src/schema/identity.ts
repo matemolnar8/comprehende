@@ -16,10 +16,10 @@ export type FileHunkRef = { path: string };
 /** One hunk, written as `path@oldStart+newStart`. */
 export type LocatedHunkRef = { path: string; oldPath?: string; oldStart: number; newStart: number };
 /** Every live hunk under `dir`, written as a path ending in `/`. */
-export type DirHunkRef = { dir: string };
+type DirHunkRef = { dir: string };
 export type ReviewHunkRef = FileHunkRef | LocatedHunkRef | DirHunkRef;
 
-export type ParsedHunkString =
+type ParsedHunkString =
   | { kind: "file"; path: string }
   | { kind: "dir"; dir: string }
   | { kind: "hunk"; path: string; oldPath?: string; oldStart: number; newStart: number };

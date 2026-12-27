@@ -1,28 +1,21 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
-import { existsSync, rmSync } from "node:fs";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterAll, describe, it } from "vite-plus/test";
+import { describe, it } from "vite-plus/test";
 import {
   chunksToKeep,
   highlightLangFromPath,
   highlightLangsForPaths,
   highlightPathsFromFiles,
   parseShikiLangsManifest,
-  pruneUnusedHighlighterChunks,
   shikiLangId,
   unusedHighlighterChunkPaths,
   type ShikiLangsManifest,
 } from "./shiki-langs.ts";
+import { tempRoots } from "../test/temp-roots.ts";
 
-const roots: string[] = [];
-
-afterAll(() => {
-  for (const root of roots) {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+const roots = tempRoots();
 
 const manifest: ShikiLangsManifest = {
   version: 1,
@@ -114,74 +107,17 @@ describe("highlighter manifest", () => {
   });
 });
 
-describe("pruneUnusedHighlighterChunks", () => {
-  it("deletes unused highlighter files and their maps", async () => {
-    const root = await mkdtemp(join(tmpdir(), "comprehende-shiki-"));
-    roots.push(root);
-    await mkdir(join(root, "assets"));
-    await writeFile(join(root, "shiki-langs.json"), `${JSON.stringify(manifest)}\n`);
-    for (const file of manifest.chunks) {
-      await writeFile(join(root, file), `// ${file}\n`);
-      await writeFile(join(root, `${file}.map`), "{}\n");
-    }
-
-    const removed = await pruneUnusedHighlighterChunks(root, ["src/app.ts", "README.md"]);
-    assert.equal(existsSync(join(root, "assets/shiki-lang-typescript-aaa.js")), true);
-    assert.equal(existsSync(join(root, "assets/shiki-lang-markdown-fff.js")), true);
-    assert.equal(existsSync(join(root, "assets/shiki-lang-python-eee.js")), false);
-    assert.equal(existsSync(join(root, "assets/shiki-lang-python-eee.js.map")), false);
-    assert.equal(existsSync(join(root, "assets/shiki-lang-html-ddd.js")), false);
-    assert.ok(removed.includes("assets/shiki-lang-python-eee.js"));
-  });
-
-  it("keeps the highlighters that code fences in Markdown name", async () => {
-    const root = await mkdtemp(join(tmpdir(), "comprehende-shiki-fences-"));
-    roots.push(root);
-    await mkdir(join(root, "assets"));
-    await writeFile(join(root, "shiki-langs.json"), `${JSON.stringify(manifest)}\n`);
-    for (const file of manifest.chunks) {
-      await writeFile(join(root, file), `// ${file}\n`);
-    }
-
-    // `js` is a file extension, `python` a language name, and `nope` neither.
-    await pruneUnusedHighlighterChunks(root, ["README.md"], ["js", "python", "nope"]);
-    assert.equal(existsSync(join(root, "assets/shiki-lang-javascript-bbb.js")), true);
-    assert.equal(existsSync(join(root, "assets/shiki-lang-python-eee.js")), true);
-    assert.equal(existsSync(join(root, "assets/shiki-lang-typescript-aaa.js")), false);
-  });
-
-  it("still prunes when the diff has a language with no chunk", async () => {
-    const root = await mkdtemp(join(tmpdir(), "comprehende-shiki-nochunk-"));
-    roots.push(root);
-    await mkdir(join(root, "assets"));
-    await writeFile(join(root, "shiki-langs.json"), `${JSON.stringify(manifest)}\n`);
-    for (const file of manifest.chunks) {
-      await writeFile(join(root, file), `// ${file}\n`);
-    }
-
-    await pruneUnusedHighlighterChunks(root, ["src/app.ts", "Dockerfile"]);
-    assert.equal(existsSync(join(root, "assets/shiki-lang-typescript-aaa.js")), true);
-    assert.equal(existsSync(join(root, "assets/shiki-lang-python-eee.js")), false);
-    assert.equal(existsSync(join(root, "assets/shiki-lang-markdown-fff.js")), false);
-  });
-
-  it("leaves the folder alone when the manifest is missing", async () => {
-    const root = await mkdtemp(join(tmpdir(), "comprehende-shiki-none-"));
-    roots.push(root);
-    await writeFile(join(root, "index.html"), "<!doctype html>\n");
-    const removed = await pruneUnusedHighlighterChunks(root, ["src/app.ts"]);
-    assert.deepEqual(removed, []);
-    assert.equal(existsSync(join(root, "index.html")), true);
-  });
-});
-
 describe("unusedHighlighterChunkPaths", () => {
   it("lists unused chunk paths and their .map siblings without modifying files", async () => {
     const root = await mkdtemp(join(tmpdir(), "comprehende-shiki-paths-"));
     roots.push(root);
     await writeFile(join(root, "shiki-langs.json"), `${JSON.stringify(manifest)}\n`);
 
-    const excluded = await unusedHighlighterChunkPaths(root, ["src/app.ts"], ["py"]);
+    const excluded = await unusedHighlighterChunkPaths(
+      root,
+      ["src/app.ts", "Dockerfile"],
+      ["py", "nope"],
+    );
     assert.equal(excluded.has(resolve(root, "assets/shiki-lang-typescript-aaa.js")), false);
     assert.equal(excluded.has(resolve(root, "assets/shiki-lang-python-eee.js")), false);
     assert.equal(excluded.has(resolve(root, "assets/shiki-lang-html-ddd.js")), true);

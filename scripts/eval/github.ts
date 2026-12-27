@@ -1,4 +1,6 @@
-export type GithubRepo = { owner: string; repo: string };
+import type { GithubRepo } from "../pages-review.ts";
+
+export type { GithubRepo };
 
 const PR_URL = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)(?:\/.*)?$/u;
 
@@ -17,8 +19,6 @@ export function parseGithubPrUrl(url: string): GithubRepo & { pr: number } {
 
 const COMMIT_URL =
   /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/commit\/([0-9a-f]{7,40})(?:[/?#].*)?$/iu;
-const REPO_HTTPS = /^https:\/\/github\.com\/([^/]+)\/([^/]+)$/u;
-const REPO_SSH = /^git@github\.com:([^/]+)\/([^/]+)$/u;
 
 export function parseGithubCommitUrl(url: string): (GithubRepo & { sha: string }) | undefined {
   const match = normalizeUrl(url).match(COMMIT_URL);
@@ -26,19 +26,6 @@ export function parseGithubCommitUrl(url: string): (GithubRepo & { sha: string }
     return undefined;
   }
   return { owner: match[1], repo: match[2], sha: match[3].toLowerCase() };
-}
-
-export function parseGithubRepoRemote(url: string): GithubRepo | undefined {
-  const trimmed = url.trim().replace(/\.git$/u, "");
-  const https = trimmed.match(REPO_HTTPS);
-  if (https?.[1] !== undefined && https[2] !== undefined) {
-    return { owner: https[1], repo: https[2] };
-  }
-  const ssh = trimmed.match(REPO_SSH);
-  if (ssh?.[1] !== undefined && ssh[2] !== undefined) {
-    return { owner: ssh[1], repo: ssh[2] };
-  }
-  return undefined;
 }
 
 export function shaInRange(sha: string, rangeShas: readonly string[]): boolean {
@@ -61,7 +48,7 @@ export function caseIdFor(repo: string, pr: number): string {
   return `${repo}-${pr}`;
 }
 
-export type LinkedIssue = GithubRepo & { number: number };
+type LinkedIssue = GithubRepo & { number: number };
 
 /** Issues the text closes in `home`, and issues it links by URL in the repository the URL names. */
 export function linkedIssues(text: string, home: GithubRepo): LinkedIssue[] {

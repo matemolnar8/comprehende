@@ -565,7 +565,6 @@ export const patchSpans = (patch: string): Region[] =>
     return [{ old: span(match[1], match[2]), new: span(match[3], match[4]) }];
   });
 
-/** The rows with a block on a line of one of the spans. */
 export const rowsInSpans = (rows: readonly MdRow[], spans: readonly Region[]): MdRow[] =>
   rows.filter((row) =>
     (["old", "new"] as const).some((side) =>
@@ -730,7 +729,6 @@ export function markdownLineTarget(
   return { kind: "lines", path, side, start: lo, end: hi };
 }
 
-/** True when `draft` targets `side` and overlaps `[start, end]`. */
 export function rangeOverlapsDraft(
   draft: LineTarget | null,
   side: Side,
@@ -776,7 +774,6 @@ export function tableRowPins(
   return byRow;
 }
 
-/** Row index where an open draft composer should mount inside a table, or undefined if the draft targets elsewhere. */
 export function tableDraftRowIndex(
   rows: readonly MdTableRow[],
   side: Side,

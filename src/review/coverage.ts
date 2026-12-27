@@ -35,7 +35,7 @@ import type {
   ReviewHunkRef,
   SourceSide,
 } from "../schema/types.ts";
-import { buildDigest, isMechanicalFile } from "./digest.ts";
+import { appendToMap, buildDigest, isMechanicalFile } from "./digest.ts";
 
 export type GroupCoverage = {
   group: ReviewGroup;
@@ -57,7 +57,7 @@ export type ReviewCoverage = {
 /** Where a previous hunk went: same changed lines, or edited in place. Undefined when gone. */
 export type CarriedHunk = { next: LiveHunk; kind: "same" | "changed" | "reformat" } | undefined;
 
-export type CarriedAnchors = {
+type CarriedAnchors = {
   focus: FocusRange[];
   notes: LineNote[];
   /** Ranges and notes dropped because their hunk was edited. */
@@ -65,12 +65,6 @@ export type CarriedAnchors = {
 };
 
 export type StaleCommentPin = { id: string; path: string; side: SourceSide; line: number };
-
-function appendToMap<K, V>(map: Map<K, V[]>, key: K, value: V): void {
-  const list = map.get(key);
-  if (list) list.push(value);
-  else map.set(key, [value]);
-}
 
 /** True when any group references a directory (so `dirRefErrors` needs moved and generated flags). */
 export const documentHasDirRef = (doc: ReviewDocument) =>
@@ -129,7 +123,7 @@ export function joinCoverage(document: ReviewDocument, live: LiveHunk[]): Review
   if (dirRefs.length > 0) {
     for (const hunk of live) {
       const key = hunkKey(hunk);
-      if (namedKeys.has(key) || isLockfilePath(hunk.path)) continue;
+      if (namedKeys.has(key)) continue;
 
       let deepestDir: string | undefined;
       for (const dir of dirRefs) {
@@ -416,7 +410,7 @@ export async function staleCommentPins(
     pinned.map(async (source) => {
       const sha = source.side === "old" ? range.baseSha : range.headSha;
       const lineCount = await lineCountOf(sha, source.path);
-      return lineCount !== undefined && source.line >= 1 && source.line <= lineCount;
+      return lineCount !== undefined && source.line <= lineCount;
     }),
   );
 

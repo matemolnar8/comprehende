@@ -17,7 +17,7 @@ const spanLabel = ({ from, to }: LineSpan) =>
   from === to ? `Line ${from}` : `Lines ${from}–${to}`;
 
 /** A note's letter chip, on its pin and where a gap row names a note it hides. */
-export const NoteLetter = ({ letter }: { letter: string }) => (
+const NoteLetter = ({ letter }: { letter: string }) => (
   <Badge
     variant="ref"
     size="sm"
@@ -133,8 +133,8 @@ function NoteCard({ note }: { note: LetteredNote }) {
   );
 }
 
-export const CommentBody = ({ body }: { body: string | undefined }) =>
-  (body ?? "")
+export const CommentBody = ({ body }: { body: string }) =>
+  body
     .split(/\n\s*\n/)
     .map((paragraph) => paragraph.trim())
     .filter(Boolean)

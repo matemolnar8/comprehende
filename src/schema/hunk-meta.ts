@@ -44,7 +44,7 @@ export function lineDelta(lines: { kind: DiffLineKind }[]) {
   return { added, removed };
 }
 
-export type BlameRunLine = {
+type BlameRunLine = {
   sha: string;
   author: string;
   timestamp: number;
@@ -52,7 +52,7 @@ export type BlameRunLine = {
   line: number;
 };
 
-export type BlameRun = Omit<BlameRunLine, "line"> & { lineNumber: number; lines: number };
+type BlameRun = Omit<BlameRunLine, "line"> & { lineNumber: number; lines: number };
 
 export function groupBlameRuns(lines: readonly BlameRunLine[]): BlameRun[] {
   const runs: BlameRun[] = [];

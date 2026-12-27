@@ -1,22 +1,16 @@
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
-import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, it } from "vite-plus/test";
+import { describe, it } from "vite-plus/test";
 import { git } from "./exec.ts";
 import { readDiff } from "./diff.ts";
 import { markMovedLines } from "./moved.ts";
 import { initEmptyRepo } from "../test/init-repo.ts";
 import type { DiffFile } from "../schema/types.ts";
+import { tempRoots } from "../test/temp-roots.ts";
 
-const roots: string[] = [];
-
-afterAll(() => {
-  for (const root of roots) {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+const roots = tempRoots();
 
 const BLOCK = [
   "export function movedBlock(): number {",
@@ -105,7 +99,7 @@ describe("markMovedLines", () => {
       "diff",
       "--find-renames",
       "--find-copies",
-      "--color-moved=plain",
+      "--color-moved=blocks",
       "--color=always",
       `${base}...${head}`,
     ]);

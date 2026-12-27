@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterAll, describe, it } from "vite-plus/test";
+import { describe, it } from "vite-plus/test";
 import { cmdIndex, cmdRefresh, cmdShow, cmdValidate, sourceDrift } from "../cli/commands.ts";
 import { parseArgv } from "../cli/args.ts";
 import { parseUnifiedDiff } from "../git/diff.ts";
@@ -22,14 +21,9 @@ import {
 import { createExampleRepo } from "../test/example-repo.ts";
 import { coverReview } from "./coverage.ts";
 import { formatRefresh, matchHunks, refreshDocument } from "./refresh.ts";
+import { tempRoots } from "../test/temp-roots.ts";
 
-const roots: string[] = [];
-
-afterAll(() => {
-  for (const root of roots) {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+const roots = tempRoots();
 
 function hunk(path: string, oldStart: number, newStart: number, changed: string[]): LiveHunk {
   return {

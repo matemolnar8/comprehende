@@ -42,7 +42,7 @@ const SKIPPED = [
   "eval/cases/",
 ];
 
-export function docPaths(repo: Pick<Repo, "files">): string[] {
+function docPaths(repo: Pick<Repo, "files">): string[] {
   return repo.files.filter(
     (path) => path.endsWith(".md") && !SKIPPED.some((prefix) => path.startsWith(prefix)),
   );
@@ -108,7 +108,7 @@ export function docClaimErrors(path: string, text: string, repo: Repo): string[]
   return [...errors];
 }
 
-export function loadRepo(root: string): Repo {
+function loadRepo(root: string): Repo {
   const files = execFileSync("git", ["ls-files", "-z"], {
     cwd: root,
     encoding: "utf8",

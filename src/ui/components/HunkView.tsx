@@ -48,7 +48,7 @@ export function HunkView({
   file: GroupFile;
   active: boolean;
   focus?: readonly FocusRange[];
-  notes?: readonly LetteredNote[];
+  notes: readonly LetteredNote[];
   fileNote?: string;
 }) {
   const {
@@ -84,10 +84,7 @@ export function HunkView({
   );
   const focused =
     focusCommentId !== undefined && fileComments.some((comment) => comment.id === focusCommentId);
-  const lineNotes = useMemo(
-    () => (notes ?? []).filter((note) => onFile(note, file)),
-    [file, notes],
-  );
+  const lineNotes = useMemo(() => notes.filter((note) => onFile(note, file)), [file, notes]);
   const hunkFocus = useMemo(
     () =>
       file.kind === "text"
@@ -100,7 +97,6 @@ export function HunkView({
   );
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   const [mdDraft, setMdDraft] = useState<MarkdownDraft | null>(null);
-  useEffect(() => setMdDraft(null), [file.path]);
   const blocks = useMemo(
     () => focusBlocks(patch, file.hunks, hunkFocus, open, lineNotes),
     [file.hunks, hunkFocus, lineNotes, open, patch],
@@ -345,6 +341,26 @@ function fileMetaLabel(
   return file.hunkCount === 1 ? "1 hunk" : `${file.hunkCount} hunks`;
 }
 
+type MdDraftChange = (
+  next: MarkdownDraft | null | ((current: MarkdownDraft | null) => MarkdownDraft | null),
+) => void;
+type DiffCommon = {
+  path: string;
+  oldPath: string | undefined;
+  added: boolean;
+  split: boolean;
+  wrap: boolean;
+  splitRatio: number;
+  onSplitRatio: (ratio: number) => void;
+  comments: ReturnType<typeof useReview>["comments"];
+  moves: ReturnType<typeof movedMarks>;
+  notes: readonly LetteredNote[];
+  focusCommentId: string | undefined;
+};
+type FocusBarToggle = (
+  bar: Extract<NonNullable<ReturnType<typeof focusBlocks>>[number], { kind: "bar" }>,
+) => void;
+
 function HunkBody({
   collapsed,
   file,
@@ -372,30 +388,14 @@ function HunkBody({
   rendered: boolean;
   markdownRows: ReturnType<typeof useMarkdownRows>;
   mdDraft: MarkdownDraft | null;
-  onMdDraftChange: (
-    next: MarkdownDraft | null | ((current: MarkdownDraft | null) => MarkdownDraft | null),
-  ) => void;
+  onMdDraftChange: MdDraftChange;
   blocks: ReturnType<typeof focusBlocks>;
   allDiffPatches: readonly string[] | undefined;
   gaps: ReturnType<typeof hunkGaps>;
   digits: number;
-  diffCommon: {
-    path: string;
-    oldPath: string | undefined;
-    added: boolean;
-    split: boolean;
-    wrap: boolean;
-    splitRatio: number;
-    onSplitRatio: (ratio: number) => void;
-    comments: ReturnType<typeof useReview>["comments"];
-    moves: ReturnType<typeof movedMarks>;
-    notes: readonly LetteredNote[];
-    focusCommentId: string | undefined;
-  };
+  diffCommon: DiffCommon;
   onCardWidth: (width: number) => void;
-  onToggleHunk: (
-    bar: Extract<NonNullable<ReturnType<typeof focusBlocks>>[number], { kind: "bar" }>,
-  ) => void;
+  onToggleHunk: FocusBarToggle;
   onShowHidden: (key: string) => void;
 }) {
   if (collapsed) return null;
@@ -462,25 +462,9 @@ function HunkBlockView({
   rendered: boolean;
   markdownRows: ReturnType<typeof useMarkdownRows>;
   mdDraft: MarkdownDraft | null;
-  onMdDraftChange: (
-    next: MarkdownDraft | null | ((current: MarkdownDraft | null) => MarkdownDraft | null),
-  ) => void;
-  diffCommon: {
-    path: string;
-    oldPath: string | undefined;
-    added: boolean;
-    split: boolean;
-    wrap: boolean;
-    splitRatio: number;
-    onSplitRatio: (ratio: number) => void;
-    comments: ReturnType<typeof useReview>["comments"];
-    moves: ReturnType<typeof movedMarks>;
-    notes: readonly LetteredNote[];
-    focusCommentId: string | undefined;
-  };
-  onToggleHunk: (
-    bar: Extract<NonNullable<ReturnType<typeof focusBlocks>>[number], { kind: "bar" }>,
-  ) => void;
+  onMdDraftChange: MdDraftChange;
+  diffCommon: DiffCommon;
+  onToggleHunk: FocusBarToggle;
   onShowHidden: (key: string) => void;
 }) {
   if (block.kind === "bar") {

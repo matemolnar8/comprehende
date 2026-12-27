@@ -1,5 +1,5 @@
-export type CatalogueCategory = "layout" | "feedback" | "controls" | "diff";
-export type CatalogueEntry = {
+type CatalogueCategory = "layout" | "feedback" | "controls" | "diff";
+type CatalogueEntry = {
   id: string;
   name: string;
   category: CatalogueCategory;

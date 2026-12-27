@@ -4,6 +4,44 @@ import { hunkKey } from "../schema/identity.ts";
 import type { DiffFile, LiveHunk, ReviewDocument } from "../schema/types.ts";
 import { hunksPayload, listResources, reviewPayload, type ReviewContext } from "./live.ts";
 
+/** A review of `files`. `hunksByGroup` holds the live hunks of each document group, in order. */
+function reviewContext(
+  document: ReviewDocument,
+  files: DiffFile[],
+  hunksByGroup: LiveHunk[][] = [],
+  unassigned: LiveHunk[] = [],
+): ReviewContext {
+  return {
+    cwd: "/tmp/repo",
+    document,
+    repo: { name: "repo", root: "/tmp/repo", origin: null },
+    resolved: {
+      baseRef: "main",
+      headRef: "HEAD",
+      baseSha: "1".repeat(40),
+      headSha: "2".repeat(40),
+    },
+    files,
+    coverage: {
+      totalHunks: 0,
+      assignedHunks: 0,
+      unassigned,
+      stale: [],
+      liveByPath: new Map(),
+      groups: document.groups.map((group, index) => ({
+        group,
+        hunks: hunksByGroup[index] ?? [],
+        dirHunks: [],
+        stale: [],
+      })),
+    },
+    staleCommentPins: [],
+    mergeBaseSha: "1".repeat(40),
+    commits: [],
+    themes: [],
+  };
+}
+
 describe("reviewPayload", () => {
   it("derives group sources from inline citations and preserves uncited explicit sources", () => {
     const document: ReviewDocument = {
@@ -35,31 +73,7 @@ describe("reviewPayload", () => {
         },
       ],
     };
-    const ctx: ReviewContext = {
-      cwd: "/tmp/repo",
-      document,
-      repo: { name: "repo", root: "/tmp/repo", origin: null },
-      resolved: {
-        baseRef: "main",
-        headRef: "HEAD",
-        range: "main...HEAD",
-        baseSha: "1".repeat(40),
-        headSha: "2".repeat(40),
-      },
-      files: [],
-      coverage: {
-        totalHunks: 0,
-        assignedHunks: 0,
-        unassigned: [],
-        stale: [],
-        liveByPath: new Map(),
-        groups: document.groups.map((group) => ({ group, hunks: [], dirHunks: [], stale: [] })),
-      },
-      staleCommentPins: [],
-      mergeBaseSha: "1".repeat(40),
-      commits: [],
-      themes: [],
-    };
+    const ctx = reviewContext(document, []);
     const payload = reviewPayload(ctx);
     assert.deepEqual(payload.groups[0]?.sources, ["s1"]);
     assert.deepEqual(payload.groups[1]?.sources, ["s2", "s1"]);
@@ -144,34 +158,7 @@ describe("reviewPayload", () => {
         },
       ],
     };
-    const ctx: ReviewContext = {
-      cwd: "/tmp/repo",
-      document,
-      repo: { name: "repo", root: "/tmp/repo", origin: null },
-      resolved: {
-        baseRef: "main",
-        headRef: "HEAD",
-        range: "main...HEAD",
-        baseSha: "1".repeat(40),
-        headSha: "2".repeat(40),
-      },
-      files,
-      coverage: {
-        totalHunks: 2,
-        assignedHunks: 2,
-        unassigned: [],
-        stale: [],
-        liveByPath: new Map(),
-        groups: [
-          { group: document.groups[0]!, hunks: [codeHunk, testHunk], dirHunks: [], stale: [] },
-          { group: document.groups[1]!, hunks: [], dirHunks: [], stale: [] },
-        ],
-      },
-      staleCommentPins: [],
-      mergeBaseSha: "1".repeat(40),
-      commits: [],
-      themes: [],
-    };
+    const ctx = reviewContext(document, files, [[codeHunk, testHunk]]);
     const payload = reviewPayload(ctx);
     assert.deepEqual(payload.buckets, [
       { bucket: "code", files: 1, added: 2, removed: 1 },
@@ -266,34 +253,7 @@ describe("reviewPayload", () => {
         },
       ],
     };
-    const ctx: ReviewContext = {
-      cwd: "/tmp/repo",
-      document,
-      repo: { name: "repo", root: "/tmp/repo", origin: null },
-      resolved: {
-        baseRef: "main",
-        headRef: "HEAD",
-        range: "main...HEAD",
-        baseSha: "1".repeat(40),
-        headSha: "2".repeat(40),
-      },
-      files,
-      coverage: {
-        totalHunks: 3,
-        assignedHunks: 3,
-        unassigned: [],
-        stale: [],
-        liveByPath: new Map(),
-        groups: [
-          { group: document.groups[0]!, hunks: [renameHunk], dirHunks: [], stale: [] },
-          { group: document.groups[1]!, hunks: [m1, m2], dirHunks: [], stale: [] },
-        ],
-      },
-      staleCommentPins: [],
-      mergeBaseSha: "1".repeat(40),
-      commits: [],
-      themes: [],
-    };
+    const ctx = reviewContext(document, files, [[renameHunk], [m1, m2]]);
     const payload = reviewPayload(ctx);
     assert.equal(payload.groups[0]?.skippable, true);
     assert.equal(payload.groups[1]?.skippable, true);
@@ -370,34 +330,7 @@ describe("reviewPayload", () => {
         },
       ],
     };
-    const ctx: ReviewContext = {
-      cwd: "/tmp/repo",
-      document,
-      repo: { name: "repo", root: "/tmp/repo", origin: null },
-      resolved: {
-        baseRef: "main",
-        headRef: "HEAD",
-        range: "main...HEAD",
-        baseSha: "1".repeat(40),
-        headSha: "2".repeat(40),
-      },
-      files,
-      coverage: {
-        totalHunks: 2,
-        assignedHunks: 2,
-        unassigned: [],
-        stale: [],
-        liveByPath: new Map(),
-        groups: [
-          { group: document.groups[0]!, hunks: [logicHunk], dirHunks: [], stale: [] },
-          { group: document.groups[1]!, hunks: [generatedHunk], dirHunks: [], stale: [] },
-        ],
-      },
-      staleCommentPins: [],
-      mergeBaseSha: "1".repeat(40),
-      commits: [],
-      themes: [],
-    };
+    const ctx = reviewContext(document, files, [[logicHunk], [generatedHunk]]);
     const payload = reviewPayload(ctx);
     assert.equal(payload.groups[0]?.skippable, false);
     assert.equal(payload.groups[1]?.skippable, true);
@@ -522,34 +455,15 @@ describe("reviewPayload", () => {
         },
       ],
     };
-    const ctx: ReviewContext = {
-      cwd: "/tmp/repo",
+    const ctx = reviewContext(
       document,
-      repo: { name: "repo", root: "/tmp/repo", origin: null },
-      resolved: {
-        baseRef: "main",
-        headRef: "HEAD",
-        range: "main...HEAD",
-        baseSha: "1".repeat(40),
-        headSha: "2".repeat(40),
-      },
       files,
-      coverage: {
-        totalHunks: 5,
-        assignedHunks: 4,
-        unassigned: [unassignedHunk],
-        stale: [],
-        liveByPath: new Map(),
-        groups: [
-          { group: document.groups[0]!, hunks: [appHunk1, imageHunk], dirHunks: [], stale: [] },
-          { group: document.groups[1]!, hunks: [appHunk2, renameHunk], dirHunks: [], stale: [] },
-        ],
-      },
-      staleCommentPins: [],
-      mergeBaseSha: "1".repeat(40),
-      commits: [],
-      themes: [],
-    };
+      [
+        [appHunk1, imageHunk],
+        [appHunk2, renameHunk],
+      ],
+      [unassignedHunk],
+    );
 
     const review = reviewPayload(ctx);
     assert.deepEqual(review.groups[0]?.fileHunks, {
@@ -652,31 +566,7 @@ describe("listResources", () => {
       summary: "Summary.",
       groups: [],
     };
-    const ctx: ReviewContext = {
-      cwd: "/tmp/repo",
-      document,
-      repo: { name: "repo", root: "/tmp/repo", origin: null },
-      resolved: {
-        baseRef: "main",
-        headRef: "HEAD",
-        range: "main...HEAD",
-        baseSha: "1".repeat(40),
-        headSha: "2".repeat(40),
-      },
-      files,
-      coverage: {
-        totalHunks: 0,
-        assignedHunks: 0,
-        unassigned: [],
-        stale: [],
-        liveByPath: new Map(),
-        groups: [],
-      },
-      staleCommentPins: [],
-      mergeBaseSha: "1".repeat(40),
-      commits: [],
-      themes: [],
-    };
+    const ctx = reviewContext(document, files);
 
     const resources = listResources(ctx);
     const blamePaths = [...new Set(resources.filter((r) => r.kind === "blame").map((r) => r.path))];

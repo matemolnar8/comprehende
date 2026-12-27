@@ -16,7 +16,7 @@ import {
 } from "../src/test/covering-document.ts";
 import { buildExampleFixture } from "./build-fixture.ts";
 
-export const FIXTURE_SMOKE_PORT = 4579;
+const FIXTURE_SMOKE_PORT = 4579;
 
 const reviewPayloadSchema = z.object({
   document: z.object({
@@ -67,9 +67,7 @@ const filePayloadSchema = z.object({
   content: z.string(),
 });
 
-export async function runFixtureSmoke(
-  packageRoot = join(import.meta.dirname, ".."),
-): Promise<string> {
+async function runFixtureSmoke(packageRoot = join(import.meta.dirname, "..")): Promise<string> {
   const ui = join(packageRoot, "dist/ui/index.html");
   if (!existsSync(ui)) {
     execFileSync("pnpm", ["build"], { cwd: packageRoot, stdio: "inherit" });

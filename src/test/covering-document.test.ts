@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, it } from "vite-plus/test";
-import { rmSync } from "node:fs";
+import { describe, it } from "vite-plus/test";
 import { cmdIndex, cmdValidate } from "../cli/commands.ts";
 import { parseReviewJson } from "../schema/review.ts";
 import {
@@ -12,33 +11,15 @@ import {
   MIXED_PART_APP,
   MIXED_PART_DOCS,
   MIXED_PART_LIB,
-  coveringDocument,
   mixedCoveringDocument,
   reviewFileBody,
 } from "./covering-document.ts";
 import { createExampleRepo } from "./example-repo.ts";
-import type { ReviewDocument } from "../schema/types.ts";
+import { tempRoots } from "./temp-roots.ts";
 
-const roots: string[] = [];
-
-afterAll(() => {
-  for (const root of roots) {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+const roots = tempRoots();
 
 describe("covering documents", () => {
-  it("keeps the unlabeled covering document as one group", async () => {
-    const root = await mkdtemp(join(tmpdir(), "comprehende-cover-"));
-    roots.push(root);
-    const repo = await createExampleRepo(root);
-    const index = await cmdIndex(repo.root, repo.base, repo.head);
-    const document = coveringDocument(index);
-    assert.equal(document.groups.length, 1);
-    assert.equal(document.parts, undefined);
-    assert.equal(document.groups[0]?.part, undefined);
-  });
-
   it("writes a mixed covering document with parts, dependsOn, lookFor, attention, and sources", async () => {
     const root = await mkdtemp(join(tmpdir(), "comprehende-mixed-"));
     roots.push(root);
@@ -47,7 +28,9 @@ describe("covering documents", () => {
     const document = mixedCoveringDocument(index);
     const parsed = parseReviewJson(reviewFileBody(document));
     assert.equal(parsed.ok, true, parsed.ok ? "" : parsed.errors.join("\n"));
-    await cmdValidate(repo.root, await writeTemp(root, document));
+    const dataPath = join(root, "review.json");
+    await writeFile(dataPath, reviewFileBody(document));
+    await cmdValidate(repo.root, dataPath);
 
     assert.ok((document.parts?.length ?? 0) >= 2);
     assert.deepEqual(
@@ -71,9 +54,3 @@ describe("covering documents", () => {
     );
   });
 });
-
-async function writeTemp(root: string, document: ReviewDocument): Promise<string> {
-  const dataPath = join(root, "review.json");
-  await writeFile(dataPath, reviewFileBody(document));
-  return dataPath;
-}

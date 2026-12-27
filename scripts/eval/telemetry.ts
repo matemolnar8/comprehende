@@ -7,7 +7,7 @@ export const SHELL_COMMAND_KINDS = [
   "other",
 ] as const;
 
-export type ShellCommandKind = (typeof SHELL_COMMAND_KINDS)[number];
+type ShellCommandKind = (typeof SHELL_COMMAND_KINDS)[number];
 
 export type CommandCounts = Record<ShellCommandKind, number>;
 
@@ -50,7 +50,6 @@ export function classifyShellCommand(rawCommand: string): ShellCommandKind[] {
   return SHELL_COMMAND_KINDS.filter((kind) => matched.has(kind));
 }
 
-/** Classifies a raw shell command, increments `counts`, and returns the matched kinds. */
 export function recordShellCommand(counts: CommandCounts, rawCommand: string): ShellCommandKind[] {
   const kinds = classifyShellCommand(rawCommand);
   for (const kind of kinds) {

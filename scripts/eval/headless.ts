@@ -1,6 +1,6 @@
 import { spawnChild } from "./children.ts";
 
-export type HeadlessOutput = { code: number | "timeout"; stdout: string; stderr: string };
+type HeadlessOutput = { code: number | "timeout"; stdout: string; stderr: string };
 
 /** Runs a headless agent CLI to exit or timeout. Without `stdin` the child gets an empty, closed stdin. */
 export function runHeadless(
@@ -36,7 +36,7 @@ export function runHeadless(
   });
 }
 
-export const TOOL_DETAIL_MAX = 200;
+const TOOL_DETAIL_MAX = 200;
 
 /** The first non-empty string among `keys` of a tool's input, unclipped. */
 export function rawToolDetail(

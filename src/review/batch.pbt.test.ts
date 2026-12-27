@@ -95,7 +95,6 @@ describe("batch packer properties", () => {
         const foundTokens = [...allText.matchAll(/F\d+H\d+L\d+:[^\n]*/g)].map((m) => m[0]);
         assert.deepEqual(foundTokens, expectedTokens);
 
-        // Last batch ends with `# Last batch`, earlier ones with `# Next:`.
         for (let i = 0; i < plan.batches.length; i++) {
           const formatted = formatBatch(plan, i + 1);
           if (i < plan.batches.length - 1) {

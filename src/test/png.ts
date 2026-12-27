@@ -1,6 +1,6 @@
 import { PNG } from "pngjs";
 
-export type DecodedPng = { width: number; height: number; rgba: Buffer };
+type DecodedPng = { width: number; height: number; rgba: Buffer };
 
 export function encodePng(
   width: number,

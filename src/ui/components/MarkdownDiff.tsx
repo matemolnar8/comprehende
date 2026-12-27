@@ -191,8 +191,8 @@ export function MarkdownDiff(props: {
   /** All visible diff-block patches for this file (when focus cuts slice one file into blocks). */
   siblingPatches?: readonly string[];
   /** Shared draft state lifted to HunkView so focus slices keep one active composer and Shift+click works across them. */
-  draft?: MarkdownDraft | null;
-  onDraftChange?: (next: DraftUpdater) => void;
+  draft: MarkdownDraft | null;
+  onDraftChange: (next: DraftUpdater) => void;
   split: boolean;
   wrap: boolean;
   splitRatio: number;
@@ -208,8 +208,8 @@ export function MarkdownDiff(props: {
     oldPath,
     patch,
     siblingPatches,
-    draft: controlledDraft,
-    onDraftChange,
+    draft: activeDraft,
+    onDraftChange: setDraftState,
     split,
     wrap,
     splitRatio,
@@ -230,13 +230,6 @@ export function MarkdownDiff(props: {
     () => lineCommentsOn(allYours, { path, oldPath }),
     [allYours, oldPath, path],
   );
-  const [localDraft, setLocalDraft] = useState<MarkdownDraft | null>(null);
-  const controlled = onDraftChange !== undefined;
-  const activeDraft = controlled ? (controlledDraft ?? null) : localDraft;
-  const setDraftState = controlled ? onDraftChange : setLocalDraft;
-  useEffect(() => {
-    if (!controlled) setLocalDraft(null);
-  }, [controlled, path]);
   const draft = activeDraft?.target ?? null;
   const draftBody = activeDraft?.body ?? "";
   const onSelectBlock = useCallback(
@@ -280,10 +273,7 @@ export function MarkdownDiff(props: {
     [allSpans, comments, moves, notes, rows, spans, yours],
   );
   // Blank lines belong to no block, so a hunk that only changes them has no change row.
-  const blankOnly = useMemo(
-    () => patchChanges(patch) && rows.every((row) => row.kind === "context"),
-    [patch, rows],
-  );
+  const blankOnly = patchChanges(patch) && rows.every((row) => row.kind === "context");
   const twoSided = split && rows.some((row) => row.kind !== "change" || row.old.length > 0);
   const origins = useMemo(
     () => ({
@@ -722,10 +712,10 @@ function Cell({
           />
         )}
       </div>
-    ) : tableParts !== undefined && onComment !== undefined ? (
+    ) : tableParts !== undefined && cell.unit.tableRows !== undefined && onComment !== undefined ? (
       <TableDiff
         parts={tableParts}
-        tableRows={cell.unit.tableRows!}
+        tableRows={cell.unit.tableRows}
         oldTableRows={contextOld?.unit.tableRows}
         unitStart={cell.unit.start}
         unitEnd={cell.unit.end}
@@ -951,7 +941,6 @@ function TableDiff({
                   <Fragment key={row.index}>
                     <tr
                       className="group/md-row"
-                      data-md-side={side}
                       data-md-row-lines={lineAttr}
                       data-md-selected={selected ? "" : undefined}
                     >
@@ -1072,7 +1061,6 @@ function LineCommentButton({
     <Tip label={`${label} (Shift+click for range)`}>
       <button
         type="button"
-        data-md-comment-btn=""
         aria-label={label}
         onClick={(event) => onClick(event.shiftKey)}
         className={cn(
