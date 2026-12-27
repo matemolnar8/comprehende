@@ -1,6 +1,34 @@
 import assert from "node:assert/strict";
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it } from "vite-plus/test";
-import { mapPool } from "./run.ts";
+import { tempRoots } from "../../src/test/temp-roots.ts";
+import { mapPool, readProducedBy } from "./run.ts";
+
+const roots = tempRoots();
+
+describe("readProducedBy", () => {
+  it("names the producer of the saved reviews, not the default one", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "comprehende-rescore-"));
+    roots.push(dir);
+    assert.deepEqual(await readProducedBy(dir), { skillTree: "unknown", producerModel: "unknown" });
+
+    const producedBy = {
+      skillTree: "963f606",
+      skill: "other/skill",
+      cliVersion: "1.2.3",
+      producerModel: "claude-opus-5-5",
+      producerEffort: "high",
+    };
+    const summary = { ...producedBy, stamp: "s", graderModel: "m", graders: true, cases: [] };
+    await writeFile(join(dir, "summary.json"), JSON.stringify(summary));
+    assert.deepEqual(await readProducedBy(dir), producedBy);
+
+    await writeFile(join(dir, "summary.json"), "{");
+    await assert.rejects(() => readProducedBy(dir));
+  });
+});
 
 describe("mapPool", () => {
   it("starts no new item once stopped and leaves those undefined", async () => {

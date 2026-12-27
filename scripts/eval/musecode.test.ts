@@ -3,6 +3,7 @@ import { describe, it } from "vite-plus/test";
 import {
   contributorMode,
   contributorModel,
+  isCliHuntCall,
   parseExportTelemetry,
   parseExportUsage,
   parseMuseAllowance,
@@ -205,7 +206,13 @@ describe("muse export usage", () => {
         bashResult("call_5", 0, "ok  1 groups  2 hunk refs"),
       ],
     };
-    assert.deepEqual(parseExportTelemetry(doc), {
+    const { toolCalls, ...telemetry } = parseExportTelemetry(doc);
+    assert.deepEqual(
+      toolCalls.map((call) => call.name),
+      ["bash", "bash", "bash", "bash", "bash"],
+    );
+    assert.equal(toolCalls[2]?.detail, "git grep -n symbol HEAD");
+    assert.deepEqual(telemetry, {
       commands: {
         pregroup: 1,
         showBatch: 1,
@@ -218,8 +225,37 @@ describe("muse export usage", () => {
     });
     assert.deepEqual(parseExportTelemetry({ events: [exportRecord({ input_tokens: 10 })] }), {
       validateErrors: [],
+      toolCalls: [],
     });
-    assert.deepEqual(parseExportTelemetry(undefined), { validateErrors: [] });
+    assert.deepEqual(parseExportTelemetry(undefined), { validateErrors: [], toolCalls: [] });
+  });
+
+  it("keeps the arguments that tell a CLI hunt from a plain read", () => {
+    const call = (name: string, args: unknown) => ({ name, args: JSON.stringify(args) });
+    const { toolCalls } = parseExportTelemetry({
+      events: [
+        {
+          envelope: {
+            payload: {
+              event: {
+                kind: "assistant_tool_calls_committed",
+                tool_calls: [
+                  call("read_file", { path: "dist/cli/main.js" }),
+                  call("read_file", { path: "src/app.ts" }),
+                  call("todo", {}),
+                ],
+              },
+            },
+          },
+        },
+      ],
+    });
+    assert.deepEqual(toolCalls, [
+      { name: "read_file", detail: "dist/cli/main.js" },
+      { name: "read_file", detail: "src/app.ts" },
+      { name: "todo" },
+    ]);
+    assert.deepEqual(toolCalls.map(isCliHuntCall), [true, false, false]);
   });
 });
 

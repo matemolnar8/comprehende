@@ -66,6 +66,7 @@ const ZERO_USAGE: MuseUsage = {
 
 const MUSE_DETAIL_KEYS = ["command", "path", "globPattern", "pattern"] as const;
 
+/** The stream names each tool call but not its arguments. Those are in the export. */
 export function parseMuseExecJsonl(stdout: string): MuseExecResult {
   const toolCalls: ToolCallRecord[] = [];
   let steps = 0;
@@ -104,12 +105,7 @@ export function parseMuseExecJsonl(stdout: string): MuseExecResult {
     }
     const operation = typeof inner.operation === "string" ? inner.operation : "";
     if (operation.startsWith("tool:")) {
-      const name = operation.slice("tool:".length);
-      const input = inner.input ?? inner.args;
-      const detail = clipToolDetail(
-        isRecord(input) ? rawToolDetail(input, MUSE_DETAIL_KEYS) : undefined,
-      );
-      toolCalls.push(detail === undefined ? { name } : { name, detail });
+      toolCalls.push({ name: operation.slice("tool:".length) });
     } else if (operation.startsWith("model.")) {
       steps += 1;
     }
@@ -149,22 +145,26 @@ export function parseExportUsage(document: unknown): MuseUsage {
 type MuseExportTelemetry = {
   commands?: CommandCounts;
   validateErrors: string[];
+  toolCalls: ToolCallRecord[];
 };
 
+const NO_TELEMETRY: MuseExportTelemetry = { validateErrors: [], toolCalls: [] };
+
 /**
- * Extracts shell command counts and failed `validate` outputs from a `muse export --session <id>`
+ * Extracts tool calls with their detail, shell command counts and failed `validate` outputs from a `muse export --session <id>`
  * document. Real Muse session logs record bash commands in `assistant_tool_calls_committed`
  * (`tool_calls[].{call_id, name, args}`) and results in `tool_result_batch_committed`
  * (`results[].{tool_call_id, text}` where `text` is JSON `{exit_code, output}`).
  */
 export function parseExportTelemetry(document: unknown): MuseExportTelemetry {
   if (!isRecord(document) || !Array.isArray(document.events)) {
-    return { validateErrors: [] };
+    return NO_TELEMETRY;
   }
   const commands = emptyCommandCounts();
   let sawShell = false;
   const validateCallIds = new Set<string>();
   const validateErrors: string[] = [];
+  const toolCalls: ToolCallRecord[] = [];
   for (const record of document.events) {
     if (!isRecord(record) || !isRecord(record.envelope)) {
       continue;
@@ -176,16 +176,14 @@ export function parseExportTelemetry(document: unknown): MuseExportTelemetry {
     }
     if (inner.kind === "assistant_tool_calls_committed" && Array.isArray(inner.tool_calls)) {
       for (const call of inner.tool_calls) {
-        if (
-          !isRecord(call) ||
-          typeof call.name !== "string" ||
-          !isShellTool(call.name) ||
-          typeof call.args !== "string"
-        ) {
+        if (!isRecord(call) || typeof call.name !== "string") {
           continue;
         }
-        const command = parseJsonCommand(call.args);
-        if (command === undefined) {
+        const args = typeof call.args === "string" ? parseJsonRecord(call.args) : undefined;
+        const detail = clipToolDetail(rawToolDetail(args, MUSE_DETAIL_KEYS));
+        toolCalls.push(detail === undefined ? { name: call.name } : { name: call.name, detail });
+        const command = rawToolDetail(args, ["command"]);
+        if (!isShellTool(call.name) || command === undefined) {
           continue;
         }
         sawShell = true;
@@ -208,29 +206,21 @@ export function parseExportTelemetry(document: unknown): MuseExportTelemetry {
       }
     }
   }
-  return { ...(sawShell ? { commands } : {}), validateErrors };
+  return { ...(sawShell ? { commands } : {}), validateErrors, toolCalls };
 }
 
-function parseJsonCommand(argsJson: string): string | undefined {
-  let parsed: unknown;
+function parseJsonRecord(json: string): Record<string, unknown> | undefined {
   try {
-    parsed = JSON.parse(argsJson);
+    const parsed: unknown = JSON.parse(json);
+    return isRecord(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
-  return isRecord(parsed) && typeof parsed.command === "string" && parsed.command !== ""
-    ? parsed.command
-    : undefined;
 }
 
 function parseMuseBashFailure(text: string): string | undefined {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-  if (!isRecord(parsed) || typeof parsed.exit_code !== "number" || parsed.exit_code === 0) {
+  const parsed = parseJsonRecord(text);
+  if (typeof parsed?.exit_code !== "number" || parsed.exit_code === 0) {
     return undefined;
   }
   const output =
@@ -289,16 +279,16 @@ async function readMuseExport(
     timeoutMs: 60_000,
   });
   if (code !== 0) {
-    return { usage: { ...ZERO_USAGE }, telemetry: { validateErrors: [] } };
+    return { usage: { ...ZERO_USAGE }, telemetry: NO_TELEMETRY };
   }
   try {
     const doc: unknown = JSON.parse(await readFile(outPath, "utf8"));
     return {
       usage: parseExportUsage(doc),
-      telemetry: includeTelemetry ? parseExportTelemetry(doc) : { validateErrors: [] },
+      telemetry: includeTelemetry ? parseExportTelemetry(doc) : NO_TELEMETRY,
     };
   } catch {
-    return { usage: { ...ZERO_USAGE }, telemetry: { validateErrors: [] } };
+    return { usage: { ...ZERO_USAGE }, telemetry: NO_TELEMETRY };
   }
 }
 
@@ -455,8 +445,9 @@ export async function runMuseCodeAgent(opts: {
     }
     const exported =
       parsed.sessionId === undefined
-        ? { usage: { ...ZERO_USAGE }, telemetry: { validateErrors: [] } }
+        ? { usage: { ...ZERO_USAGE }, telemetry: NO_TELEMETRY }
         : await readMuseExport(parsed.sessionId, tmp, !opts.readOnly);
+    const exportedCalls = exported.telemetry.toolCalls;
     const inputTokens = exported.usage.inputTokens;
     const outputTokens = exported.usage.outputTokens;
     return {
@@ -469,7 +460,7 @@ export async function runMuseCodeAgent(opts: {
       cacheReadTokens: exported.usage.cachedTokens,
       reasoningTokens: exported.usage.reasoningTokens,
       steps: parsed.steps,
-      toolCalls: parsed.toolCalls,
+      toolCalls: exportedCalls.length > 0 ? exportedCalls : parsed.toolCalls,
       ...(exported.telemetry.commands === undefined
         ? {}
         : { commands: exported.telemetry.commands }),

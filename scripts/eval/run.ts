@@ -104,7 +104,7 @@ export async function runEval(argv: string[]): Promise<number> {
   const cli = existsSync(join(packageRoot, "dist/cli/main.js"))
     ? await snapshotCli(packageRoot, cliDir)
     : undefined;
-  let skillTree: string;
+  let producedBy: ProducedBy;
   let runs: { item: (typeof selected)[number]; trial: number | undefined }[];
   let stop: InfraStop | undefined;
   let ran: (CaseResult | undefined)[];
@@ -118,7 +118,14 @@ export async function runEval(argv: string[]): Promise<number> {
       const source =
         request.skill === undefined ? skillPaths(packageRoot).nextSkill : resolve(request.skill);
       const skillDir = join(runDir, "skill");
-      skillTree = await snapshotSkill(source, skillDir, cli.cliPath);
+      const skillTree = await snapshotSkill(source, skillDir, cli.cliPath);
+      producedBy = {
+        skillTree,
+        skill: request.skill,
+        cliVersion: cli.version,
+        producerModel: contributorModel(producerModelId(request.producer)),
+        producerEffort: request.producer.agent === "claude" ? request.producer.effort : undefined,
+      };
       if (request.skill === undefined) {
         const committed = await git(packageRoot, ["rev-parse", "HEAD:skills-next/comprehende"], {
           allowFail: true,
@@ -131,7 +138,7 @@ export async function runEval(argv: string[]): Promise<number> {
       }
       mode = { kind: "produce", cliPath: cli.cliPath, skillMd: join(skillDir, "SKILL.md") };
     } else {
-      skillTree = (await readSummary(rescoreDir)).skillTree;
+      producedBy = await readProducedBy(rescoreDir);
       mode = { kind: "rescore", dir: rescoreDir };
     }
     const cacheDir = await evalCacheDir(packageRoot);
@@ -195,11 +202,7 @@ export async function runEval(argv: string[]): Promise<number> {
   );
   const summary: RunSummary = {
     stamp,
-    skillTree,
-    skill: request.skill,
-    cliVersion: cli?.version,
-    producerModel: contributorModel(producerModelId(request.producer)),
-    producerEffort: request.producer.agent === "claude" ? request.producer.effort : undefined,
+    ...producedBy,
     graderModel: contributorModel(request.graderModel),
     graders: gradersOn,
     cases,
@@ -468,6 +471,20 @@ async function readSummary(runDir: string) {
   return summarySchema.parse(
     JSON.parse(await readFile(join(resolve(runDir), "summary.json"), "utf8")),
   );
+}
+
+type ProducedBy = Pick<
+  RunSummary,
+  "skillTree" | "skill" | "cliVersion" | "producerModel" | "producerEffort"
+>;
+
+/** What wrote the saved reviews of a run. A run killed before its end has reviews but no summary. */
+export async function readProducedBy(runDir: string): Promise<ProducedBy> {
+  if (!existsSync(join(resolve(runDir), "summary.json"))) {
+    return { skillTree: "unknown", producerModel: "unknown" };
+  }
+  const { skillTree, skill, cliVersion, producerModel, producerEffort } = await readSummary(runDir);
+  return { skillTree, skill, cliVersion, producerModel, producerEffort };
 }
 
 async function printBaseline(baselineDir: string, summary: RunSummary): Promise<void> {
