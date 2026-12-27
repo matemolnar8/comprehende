@@ -13,6 +13,7 @@ import { extname, join } from "node:path";
 import { expect, test as baseTest, type Locator, type Page } from "@playwright/test";
 import { buildExampleFixture } from "../scripts/build-fixture.ts";
 import { exportStaticSite } from "../src/api/snapshot.ts";
+import type { ApiReview } from "../src/api/types.ts";
 import { cmdIndex, cmdRefresh } from "../src/cli/commands.ts";
 import { git } from "../src/git/exec.ts";
 import { startServer } from "../src/server/http.ts";
@@ -695,6 +696,38 @@ test("the image slider never shows head pixels on the base side", async ({ page 
     [0.25, 0.5, base],
     [0.75, 0.5, head],
   ]);
+});
+
+test("the slider shows the image that loads when the other side is missing", async ({ page }) => {
+  // A clone often lacks the Git LFS object of the base image.
+  await page.route("**/api/images/old/images/wider.png", (route) =>
+    route.fulfill({ contentType: "image/png", body: "" }),
+  );
+  await open(page, group(MIXED_GROUP_IMAGES));
+  await page.getByRole("button", { name: "Slider" }).first().click();
+  const card = imageCard(page, "images/wider.png");
+  await card.scrollIntoViewIfNeeded();
+  await expect(card.getByAltText("Head")).toBeVisible();
+  await expect(card.getByText("Image missing")).toBeVisible();
+  await expect(imageCard(page, "images/smaller.png").getByRole("slider")).toBeAttached();
+});
+
+test("questions opened in one group stay closed in the next one on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route("**/api/review.json", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as ApiReview;
+    for (const item of body.groups) item.questions = [`Why ${item.id}?`];
+    await route.fulfill({ response, json: body });
+  });
+  await open(page, group(MIXED_GROUP_APP));
+  await page.getByRole("button", { name: "Questions" }).click();
+  await expect(page.getByText(`Why ${MIXED_GROUP_APP}?`)).toBeVisible();
+  await page.evaluate((hash) => (location.hash = hash), group(MIXED_GROUP_IMAGES));
+  await expect(page.getByRole("button", { name: "Questions" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
 });
 
 test("focus ranges open on an added and on a deleted file", async ({ page }) => {

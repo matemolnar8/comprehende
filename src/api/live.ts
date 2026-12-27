@@ -34,6 +34,7 @@ import type {
   LiveHunk,
   ReviewDocument,
   ReviewGroup,
+  Source,
 } from "../schema/types.ts";
 import { AGENT_MD_MEDIA_TYPE, agentMd } from "./agent-md.ts";
 import { fenceInfos, imageTargets, isMarkdownPath, repositoryPath } from "./markdown.ts";
@@ -648,7 +649,10 @@ export function listResources(ctx: ReviewContext): ApiResource[] {
       continue;
     }
 
-    if (isLockfilePath(file.path) && !file.binary) {
+    // The UI names a binary file and never opens it.
+    if (file.binary) continue;
+
+    if (isLockfilePath(file.path)) {
       resources.push({ kind: "patch", path: file.path });
     }
 
@@ -728,6 +732,8 @@ const noNoteChanges = (): NoteChanges => ({
 const fileNoteTexts = (group: ReviewGroup) =>
   Object.entries(group.fileNotes ?? {}).map(([path, note]) => `\`${path}\` ${note}`);
 
+const sourceText = ({ label, title, gist = title }: Source) =>
+  gist === undefined ? label : `**${label}** ${gist}`;
 const partText = (part: { name: string; summary: string }) => `**${part.name}** ${part.summary}`;
 
 /** Compares the text only: a note that moved with its line says the same. */
@@ -892,25 +898,11 @@ export function changesPayload(
     });
   }
 
-  const previousSources = new Map(
-    (previous.sources ?? []).map((source) => [source.id, source.label]),
-  );
-  const currentSources = new Map(
-    (current.sources ?? []).map((source) => [source.id, source.label]),
-  );
-
   return {
     since: { baseSha: previous.source.baseSha, headSha: previous.source.headSha },
     text: diffTextFields(previous, current),
     lookFor: diffStringLists(previous.lookFor, current.lookFor),
-    sources: {
-      added: [...currentSources]
-        .filter(([id]) => !previousSources.has(id))
-        .map(([, label]) => label),
-      removed: [...previousSources]
-        .filter(([id]) => !currentSources.has(id))
-        .map(([, label]) => label),
-    },
+    sources: diffStringLists(previous.sources?.map(sourceText), current.sources?.map(sourceText)),
     parts: diffStringLists(previous.parts?.map(partText), current.parts?.map(partText)),
     groups,
     ...(delta

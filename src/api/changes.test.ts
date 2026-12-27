@@ -130,6 +130,17 @@ describe("changesPayload", () => {
     assert.deepEqual(changes.text, { summary: { before: "What.", after: "What, now." } });
     assert.deepEqual(changes.lookFor, { added: ["New claim."], removed: [] });
     assert.deepEqual(changes.sources, { added: ["#2"], removed: ["#1"] });
+
+    const source = { id: "pr", kind: "pr", label: "#1" } as const;
+    const reworded = changesPayload(
+      document({ sources: [{ ...source, gist: "Adds a token." }] }),
+      document({ sources: [{ ...source, gist: "Adds a cookie." }] }),
+      undefined,
+    );
+    assert.deepEqual(reworded.sources, {
+      added: ["**#1** Adds a cookie."],
+      removed: ["**#1** Adds a token."],
+    });
     assert.equal(changes.hunks, undefined);
     assert.deepEqual(
       changes.groups.map((item) => [item.id, item.state]),
