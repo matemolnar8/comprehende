@@ -19,7 +19,7 @@ export type ToolCallRecord = {
 
 export type AgentRunResult = {
   text: string;
-  status: "finished" | "error" | "cancelled";
+  status: "finished" | "error";
   durationMs: number;
   tokens: number;
   inputTokens?: number;

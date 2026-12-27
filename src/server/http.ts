@@ -190,9 +190,7 @@ async function serveUi(
   let diskAsset: Buffer | undefined;
   if (!cachedAsset) {
     if (!isSafePath(relativePath)) throw new ApiError(400, "invalid path");
-    try {
-      diskAsset = await readWholeFile(resolveInsideRoot(uiRoot, relativePath));
-    } catch {}
+    diskAsset = await readWholeFile(resolveInsideRoot(uiRoot, relativePath));
   }
 
   const body = cachedAsset ?? diskAsset ?? startupAssets.get(relativePath);

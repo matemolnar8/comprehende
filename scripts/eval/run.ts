@@ -131,7 +131,7 @@ export async function runEval(argv: string[]): Promise<number> {
       }
       mode = { kind: "produce", cliPath: cli.cliPath, skillMd: join(skillDir, "SKILL.md") };
     } else {
-      skillTree = (await readSummary(rescoreDir).catch(() => undefined))?.skillTree ?? "unknown";
+      skillTree = (await readSummary(rescoreDir)).skillTree;
       mode = { kind: "rescore", dir: rescoreDir };
     }
     const cacheDir = await evalCacheDir(packageRoot);

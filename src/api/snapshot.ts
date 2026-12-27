@@ -132,8 +132,6 @@ async function writeResources(
   resources: readonly ResourceEntry[],
   cache: RenderCache,
 ): Promise<string[]> {
-  if (resources.length === 0) return [];
-
   const written = Array.from<string | undefined>({ length: resources.length });
   const dirReady = new Map<string, Promise<void>>();
   const inFlight = new Set<Promise<void>>();

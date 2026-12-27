@@ -151,7 +151,7 @@ export function Overview() {
                 {part.groupIds.map((id) => {
                   const group = byId.get(id);
                   if (group === undefined) return null;
-                  const needs = (group.dependsOn ?? []).flatMap((dep) => {
+                  const needs = group.dependsOn.flatMap((dep) => {
                     const orderIndex = groupOrderIndex(parts, dep);
                     const title = byId.get(dep)?.title;
                     return orderIndex > 0

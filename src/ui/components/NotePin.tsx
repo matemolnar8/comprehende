@@ -133,8 +133,8 @@ function NoteCard({ note }: { note: LetteredNote }) {
   );
 }
 
-export const CommentBody = ({ body }: { body: string | undefined }) =>
-  (body ?? "")
+export const CommentBody = ({ body }: { body: string }) =>
+  body
     .split(/\n\s*\n/)
     .map((paragraph) => paragraph.trim())
     .filter(Boolean)

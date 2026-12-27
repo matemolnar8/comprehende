@@ -54,7 +54,7 @@ export function ProgressBar({
   return (
     <Progress
       aria-hidden
-      value={Math.min(1, Math.max(0, value)) * 100}
+      value={value * 100}
       className={cn("h-1 bg-muted", done && "[&_[data-slot=progress-indicator]]:bg-add", className)}
     />
   );

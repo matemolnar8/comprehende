@@ -41,11 +41,8 @@ export async function buildExampleFixture(dir: string): Promise<BuiltFixture> {
 }
 
 function parseFixtureArgv(argv: string[]): void {
-  for (const arg of argv) {
-    if (arg === "--mixed") {
-      continue;
-    }
-    throw new Error(`unknown argument: ${arg}\n\nUsage: pnpm fixture [--mixed]`);
+  if (argv[0] !== undefined) {
+    throw new Error(`unknown argument: ${argv[0]}\n\nUsage: pnpm fixture`);
   }
 }
 

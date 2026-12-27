@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import type { ThemeSource } from "../../api/theme.ts";
 import type { Theme } from "../../schema/theme.ts";
 import { DEFAULT_SHIKI_THEMES } from "../../schema/types.ts";
@@ -173,9 +173,7 @@ export function useSyncThemeEffect(): void {
 
 export function useMonoFont() {
   const font = monoFontStore.use();
-  const toggleMonoFont = useCallback(() => {
-    monoFontStore.set(nextMonoFont(monoFontStore.get()));
-  }, []);
+  const toggleMonoFont = () => monoFontStore.set(nextMonoFont(monoFontStore.get()));
   return { font, toggleMonoFont };
 }
 

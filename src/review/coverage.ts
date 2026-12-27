@@ -123,7 +123,7 @@ export function joinCoverage(document: ReviewDocument, live: LiveHunk[]): Review
   if (dirRefs.length > 0) {
     for (const hunk of live) {
       const key = hunkKey(hunk);
-      if (namedKeys.has(key) || isLockfilePath(hunk.path)) continue;
+      if (namedKeys.has(key)) continue;
 
       let deepestDir: string | undefined;
       for (const dir of dirRefs) {
@@ -410,7 +410,7 @@ export async function staleCommentPins(
     pinned.map(async (source) => {
       const sha = source.side === "old" ? range.baseSha : range.headSha;
       const lineCount = await lineCountOf(sha, source.path);
-      return lineCount !== undefined && source.line >= 1 && source.line <= lineCount;
+      return lineCount !== undefined && source.line <= lineCount;
     }),
   );
 

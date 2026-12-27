@@ -85,8 +85,11 @@ async function loadRubric(dir: string): Promise<Rubric> {
   let text: string;
   try {
     text = await readFile(join(dir, "expected.md"), "utf8");
-  } catch {
-    return { must: [], good: [], mustNot: [] };
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      return { must: [], good: [], mustNot: [] };
+    }
+    throw error;
   }
   try {
     return parseExpectedMd(text);
@@ -105,8 +108,8 @@ export function parseEvalCaseJson(text: string): EvalCase {
   let value: unknown;
   try {
     value = JSON.parse(text);
-  } catch {
-    throw new Error("case.json is not valid JSON");
+  } catch (error) {
+    throw new Error("case.json is not valid JSON", { cause: error });
   }
   return parseEvalCase(value);
 }

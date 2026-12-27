@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import * as z from "zod";
@@ -48,12 +49,8 @@ export function unusedShikiThemeChunks(
 }
 
 async function loadManifest(manifestPath: string): Promise<ShikiThemesManifest | undefined> {
-  try {
-    const text = await readFile(manifestPath, "utf8");
-    return parseShikiThemesManifest(JSON.parse(text));
-  } catch {
-    return undefined;
-  }
+  if (!existsSync(manifestPath)) return undefined;
+  return parseShikiThemesManifest(JSON.parse(await readFile(manifestPath, "utf8")));
 }
 
 /** Absolute paths under `uiRoot` (chunks and `.map` siblings) for syntax themes the export does not use. */

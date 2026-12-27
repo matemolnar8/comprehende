@@ -273,10 +273,7 @@ export function MarkdownDiff(props: {
     [allSpans, comments, moves, notes, rows, spans, yours],
   );
   // Blank lines belong to no block, so a hunk that only changes them has no change row.
-  const blankOnly = useMemo(
-    () => patchChanges(patch) && rows.every((row) => row.kind === "context"),
-    [patch, rows],
-  );
+  const blankOnly = patchChanges(patch) && rows.every((row) => row.kind === "context");
   const twoSided = split && rows.some((row) => row.kind !== "change" || row.old.length > 0);
   const origins = useMemo(
     () => ({
@@ -715,10 +712,10 @@ function Cell({
           />
         )}
       </div>
-    ) : tableParts !== undefined && onComment !== undefined ? (
+    ) : tableParts !== undefined && cell.unit.tableRows !== undefined && onComment !== undefined ? (
       <TableDiff
         parts={tableParts}
-        tableRows={cell.unit.tableRows!}
+        tableRows={cell.unit.tableRows}
         oldTableRows={contextOld?.unit.tableRows}
         unitStart={cell.unit.start}
         unitEnd={cell.unit.end}

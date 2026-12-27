@@ -40,8 +40,7 @@ export function parseHash(hash: string): Selection | null {
   const rawId = path.slice(GROUP_HASH_PREFIX.length);
   if (rawId === "") return null;
   try {
-    const id = decodeURIComponent(rawId);
-    return id === "" ? null : { kind: "group", id };
+    return { kind: "group", id: decodeURIComponent(rawId) };
   } catch {
     return null;
   }
@@ -121,7 +120,7 @@ export function neighborSelection(
   selection: Selection | null,
   delta: number,
 ): Selection | undefined {
-  if (source === null || delta === 0) return undefined;
+  if (source === null) return undefined;
   const walk = groupWalk(source);
   const from: Selection | null = selection?.kind === "changes" ? { kind: "overview" } : selection;
   const current = walk.findIndex((item) => sameSelection(item, from));

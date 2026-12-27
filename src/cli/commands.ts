@@ -151,9 +151,9 @@ export async function cmdValidate(
 /** One line per file. No patch text. Group from this; fetch patch with show. */
 export async function cmdDigest(cwd: string, base?: string, head?: string): Promise<string> {
   const { baseRef, headRef } = await resolveRefs(cwd, base, head);
-  const { source, baseSha, headSha } = await resolveSource(cwd, baseRef, headRef);
+  const { baseSha, headSha } = await resolveSource(cwd, baseRef, headRef);
   const plan = readingPlan(await readDiff(cwd, baseSha, headSha));
-  const range = source.range ?? `${baseRef}...${headRef}`;
+  const range = `${baseRef}...${headRef}`;
   return `${formatDigest(plan.digest, range, [formatReadLine(plan), formatSizeLine(plan)])}\n`;
 }
 
@@ -363,7 +363,7 @@ export async function cmdPregroup(
   const files = await readDiff(cwd, baseSha, headSha);
 
   if (files.length === 0) {
-    const range = source.range ?? `${baseRef}...${headRef}`;
+    const range = `${baseRef}...${headRef}`;
     throw new Error(await emptyDiffMessage(cwd, range));
   }
 
@@ -385,7 +385,7 @@ export async function cmdPregroup(
 
   const [, facts] = await Promise.all([writeDraft, readFacts(cwd, baseSha, headSha, files)]);
   const document = await loadDocument(dataPath);
-  const range = source.range ?? `${baseRef}...${headRef}`;
+  const range = `${baseRef}...${headRef}`;
   const inlineAttempt = buildPregroupDigest(plan, range, { budget: options?.budget, facts });
 
   if (inlineAttempt.inline) {

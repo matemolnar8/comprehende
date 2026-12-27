@@ -139,13 +139,13 @@ export function matchHunks(previous: readonly DiffFile[], next: readonly DiffFil
     const matchIndex = removed.findIndex(
       (candidate) => candidate.path === hunk.path && overlapsOldLines(candidate, hunk),
     );
-    if (matchIndex === -1) {
+    const previousHunk = removed[matchIndex];
+    if (!previousHunk) {
       added.push(hunk);
       continue;
     }
 
-    const [previousHunk] = removed.splice(matchIndex, 1);
-    if (!previousHunk) continue;
+    removed.splice(matchIndex, 1);
     const target = squashedContent(previousHunk) === squashedContent(hunk) ? reformat : changed;
     target.push({ previous: previousHunk, next: hunk });
   }

@@ -145,9 +145,17 @@ function pagesIndexHtml(sites: PublishedMeta[]): string {
 export async function publishPagesReview(opts: PublishPagesOpts): Promise<PublishResult> {
   const dest = requireDest(opts.dest);
   const indexPath = join(opts.dir, "index.html");
-  const index = await readFile(indexPath, "utf8").catch(() => "");
+  let index: string;
+  try {
+    index = await readFile(indexPath, "utf8");
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      throw new Error(`export is missing index.html: ${opts.dir}`, { cause: error });
+    }
+    throw error;
+  }
   if (index === "") {
-    throw new Error(`export is missing index.html: ${opts.dir}`);
+    throw new Error(`export has an empty index.html: ${opts.dir}`);
   }
   const now = opts.now ?? new Date();
   const meta: PublishedMeta = { ...dest, publishedAt: now.toISOString() };

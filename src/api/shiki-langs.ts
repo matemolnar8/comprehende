@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import * as z from "zod";
@@ -80,12 +81,8 @@ function unusedHighlighterChunks(
 }
 
 async function loadManifest(manifestPath: string): Promise<ShikiLangsManifest | undefined> {
-  try {
-    const text = await readFile(manifestPath, "utf8");
-    return parseShikiLangsManifest(JSON.parse(text));
-  } catch {
-    return undefined;
-  }
+  if (!existsSync(manifestPath)) return undefined;
+  return parseShikiLangsManifest(JSON.parse(await readFile(manifestPath, "utf8")));
 }
 
 /** Absolute paths of the chunks and their `.map` siblings. */

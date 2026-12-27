@@ -380,8 +380,6 @@ function serializeGroup(files: readonly DiffFile[], hunks: LiveHunk[]): ApiHunks
 }
 
 export function hunksPayload(ctx: ReviewContext, groupId: string): ApiHunks {
-  if (!groupId) throw new ApiError(400, "missing group");
-
   if (groupId === REVIEW_BUCKETS.unassigned) {
     return serializeGroup(ctx.files, ctx.coverage.unassigned);
   }

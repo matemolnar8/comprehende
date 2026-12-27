@@ -19,8 +19,11 @@ async function loadDotEnvFile(path: string): Promise<void> {
   let text: string;
   try {
     text = await readFile(path, "utf8");
-  } catch {
-    return;
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      return;
+    }
+    throw error;
   }
   for (const line of text.split("\n")) {
     const trimmed = line.trim();

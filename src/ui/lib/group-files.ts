@@ -1,6 +1,6 @@
 import { lineDelta } from "../../schema/hunk-meta.ts";
 import type { Relocation } from "../../schema/types.ts";
-import type { FileKind, FileStatus, LiveHunk } from "../api.ts";
+import type { ApiGroupFile, FileKind, FileStatus, LiveHunk } from "../api.ts";
 
 export type GroupFile = {
   path: string;
@@ -30,34 +30,21 @@ export const IMAGE_STATUS = {
   renamed: { label: "Renamed image", tone: "muted" },
 } as const satisfies Record<FileStatus, { label: string; tone: keyof typeof IMAGE_TONE_CLASS }>;
 
-export function filesFromPayload(
-  files: {
-    path: string;
-    oldPath?: string;
-    kind?: FileKind;
-    status?: FileStatus;
-    patch: string;
-    added?: number;
-    removed?: number;
-    complete?: boolean;
-    relocation?: Relocation;
-    hunks: LiveHunk[];
-  }[],
-): GroupFile[] {
+export function filesFromPayload(files: ApiGroupFile[]): GroupFile[] {
   let firstIndex = 0;
   return files.map((file) => {
     const delta = lineDelta(file.hunks.flatMap((hunk) => hunk.lines));
     const hunkCount = Math.max(file.hunks.length, 1);
     const next: GroupFile = {
       path: file.path,
-      kind: file.kind ?? "text",
-      status: file.status ?? "modified",
+      kind: file.kind,
+      status: file.status,
       patch: file.patch,
       added: file.added ?? delta.added,
       removed: file.removed ?? delta.removed,
       hunkCount,
       firstIndex,
-      complete: file.complete !== false,
+      complete: file.complete,
       hunks: file.hunks,
       ...(file.oldPath !== undefined ? { oldPath: file.oldPath } : {}),
       ...(file.relocation !== undefined ? { relocation: file.relocation } : {}),

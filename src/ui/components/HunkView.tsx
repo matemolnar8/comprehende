@@ -97,7 +97,6 @@ export function HunkView({
   );
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   const [mdDraft, setMdDraft] = useState<MarkdownDraft | null>(null);
-  useEffect(() => setMdDraft(null), [file.path]);
   const blocks = useMemo(
     () => focusBlocks(patch, file.hunks, hunkFocus, open, lineNotes),
     [file.hunks, hunkFocus, lineNotes, open, patch],

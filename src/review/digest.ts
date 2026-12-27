@@ -329,7 +329,7 @@ export function summarizeBuckets(
   const ordered: DiffBucketStat[] = [];
   for (const bucket of DIFF_BUCKET_ORDER) {
     const stat = totals.get(bucket);
-    if (stat && stat.files > 0) ordered.push(stat);
+    if (stat) ordered.push(stat);
   }
   return ordered;
 }

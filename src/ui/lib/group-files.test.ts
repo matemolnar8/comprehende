@@ -8,9 +8,11 @@ describe("filesFromPayload", () => {
       {
         path: "package-lock.json",
         kind: "lockfile",
+        status: "modified",
         patch: "",
         added: 12,
         removed: 4,
+        complete: true,
         hunks: [],
       },
     ]);
@@ -26,6 +28,8 @@ describe("filesFromPayload", () => {
     const files = filesFromPayload([
       {
         path: "src/app.ts",
+        kind: "text",
+        status: "modified",
         patch: "diff --git a/src/app.ts b/src/app.ts\n",
         complete: false,
         hunks: [],

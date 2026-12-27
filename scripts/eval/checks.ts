@@ -71,8 +71,7 @@ export async function runDeterministicChecks(opts: {
     failures.push({ check: "worktree", message: "producer left the work tree dirty" });
   }
 
-  const why: "present" | "absent" =
-    opts.document.why !== undefined && opts.document.why.trim() !== "" ? "present" : "absent";
+  const why: "present" | "absent" = opts.document.why !== undefined ? "present" : "absent";
   const parts = distinctParts(opts.document.groups);
   const groups = opts.document.groups.length;
   const size = opts.document.size;

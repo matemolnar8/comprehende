@@ -352,23 +352,18 @@ export function blameGutterCss(runs: readonly FileAnnotation["metadata"][]): str
 }
 
 export function PierreDiffPool({ children }: { children: ReactNode }) {
-  const poolOptions = useMemo(() => {
-    const cores =
-      typeof navigator === "undefined" ? 4 : Math.max(1, navigator.hardwareConcurrency || 4);
-    return {
-      workerFactory: () => new DiffsWorker(),
-      poolSize: Math.max(2, Math.min(6, Math.floor(cores / 2))),
-    };
-  }, []);
-  const highlighterOptions = useMemo(
-    () => ({
-      theme: DIFF_THEMES,
-      tokenizeMaxLineLength: 1000,
-      useTokenTransformer: true,
-      lineDiffType: "none" as const,
-    }),
-    [],
-  );
+  const cores =
+    typeof navigator === "undefined" ? 4 : Math.max(1, navigator.hardwareConcurrency || 4);
+  const poolOptions = {
+    workerFactory: () => new DiffsWorker(),
+    poolSize: Math.max(2, Math.min(6, Math.floor(cores / 2))),
+  };
+  const highlighterOptions = {
+    theme: DIFF_THEMES,
+    tokenizeMaxLineLength: 1000,
+    useTokenTransformer: true,
+    lineDiffType: "none" as const,
+  };
   return (
     <WorkerPoolContextProvider poolOptions={poolOptions} highlighterOptions={highlighterOptions}>
       {children}
@@ -883,7 +878,7 @@ export const PierreSnippet = memo(function PierreSnippet({
   onCommentRef.current = commenting?.onComment;
   const { annotations, draftLines } = useSnippetAnnotations(commentable ? commenting : undefined);
 
-  const file = useMemo(() => (commentable ? undefined : snippetFile(code)), [code, commentable]);
+  const file = useMemo(() => snippetFile(code), [code]);
   const fileDiff = useMemo(() => {
     if (!commentable) return undefined;
     const body = `${code.value}\n`;
@@ -931,7 +926,7 @@ export const PierreSnippet = memo(function PierreSnippet({
       />
     );
   }
-  return <File className="block w-full" file={file!} options={fileOptions} />;
+  return <File className="block w-full" file={file} options={fileOptions} />;
 });
 
 export const PierreSnippetDiff = memo(function PierreSnippetDiff({
