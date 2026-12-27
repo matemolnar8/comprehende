@@ -2,10 +2,10 @@ import { diff } from "fast-myers-diff";
 import type { Element, ElementContent, Nodes } from "hast";
 import { raw } from "hast-util-raw";
 import { sanitize } from "hast-util-sanitize";
-import type { RootContent } from "mdast";
+import type { FootnoteDefinition, FootnoteReference, RootContent } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
-import { toHast } from "mdast-util-to-hast";
+import { toHast, type State } from "mdast-util-to-hast";
 import { gfm } from "micromark-extension-gfm";
 import type { DiffLine } from "../../schema/types.ts";
 import type { LetteredNote } from "./focus.ts";
@@ -130,6 +130,27 @@ const tokenize = (texts: readonly string[]): Token[] =>
   );
 const isWord = (token: Token) => /^[\p{L}\p{N}_]/u.test(token.text);
 
+/**
+ * Each block renders alone, so a number would start at 1 in every block and a definition, which
+ * the default handler moves to the end of the page, would vanish. The label ties the two together.
+ */
+const footnoteMark = (node: FootnoteReference | FootnoteDefinition): Element => ({
+  type: "element",
+  tagName: "sup",
+  properties: {},
+  children: [{ type: "text", value: node.label ?? node.identifier }],
+});
+const footnoteHandlers = {
+  footnoteReference: (_: State, node: FootnoteReference) => footnoteMark(node),
+  footnoteDefinition: (state: State, node: FootnoteDefinition): ElementContent[] => {
+    const mark: ElementContent[] = [footnoteMark(node), { type: "text", value: " " }];
+    const [first, ...rest] = state.all(node);
+    return first?.type === "element" && first.tagName === "p"
+      ? [{ ...first, children: [...mark, ...first.children] }, ...rest]
+      : [...mark, ...(first === undefined ? [] : [first, ...rest])];
+  },
+};
+
 /** Splits a Markdown file into units. Lists and quotes are split into the blocks they hold. */
 export function markdownUnits(source: string): MdUnit[] {
   const lines = source.split("\n");
@@ -158,7 +179,7 @@ export function markdownUnits(source: string): MdUnit[] {
     const hast = toHast(
       // Definitions render as nothing, and let a reference in this block find its target.
       { type: "root", children: [node, ...defs.filter((def) => def !== node)] },
-      { allowDangerousHtml: true },
+      { allowDangerousHtml: true, handlers: footnoteHandlers },
     );
     const safe = sanitize(hasRaw(hast) ? raw(hast) : hast);
     const rendered = (safe.type === "root" ? safe.children : [safe]).filter(
