@@ -48,7 +48,7 @@ export function HunkView({
   file: GroupFile;
   active: boolean;
   focus?: readonly FocusRange[];
-  notes?: readonly LetteredNote[];
+  notes: readonly LetteredNote[];
   fileNote?: string;
 }) {
   const {
@@ -84,10 +84,7 @@ export function HunkView({
   );
   const focused =
     focusCommentId !== undefined && fileComments.some((comment) => comment.id === focusCommentId);
-  const lineNotes = useMemo(
-    () => (notes ?? []).filter((note) => onFile(note, file)),
-    [file, notes],
-  );
+  const lineNotes = useMemo(() => notes.filter((note) => onFile(note, file)), [file, notes]);
   const hunkFocus = useMemo(
     () =>
       file.kind === "text"

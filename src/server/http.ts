@@ -244,8 +244,8 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
 }
 
 /** Static file server for an exported site. No git. Used by tests to prove the folder is self-contained. */
-export function startStaticSite(root: string, port = 0): Promise<RunningServer> {
-  return startGetServer("static", port, async (url, res) => {
+export function startStaticSite(root: string): Promise<RunningServer> {
+  return startGetServer("static", 0, async (url, res) => {
     const relativePath =
       url.pathname === "/" ? "index.html" : decodeURIComponent(url.pathname.replace(/^\/+/, ""));
     if (!isSafePath(relativePath)) throw new ApiError(400, "invalid path");

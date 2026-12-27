@@ -1,4 +1,4 @@
-import type { CSSProperties, MouseEvent, ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { isPlainLeftClick } from "../lib/plain-click.ts";
 import { serializeHash, type Selection } from "../lib/selection.ts";
 import { cn } from "../lib/utils.ts";
@@ -10,10 +10,9 @@ export function HashLink(props: {
   selection: Selection;
   onSelect: (selection: Selection) => void;
   className?: string;
-  style?: CSSProperties;
   children: ReactNode;
   ariaLabel?: string;
-  ariaCurrent?: "page" | "location";
+  ariaCurrent?: "page";
 }) {
   return (
     <a
@@ -22,7 +21,6 @@ export function HashLink(props: {
         "focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
         props.className,
       )}
-      style={props.style}
       aria-label={props.ariaLabel}
       aria-current={props.ariaCurrent}
       onClick={(event: MouseEvent<HTMLAnchorElement>) => {

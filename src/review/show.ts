@@ -22,7 +22,7 @@ export function lineNumberWidth(hunks: readonly LiveHunk[]): number {
 export function numberedHunkLines(
   hunk: LiveHunk,
   width: number,
-  mode: NumberingMode = "both",
+  mode: NumberingMode,
 ): NumberedHunkLines {
   const formatCell = (num?: number) => (num === undefined ? "" : String(num)).padStart(width);
   const [header = hunk.header, ...rawLines] = hunk.patch.replace(/\n$/, "").split("\n");

@@ -191,8 +191,8 @@ export function MarkdownDiff(props: {
   /** All visible diff-block patches for this file (when focus cuts slice one file into blocks). */
   siblingPatches?: readonly string[];
   /** Shared draft state lifted to HunkView so focus slices keep one active composer and Shift+click works across them. */
-  draft?: MarkdownDraft | null;
-  onDraftChange?: (next: DraftUpdater) => void;
+  draft: MarkdownDraft | null;
+  onDraftChange: (next: DraftUpdater) => void;
   split: boolean;
   wrap: boolean;
   splitRatio: number;
@@ -208,8 +208,8 @@ export function MarkdownDiff(props: {
     oldPath,
     patch,
     siblingPatches,
-    draft: controlledDraft,
-    onDraftChange,
+    draft: activeDraft,
+    onDraftChange: setDraftState,
     split,
     wrap,
     splitRatio,
@@ -230,13 +230,6 @@ export function MarkdownDiff(props: {
     () => lineCommentsOn(allYours, { path, oldPath }),
     [allYours, oldPath, path],
   );
-  const [localDraft, setLocalDraft] = useState<MarkdownDraft | null>(null);
-  const controlled = onDraftChange !== undefined;
-  const activeDraft = controlled ? (controlledDraft ?? null) : localDraft;
-  const setDraftState = controlled ? onDraftChange : setLocalDraft;
-  useEffect(() => {
-    if (!controlled) setLocalDraft(null);
-  }, [controlled, path]);
   const draft = activeDraft?.target ?? null;
   const draftBody = activeDraft?.body ?? "";
   const onSelectBlock = useCallback(

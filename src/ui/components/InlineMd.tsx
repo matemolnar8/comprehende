@@ -10,7 +10,6 @@ import {
 import type { Source } from "../../schema/types.ts";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card.tsx";
 import { Tip } from "@/components/ui/tooltip.tsx";
-import { cn } from "@/lib/utils.ts";
 import { codeBreakParts, flattenInline, INLINE_MD_ELEMENTS } from "../lib/inline-md.ts";
 import { SOURCE_KIND_ICON, SOURCE_KIND_LABEL } from "../lib/source-display.ts";
 import { useSources } from "../lib/sources-context.tsx";
@@ -61,12 +60,10 @@ function sourceCiteAction(
 
 function SourceCite({
   source,
-  stale = false,
   onCite,
   children,
 }: {
   source: Source;
-  stale?: boolean;
   onCite?: (source: Source) => void;
   children: ReactNode;
 }) {
@@ -84,10 +81,7 @@ function SourceCite({
         <span
           role={cite ? "link" : undefined}
           tabIndex={0}
-          className={cn(
-            "cursor-pointer font-medium whitespace-nowrap text-primary underline-offset-2 hover:underline",
-            stale && "text-warn",
-          )}
+          className="cursor-pointer font-medium whitespace-nowrap text-primary underline-offset-2 hover:underline"
           onClick={activate}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.repeat) activate(event);
@@ -108,9 +102,6 @@ function SourceCite({
         </p>
         <p className="font-medium text-foreground">{source.label}</p>
         {source.gist ? <p className="text-muted-foreground">{source.gist}</p> : null}
-        {stale ? (
-          <p className="text-warn">This source id is missing from the review document.</p>
-        ) : null}
         {url ? (
           <a
             className="inline-flex items-center gap-0.5 text-primary hover:underline"

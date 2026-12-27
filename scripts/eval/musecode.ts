@@ -106,7 +106,10 @@ export function parseMuseExecJsonl(stdout: string): MuseExecResult {
     const operation = typeof inner.operation === "string" ? inner.operation : "";
     if (operation.startsWith("tool:")) {
       const name = operation.slice("tool:".length);
-      const detail = clipToolDetail(rawDetailOf(inner.input ?? inner.args));
+      const input = inner.input ?? inner.args;
+      const detail = clipToolDetail(
+        isRecord(input) ? rawToolDetail(input, MUSE_DETAIL_KEYS) : undefined,
+      );
       toolCalls.push(detail === undefined ? { name } : { name, detail });
     } else if (operation.startsWith("model.")) {
       steps += 1;
@@ -238,11 +241,6 @@ function parseMuseBashFailure(text: string): string | undefined {
 
 function toCount(value: unknown): number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
-}
-
-/** Unclipped tool detail (command, path, pattern) before clipping for `toolCalls` and cli-hunt. */
-function rawDetailOf(input: unknown): string | undefined {
-  return isRecord(input) ? rawToolDetail(input, MUSE_DETAIL_KEYS) : undefined;
 }
 
 /**

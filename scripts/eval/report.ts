@@ -9,7 +9,7 @@ import {
 import { caseFailed, caseKey, formatCaseLine, type CaseResult, type RunSummary } from "./result.ts";
 
 export async function writeEvalReport(runDir: string, summary: RunSummary): Promise<string> {
-  const path = evalReportPath(runDir);
+  const path = join(runDir, "index.html");
   await writeFile(path, evalReportHtml(summary));
   return path;
 }
@@ -273,8 +273,4 @@ export function escapeHtml(text: string): string {
         return "&#39;";
     }
   });
-}
-
-export function evalReportPath(runDir: string): string {
-  return join(runDir, "index.html");
 }

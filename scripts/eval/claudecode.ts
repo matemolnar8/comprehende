@@ -175,9 +175,7 @@ export async function runClaudeCodeAgent(opts: {
   addDirs: readonly string[];
   /** Keep the session on disk so `claude --resume <sessionId>` can debrief it. */
   persistSession: boolean;
-  timeoutMs?: number;
 }): Promise<AgentRunResult> {
-  const timeoutMs = opts.timeoutMs ?? TASK_TIMEOUT_MS;
   const started = Date.now();
   const args = [
     "-p",
@@ -198,10 +196,10 @@ export async function runClaudeCodeAgent(opts: {
     cwd: opts.cwd,
     env,
     stdin: opts.prompt,
-    timeoutMs,
+    timeoutMs: TASK_TIMEOUT_MS,
   });
   if (code === "timeout") {
-    throw new Error(`agent timed out after ${timeoutMs}ms`);
+    throw new Error(`agent timed out after ${TASK_TIMEOUT_MS}ms`);
   }
   const { steps, toolCalls, commands, validateErrors, result } = parseClaudeStreamJson(stdout);
   const base = {

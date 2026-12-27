@@ -16,14 +16,12 @@ export function SourceList({
   sources,
   mixed = false,
   parts = [],
-  className,
   trailing,
 }: {
   ids: readonly string[];
   sources: readonly Source[];
   mixed?: boolean;
   parts?: Part[];
-  className?: string;
   trailing?: ReactNode;
 }) {
   const handle = useSources();
@@ -34,7 +32,7 @@ export function SourceList({
   if (rows.length === 0 && trailing === undefined) return null;
 
   return (
-    <section className={cn(blockGap, className)} aria-labelledby={headingId}>
+    <section className={blockGap} aria-labelledby={headingId}>
       {rows.length > 0 ? (
         <Collapsible open={open} onOpenChange={setOpen}>
           <h2 id={headingId} className={cn(labelText, open && "mb-1")}>

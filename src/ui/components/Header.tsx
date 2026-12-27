@@ -84,7 +84,7 @@ export function Header() {
           </Button>
         </Tip>
         <Logo className="-ml-2" wordClassName={NARROW_HIDDEN} />
-        <Separator orientation="vertical" className="h-5" />
+        <Separator className="h-5" />
         <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
           <span className="flex items-center gap-1">
             <span className={NARROW_HIDDEN}>base</span>

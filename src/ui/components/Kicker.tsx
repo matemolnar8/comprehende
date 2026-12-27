@@ -69,18 +69,9 @@ export function HintWithKey({ text, shortcut }: { text: string; shortcut: string
   );
 }
 
-export function Kicker({
-  children,
-  id,
-  className,
-}: {
-  children: ReactNode;
-  id?: string;
-  className?: string;
-}) {
+export function Kicker({ children, className }: { children: ReactNode; className?: string }) {
   return (
     <p
-      id={id}
       className={cn(
         "m-0 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 font-medium",
         metaText,

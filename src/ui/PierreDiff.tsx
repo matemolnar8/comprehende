@@ -559,9 +559,9 @@ export function PierreFileDiff(props: {
   splitRatio: number;
   onSplitRatio: (ratio: number) => void;
   /** False for grouped subset patches. Full-file blobs do not match those patches. */
-  hydrate?: boolean;
+  hydrate: boolean;
   /** One block of a focused file. Separators show no line counts. */
-  excerpt?: boolean;
+  excerpt: boolean;
   /** Digits of the file's largest line number, so every block of one file has the same gutter. */
   gutterDigits?: number;
   comments?: FileComment[];
@@ -569,7 +569,7 @@ export function PierreFileDiff(props: {
   notes?: readonly LetteredNote[];
   focusCommentId?: string;
   /** A new file. Its lines keep the green gutter but drop the green line wash. */
-  added?: boolean;
+  added: boolean;
 }) {
   const {
     path,
@@ -580,14 +580,14 @@ export function PierreFileDiff(props: {
     wrap,
     splitRatio,
     onSplitRatio,
-    hydrate = true,
-    excerpt = false,
+    hydrate,
+    excerpt,
     gutterDigits,
     comments,
     moves,
     notes,
     focusCommentId,
-    added = false,
+    added,
   } = props;
   const { resolved } = useTheme();
   const parsed = useMemo(() => {
@@ -864,15 +864,15 @@ function useSnippetAnnotations(commenting: SnippetCommentContext | undefined) {
 export const PierreSnippet = memo(function PierreSnippet({
   code,
   wrap,
-  side = "new",
-  plainNumbers = false,
+  side,
+  plainNumbers,
   commenting,
 }: {
   code: Snippet;
   wrap: boolean;
-  side?: "old" | "new";
+  side: "old" | "new";
   /** True for context or moved code blocks, keeping gutter line numbers neutral instead of green/red. */
-  plainNumbers?: boolean;
+  plainNumbers: boolean;
   commenting?: SnippetCommentContext;
 }) {
   const { resolved } = useTheme();

@@ -129,12 +129,7 @@ export function Inspector() {
   }, [fileMeta, image, inspector]);
 
   if (inspector === null) return null;
-  const sep = (
-    <Separator
-      orientation="vertical"
-      className="data-[orientation=vertical]:h-5 max-[800px]:mb-1.5"
-    />
-  );
+  const sep = <Separator className="data-[orientation=vertical]:h-5 max-[800px]:mb-1.5" />;
 
   return (
     <div className="review-inspector flex h-full min-h-0 flex-col" aria-busy={busy}>

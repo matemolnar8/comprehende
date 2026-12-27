@@ -662,8 +662,6 @@ const markerHunk = (path: string, oldPath: string | undefined, header: string): 
   patch: "",
 });
 
-export const imageLiveHunk = (path: string, oldPath?: string) => markerHunk(path, oldPath, "image");
-
 export const flattenHunks = (files: readonly DiffFile[]) =>
   files.flatMap((file) =>
     (file.binary && !file.image) || isLockfilePath(file.path) ? [] : file.hunks,
@@ -672,7 +670,7 @@ export const flattenHunks = (files: readonly DiffFile[]) =>
 export const classifyDiffFiles = (files: DiffFile[]) =>
   files.map((file) =>
     isImagePath(file.path) || (file.oldPath !== undefined && isImagePath(file.oldPath))
-      ? { ...file, image: true, hunks: [imageLiveHunk(file.path, file.oldPath)] }
+      ? { ...file, image: true, hunks: [markerHunk(file.path, file.oldPath, "image")] }
       : file,
   );
 

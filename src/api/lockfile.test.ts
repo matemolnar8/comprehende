@@ -109,7 +109,7 @@ describe("lockfile payloads", () => {
 
     const outDir = join(root, "site");
     const { ctx } = await exportStaticSite({ cwd: repo.root, dataPath, outDir, uiRoot });
-    const frozen = await startStaticSite(outDir, 0);
+    const frozen = await startStaticSite(outDir);
     servers.push(frozen.server);
 
     const patchResource = listResources(ctx).find(

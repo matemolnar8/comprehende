@@ -62,7 +62,7 @@ describe("export static site", () => {
     assert.equal(existsSync(join(outDir, "api/agent/overview.md")), true);
     assert.equal(existsSync(join(outDir, `api/agent/groups/${groupId}.md`)), true);
 
-    const frozen = await startStaticSite(outDir, 0);
+    const frozen = await startStaticSite(outDir);
     servers.push(frozen.server);
 
     const liveShell = await fetch(`${live.url}/`);

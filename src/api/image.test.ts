@@ -107,7 +107,7 @@ describe("image diffs", () => {
 
     const outDir = join(root, "site");
     const { ctx } = await exportStaticSite({ cwd: repo.root, dataPath, outDir, uiRoot });
-    const frozen = await startStaticSite(outDir, 0);
+    const frozen = await startStaticSite(outDir);
     servers.push(frozen.server);
 
     for (const resource of listResources(ctx).filter((item) => item.kind === "image")) {

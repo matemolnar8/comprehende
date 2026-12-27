@@ -53,7 +53,7 @@ type CaseMode =
   | { kind: "produce"; cliPath: string; skillMd: string }
   | { kind: "rescore"; dir: string };
 
-export async function runEval(argv: string[], packageRoot = findPackageRoot()): Promise<number> {
+export async function runEval(argv: string[]): Promise<number> {
   const request = parseEvalArgv(argv);
   if (request.kind === "help") {
     console.log(EVAL_USAGE);
@@ -65,6 +65,7 @@ export async function runEval(argv: string[], packageRoot = findPackageRoot()): 
     return 1;
   }
   const rescoreDir = request.rescore === undefined ? undefined : resolve(request.rescore);
+  const packageRoot = findPackageRoot();
   await loadDotEnv(packageRoot);
   // The muse CLI login spends the subscription and is the default. Only an
   // explicit --use-api-key spends API credit; CI passes it. An empty key makes

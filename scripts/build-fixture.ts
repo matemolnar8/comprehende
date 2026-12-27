@@ -12,20 +12,17 @@ type BuiltFixture = {
   dataPath: string;
 };
 
-export function fixtureCommands(opts: {
-  cwd: string;
-  packageRoot: string;
-  dataPath: string;
-  port?: number;
-}): { serve: string; export: string } {
+export function fixtureCommands(opts: { cwd: string; packageRoot: string; dataPath: string }): {
+  serve: string;
+  export: string;
+} {
   // Forward slashes paste into bash, zsh, and PowerShell alike.
   const rel = (to: string): string => relative(opts.cwd, to).split(sep).join("/");
   const cli = rel(join(opts.packageRoot, "dist/cli/main.js"));
   const data = rel(opts.dataPath);
   const out = rel(join(opts.packageRoot, "fixtures/site"));
-  const port = opts.port ?? DEFAULT_PORT;
   return {
-    serve: `node ${cli} serve --data ${data} --port ${port}`,
+    serve: `node ${cli} serve --data ${data} --port ${DEFAULT_PORT}`,
     export: `node ${cli} export --data ${data} --out ${out}`,
   };
 }

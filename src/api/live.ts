@@ -52,7 +52,6 @@ import {
   type ApiListChange,
   type ApiReview,
   type ApiTextChanges,
-  type FileKind,
   type FileSide,
 } from "./types.ts";
 
@@ -337,12 +336,6 @@ export function reviewProblems(ctx: ReviewContext): string[] {
   ];
 }
 
-function groupFileKind(file: DiffFile, isLockfile: boolean): FileKind {
-  if (file.image) return "image";
-  if (isLockfile) return "lockfile";
-  return "text";
-}
-
 function groupFilePatch(
   file: DiffFile,
   fileHunks: LiveHunk[],
@@ -367,7 +360,7 @@ function serializeGroupFile(
     ...(file.relocation ? { relocation: file.relocation } : {}),
     ...(file.added !== undefined ? { added: file.added } : {}),
     ...(file.removed !== undefined ? { removed: file.removed } : {}),
-    kind: groupFileKind(file, isLockfile),
+    kind: file.image ? "image" : isLockfile ? "lockfile" : "text",
     status: file.status,
     patch: groupFilePatch(file, fileHunks, isLockfile, deferLockfile),
     complete: file.hunks.length === fileHunks.length,

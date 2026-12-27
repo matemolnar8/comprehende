@@ -52,10 +52,9 @@ export const lfsObjectPath = (commonDir: string, oid: string) =>
 async function readLfsObject(
   cwd: string,
   pointer: LfsPointer,
-  commonDir?: string | (() => Promise<string>),
+  commonDir?: () => Promise<string>,
 ): Promise<Buffer | undefined> {
-  const common =
-    typeof commonDir === "function" ? await commonDir() : (commonDir ?? (await gitCommonDir(cwd)));
+  const common = commonDir ? await commonDir() : await gitCommonDir(cwd);
   const stored = lfsObjectPath(common, pointer.oid);
   return existsSync(stored) ? readFile(stored) : undefined;
 }
@@ -64,7 +63,7 @@ export async function resolveImageBlob(
   cwd: string,
   path: string,
   blob: Buffer,
-  commonDir?: string | (() => Promise<string>),
+  commonDir?: () => Promise<string>,
 ): Promise<ImageBlob> {
   const pointer = parseLfsPointer(blob);
   if (!pointer) return { ok: true, bytes: blob, mediaType: imageMediaType(path), lfs: false };

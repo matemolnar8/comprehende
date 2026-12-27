@@ -328,7 +328,7 @@ export function useTextComments(target: TextTarget) {
   };
 }
 
-const AddCommentButton = (props: { label: string; onClick: () => void; className?: string }) => (
+const AddCommentButton = (props: { label: string; onClick: () => void }) => (
   <IconAction {...props} hint="Add a comment" icon={MessageSquarePlusIcon} />
 );
 
@@ -337,13 +337,11 @@ const IconAction = ({
   hint,
   onClick,
   icon: Icon,
-  className,
 }: {
   label: string;
   hint?: string;
   onClick: () => void;
   icon: typeof PencilIcon;
-  className?: string;
 }) => (
   <Tip label={hint ?? label}>
     <Button
@@ -352,10 +350,7 @@ const IconAction = ({
       variant="ghost"
       aria-label={label}
       onClick={onClick}
-      className={cn(
-        "size-5 text-muted-foreground hover:text-foreground [&_svg:not([class*='size-'])]:size-3.5",
-        className,
-      )}
+      className="size-5 text-muted-foreground hover:text-foreground [&_svg:not([class*='size-'])]:size-3.5"
     >
       <Icon aria-hidden />
     </Button>
@@ -504,16 +499,14 @@ function ConfirmDialog({
   return (
     <AlertDialog>
       <AlertDialogTrigger asChild>{trigger}</AlertDialogTrigger>
-      <AlertDialogContent size="sm">
+      <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" onClick={onConfirm}>
-            {actionLabel}
-          </AlertDialogAction>
+          <AlertDialogAction onClick={onConfirm}>{actionLabel}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

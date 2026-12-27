@@ -39,7 +39,6 @@ type PrunePagesOpts = {
   remote?: string;
   branch?: string;
   now?: Date;
-  beforePush?: () => Promise<void>;
 };
 
 type PagesResult = {

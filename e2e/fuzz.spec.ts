@@ -218,7 +218,7 @@ test("seeded UI state-machine fuzz on exported static site (no git)", async ({ p
   try {
     const built = await buildExampleFixture(work);
     await exportStaticSite({ cwd: built.repo.root, dataPath: built.dataPath, outDir });
-    const site = await startStaticSite(outDir, 0);
+    const site = await startStaticSite(outDir);
     close = () =>
       new Promise<void>((resolve, reject) => {
         site.server.close((error) => (error ? reject(error) : resolve()));

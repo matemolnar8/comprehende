@@ -48,7 +48,6 @@ export function diffRgba(
   newPx: Uint8ClampedArray,
   width: number,
   height: number,
-  threshold = THRESHOLD,
 ): PixelDiffStats {
   const total = width * height;
   const pixels = new Uint8ClampedArray(total * 4);
@@ -73,7 +72,7 @@ export function diffRgba(
       Math.abs(oldA - newA),
     );
 
-    if ((oldA === 0 && newA === 0) || delta <= threshold) {
+    if ((oldA === 0 && newA === 0) || delta <= THRESHOLD) {
       const luma = Math.round(
         Math.round(0.2126 * newR + 0.7152 * newG + 0.0722 * newB) * UNCHANGED_KEEP,
       );

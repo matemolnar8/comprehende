@@ -14,7 +14,7 @@ describe("diffRgba", () => {
   it("counts changed pixels and paints magenta on them", () => {
     const oldPixels = new Uint8ClampedArray([10, 10, 10, 255, 20, 20, 20, 255]);
     const newPixels = new Uint8ClampedArray([10, 10, 10, 255, 200, 20, 20, 255]);
-    const diff = diffRgba(oldPixels, newPixels, 2, 1, 8);
+    const diff = diffRgba(oldPixels, newPixels, 2, 1);
     assert.equal(diff.changed, 1);
     assert.equal(diff.total, 2);
     assert.equal(diff.pixels[4], 200);

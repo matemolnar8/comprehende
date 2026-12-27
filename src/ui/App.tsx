@@ -520,7 +520,7 @@ export function App() {
                       >
                         <Sidebar />
                       </ResizablePanel>
-                      <ResizableHandle withHandle />
+                      <ResizableHandle />
                       <ResizablePanel
                         id="main"
                         defaultSize="80"

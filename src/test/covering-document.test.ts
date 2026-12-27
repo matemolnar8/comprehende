@@ -17,7 +17,6 @@ import {
   reviewFileBody,
 } from "./covering-document.ts";
 import { createExampleRepo } from "./example-repo.ts";
-import type { ReviewDocument } from "../schema/types.ts";
 
 const roots: string[] = [];
 
@@ -47,7 +46,9 @@ describe("covering documents", () => {
     const document = mixedCoveringDocument(index);
     const parsed = parseReviewJson(reviewFileBody(document));
     assert.equal(parsed.ok, true, parsed.ok ? "" : parsed.errors.join("\n"));
-    await cmdValidate(repo.root, await writeTemp(root, document));
+    const dataPath = join(root, "review.json");
+    await writeFile(dataPath, reviewFileBody(document));
+    await cmdValidate(repo.root, dataPath);
 
     assert.ok((document.parts?.length ?? 0) >= 2);
     assert.deepEqual(
@@ -71,9 +72,3 @@ describe("covering documents", () => {
     );
   });
 });
-
-async function writeTemp(root: string, document: ReviewDocument): Promise<string> {
-  const dataPath = join(root, "review.json");
-  await writeFile(dataPath, reviewFileBody(document));
-  return dataPath;
-}
