@@ -21,7 +21,6 @@ const review = {
     headSha,
     baseRef: "main",
     headRef: "feature/cart",
-    range: "main...feature/cart",
   },
   commits: [],
   document: {

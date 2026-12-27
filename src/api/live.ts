@@ -1,6 +1,6 @@
 import { dirname, join } from "node:path";
 import { blobCacheKey, readBlob, resolveImageBlob, type BlobSpec } from "../git/blob.ts";
-import { fileLanguage, filePatchFromGit, readDiff, readPathDiff, toHunkRef } from "../git/diff.ts";
+import { filePatchFromGit, readDiff, readPathDiff, toHunkRef } from "../git/diff.ts";
 import { GitError } from "../git/exec.ts";
 import { blameFile, listCommits } from "../git/log.ts";
 import { gitCommonDir, pinRange, readRepoIdentity, type PinnedRange } from "../git/repo.ts";
@@ -129,8 +129,6 @@ function lockfileFiles(files: readonly DiffFile[]): DiffFile[] {
 function serializeHunk(hunk: LiveHunk): ApiHunk {
   return {
     ...toHunkRef(hunk),
-    header: hunk.header,
-    language: fileLanguage(hunk.path),
     lines: hunk.lines,
   };
 }
@@ -191,7 +189,6 @@ export async function openReview(
     resolved: {
       baseRef: document.source.baseRef,
       headRef: document.source.headRef,
-      range: document.source.range ?? `${document.source.baseRef}...${document.source.headRef}`,
       baseSha: range.baseSha,
       headSha: range.headSha,
     },
@@ -257,7 +254,6 @@ function serializeReviewGroup(
     part: group.part,
     sources: groupSourceIds(group),
     suggestedOrder: group.suggestedOrder,
-    hunkCount: hunks.length,
     staleCount: stale.length,
     added: delta.added,
     removed: delta.removed,
@@ -291,11 +287,8 @@ export function reviewPayload(ctx: ReviewContext): ApiReview {
     repo,
     resolved,
     coverage: {
-      totalHunks: coverage.totalHunks,
-      assignedHunks: coverage.assignedHunks,
       unassignedCount: coverage.unassigned.length,
       staleCount: coverage.stale.length,
-      staleSourceCount: pins.length,
     },
     groups: sortedGroups.map((entry) => serializeReviewGroup(entry, digestByPath)),
     buckets: summarizeBuckets(digest.files),
@@ -308,16 +301,12 @@ export function reviewPayload(ctx: ReviewContext): ApiReview {
       fileCount: lockfiles.length,
       files: lockfiles.map((file) => file.path),
     },
-    stale: coverage.stale,
     staleSources: pins,
     files: files.map((file) => ({
       path: file.path,
       ...(file.oldPath ? { oldPath: file.oldPath } : {}),
       ...(file.relocation ? { relocation: file.relocation } : {}),
       status: file.status,
-      binary: file.binary,
-      image: file.image,
-      hunkCount: file.hunks.length,
     })),
     skipped: files
       .filter((file) => file.binary && !file.image)
@@ -384,7 +373,6 @@ function serializeGroup(files: readonly DiffFile[], hunks: LiveHunk[]): ApiHunks
   }
 
   return {
-    hunks: hunks.map(serializeHunk),
     files: [...grouped.values()].map(({ file, hunks: fileHunks }) =>
       serializeGroupFile(file, fileHunks, true),
     ),
@@ -399,7 +387,6 @@ export function hunksPayload(ctx: ReviewContext, groupId: string): ApiHunks {
   }
   if (groupId === REVIEW_BUCKETS.lockfiles) {
     return {
-      hunks: [],
       files: lockfileFiles(ctx.files).map((file) => serializeGroupFile(file, [], true)),
     };
   }
@@ -469,7 +456,6 @@ async function filePayload(
       ref,
       side,
       content: blob.toString("utf8"),
-      language: fileLanguage(resolvedPath),
     };
   } catch (error) {
     throw new ApiError(404, error instanceof Error ? error.message : "file not found");
@@ -480,7 +466,7 @@ async function blamePayload(ctx: ReviewContext, path: string, side: FileSide): P
   const { ref, path: resolvedPath } = resolveSide(ctx, path, side, true);
   try {
     const lines = await blameFile(ctx.cwd, ref, resolvedPath);
-    return { path: resolvedPath, ref, side, lines };
+    return { lines };
   } catch (error) {
     throw new ApiError(404, error instanceof Error ? error.message : "blame not available");
   }

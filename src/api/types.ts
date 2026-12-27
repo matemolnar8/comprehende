@@ -7,7 +7,6 @@ import type {
   HunkRef,
   Questions,
   Relocation,
-  ReviewHunkRef,
   SkippedFile,
   SourceSide,
   StoredReviewDocument,
@@ -37,8 +36,6 @@ export const REVIEW_BUCKETS = {
 export type ReviewBucket = (typeof REVIEW_BUCKETS)[keyof typeof REVIEW_BUCKETS];
 
 export type ApiHunk = HunkRef & {
-  header: string;
-  language: string;
   lines: DiffLine[];
 };
 
@@ -57,7 +54,6 @@ export type ApiGroupFile = {
 };
 
 export type ApiHunks = {
-  hunks: ApiHunk[];
   files: ApiGroupFile[];
 };
 
@@ -66,8 +62,6 @@ export type ApiCommit = {
   shortSha: string;
   subject: string;
   body: string;
-  author: string;
-  date: string;
 };
 
 export type ApiBlameLine = {
@@ -138,13 +132,9 @@ export type ApiFile = {
   ref: string;
   side: FileSide;
   content: string;
-  language: string;
 };
 
 export type ApiBlame = {
-  path: string;
-  ref: string;
-  side: FileSide;
   lines: ApiBlameLine[];
 };
 
@@ -157,13 +147,10 @@ export type ApiReview = {
     /** Local work tree path. Null in an export: it names a folder on the machine that wrote it. */
     root: string | null;
   };
-  resolved: { baseRef: string; headRef: string; range: string; baseSha: string; headSha: string };
+  resolved: { baseRef: string; headRef: string; baseSha: string; headSha: string };
   coverage: {
-    totalHunks: number;
-    assignedHunks: number;
     unassignedCount: number;
     staleCount: number;
-    staleSourceCount: number;
   };
   groups: {
     id: string;
@@ -176,7 +163,6 @@ export type ApiReview = {
     part?: string;
     sources: string[];
     suggestedOrder: number;
-    hunkCount: number;
     staleCount: number;
     added: number;
     removed: number;
@@ -189,16 +175,12 @@ export type ApiReview = {
   buckets: DiffBucketStat[];
   unassigned: { hunkCount: number; files: string[]; fileHunks: Record<string, string[]> };
   lockfiles: { fileCount: number; files: string[] };
-  stale: ReviewHunkRef[];
   staleSources: { id: string; path: string; side: FileSide; line: number }[];
   files: {
     path: string;
     oldPath?: string;
     relocation?: Relocation;
     status: FileStatus;
-    binary: boolean;
-    image: boolean;
-    hunkCount: number;
   }[];
   skipped: SkippedFile[];
   commits: ApiCommit[];

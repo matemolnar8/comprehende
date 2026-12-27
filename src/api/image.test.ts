@@ -59,11 +59,8 @@ describe("image diffs", () => {
 
     const reviewRes = await fetch(new URL(apiHref({ kind: "review" }), `${live.url}/`));
     const review = (await reviewRes.json()) as {
-      files: { path: string; image: boolean; binary: boolean }[];
       skipped: { path: string }[];
     };
-    assert.equal(review.files.find((file) => file.path === "assets/shot.png")?.image, true);
-    assert.equal(review.files.find((file) => file.path === "shots/home.png")?.image, true);
     assert.ok(review.skipped.some((item) => item.path === "assets/dot.bin"));
 
     const shotNew = await fetch(

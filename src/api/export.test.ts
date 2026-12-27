@@ -109,12 +109,10 @@ describe("export static site", () => {
       await fetch(new URL(apiHref({ kind: "review" }), `${frozen.url}/`))
     ).json()) as {
       document: unknown;
-      groups: { hunkCount: number }[];
     };
     const reviewText = JSON.stringify(review.document);
     assert.equal(reviewText.includes(SECRET_ADD), false);
     assert.equal(reviewText.includes(SECRET_DEL), false);
-    assert.ok((review.groups[0]?.hunkCount ?? 0) >= 4);
     const saved = parseReviewJson(reviewText);
     assert.ok(saved.ok, "the hosted document is a review.json refresh can read");
 

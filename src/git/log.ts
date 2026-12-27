@@ -6,8 +6,6 @@ type CommitInfo = {
   shortSha: string;
   subject: string;
   body: string;
-  author: string;
-  date: string;
 };
 
 type BlameLine = {
@@ -27,8 +25,7 @@ export async function listCommits(
 ): Promise<CommitInfo[]> {
   const output = await git(cwd, [
     "log",
-    "--format=%H%x00%h%x00%s%x00%an%x00%ad%x00%b%x1e",
-    "--date=short",
+    "--format=%H%x00%h%x00%s%x00%b%x1e",
     "--end-of-options",
     `${baseRef}...${headRef}`,
   ]);
@@ -38,14 +35,11 @@ export async function listCommits(
     .map((record) => record.replace(/^\n/, ""))
     .filter(Boolean)
     .map((record) => {
-      const [sha = "", shortSha = "", subject = "", author = "", date = "", ...bodyParts] =
-        record.split("\0");
+      const [sha = "", shortSha = "", subject = "", ...bodyParts] = record.split("\0");
       return {
         sha,
         shortSha,
         subject,
-        author,
-        date,
         body: bodyParts.join("\0").replace(/\n+$/u, ""),
       };
     });

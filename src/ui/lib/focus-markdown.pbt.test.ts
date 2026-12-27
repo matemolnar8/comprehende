@@ -49,8 +49,6 @@ function buildPatchAndHunks(specs: readonly { lines: readonly ("ctx" | "add" | "
       oldLines,
       newStart,
       newLines,
-      header: hunkHeader,
-      language: "typescript",
       lines,
     });
     oldPos += 10;

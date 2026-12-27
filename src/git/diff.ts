@@ -673,33 +673,3 @@ export const classifyDiffFiles = (files: DiffFile[]) =>
       ? { ...file, image: true, hunks: [markerHunk(file.path, file.oldPath, "image")] }
       : file,
   );
-
-const EXT_LANGUAGES: Record<string, string> = {
-  ts: "typescript",
-  mts: "typescript",
-  cts: "typescript",
-  tsx: "tsx",
-  js: "javascript",
-  mjs: "javascript",
-  cjs: "javascript",
-  jsx: "jsx",
-  json: "json",
-  css: "css",
-  html: "html",
-  htm: "html",
-  md: "markdown",
-  mdx: "markdown",
-  yml: "yaml",
-  yaml: "yaml",
-  py: "python",
-  go: "go",
-  rs: "rust",
-  sh: "bash",
-  bash: "bash",
-};
-
-export function fileLanguage(path: string): string {
-  if (isImagePath(path)) return "image";
-  const ext = path.split(".").pop()?.toLowerCase() ?? "";
-  return EXT_LANGUAGES[ext] ?? "plaintext";
-}

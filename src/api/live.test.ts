@@ -42,7 +42,6 @@ describe("reviewPayload", () => {
       resolved: {
         baseRef: "main",
         headRef: "HEAD",
-        range: "main...HEAD",
         baseSha: "1".repeat(40),
         headSha: "2".repeat(40),
       },
@@ -151,7 +150,6 @@ describe("reviewPayload", () => {
       resolved: {
         baseRef: "main",
         headRef: "HEAD",
-        range: "main...HEAD",
         baseSha: "1".repeat(40),
         headSha: "2".repeat(40),
       },
@@ -273,7 +271,6 @@ describe("reviewPayload", () => {
       resolved: {
         baseRef: "main",
         headRef: "HEAD",
-        range: "main...HEAD",
         baseSha: "1".repeat(40),
         headSha: "2".repeat(40),
       },
@@ -377,7 +374,6 @@ describe("reviewPayload", () => {
       resolved: {
         baseRef: "main",
         headRef: "HEAD",
-        range: "main...HEAD",
         baseSha: "1".repeat(40),
         headSha: "2".repeat(40),
       },
@@ -529,7 +525,6 @@ describe("reviewPayload", () => {
       resolved: {
         baseRef: "main",
         headRef: "HEAD",
-        range: "main...HEAD",
         baseSha: "1".repeat(40),
         headSha: "2".repeat(40),
       },
@@ -659,7 +654,6 @@ describe("listResources", () => {
       resolved: {
         baseRef: "main",
         headRef: "HEAD",
-        range: "main...HEAD",
         baseSha: "1".repeat(40),
         headSha: "2".repeat(40),
       },

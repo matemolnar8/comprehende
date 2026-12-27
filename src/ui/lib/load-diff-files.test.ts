@@ -9,7 +9,7 @@ import {
 } from "./load-diff-files.ts";
 
 function apiFile(side: "old" | "new", path: string, content: string): ApiFile {
-  return { path, ref: `${side}-sha`, side, content, language: "typescript" };
+  return { path, ref: `${side}-sha`, side, content };
 }
 
 describe("load diff files", () => {
@@ -36,7 +36,6 @@ describe("load diff files", () => {
         ref: "other-sha",
         side: "new",
         content: "export const n = 1;\n",
-        language: "typescript",
       }).cacheKey,
     );
   });

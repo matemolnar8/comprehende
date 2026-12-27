@@ -48,8 +48,8 @@ describe("serve API", () => {
     const reviewRes = await fetch(new URL(apiHref({ kind: "review" }), `${running.url}/`));
     assert.equal(reviewRes.status, 200);
     const review = (await reviewRes.json()) as {
-      coverage: { totalHunks: number; unassignedCount: number };
-      groups: { id: string; why: string; hunkCount: number }[];
+      coverage: { unassignedCount: number };
+      groups: { id: string; why: string }[];
       document: { why?: string; title: string; summary: string };
       commits: { subject: string; body: string }[];
     };
@@ -61,7 +61,6 @@ describe("serve API", () => {
     assert.equal(review.document.title, "All changes");
     assert.equal(review.document.summary, "Every hunk in the range.");
     assert.equal(review.groups[0]?.why, "Covers every hunk in the range.");
-    assert.ok(review.coverage.totalHunks >= 4);
     assert.ok(review.commits.length >= 1);
     assert.equal(typeof review.commits[0]?.body, "string");
     assert.equal(review.commits[0]?.subject, "Split app hunks, rename util, widen Id");
@@ -73,10 +72,8 @@ describe("serve API", () => {
     );
     assert.equal(hunksRes.status, 200);
     const payload = (await hunksRes.json()) as {
-      hunks: { path: string; lines: { text: string }[] }[];
       files: { path: string; patch: string; complete: boolean }[];
     };
-    assert.ok(payload.hunks.length > 0);
     assert.ok(payload.files.length > 0);
     assert.equal(
       payload.files.every((file) => file.complete),
@@ -96,10 +93,10 @@ describe("serve API", () => {
       new URL(apiHref({ kind: "hunks", group: appGroup.id }), `${running.url}/`),
     );
     const appPayload = (await appHunks.json()) as {
-      hunks: { lines: { kind: string; text: string }[] }[];
-      files: { path: string; patch: string }[];
+      files: { path: string; patch: string; hunks: { lines: { text: string }[] }[] }[];
     };
-    const texts = appPayload.hunks
+    const texts = appPayload.files
+      .flatMap((file) => file.hunks)
       .flatMap((hunk) => hunk.lines.map((line) => line.text))
       .join("\n");
     assert.equal(texts.includes(SECRET_ADD), true);
