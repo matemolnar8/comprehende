@@ -2,20 +2,14 @@ import assert from "node:assert/strict";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, it } from "vite-plus/test";
-import { rmSync } from "node:fs";
+import { describe, it } from "vite-plus/test";
 import { cmdIndex, cmdValidate } from "../cli/commands.ts";
 import { reviewFileBody, writeCoveringDocument } from "../test/covering-document.ts";
 import { createExampleRepo } from "../test/example-repo.ts";
 import { commentPinErrors, staleCommentPins } from "./coverage.ts";
+import { tempRoots } from "../test/temp-roots.ts";
 
-const roots: string[] = [];
-
-afterAll(() => {
-  for (const root of roots) {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+const roots = tempRoots();
 
 describe("stale comment pins", () => {
   it("accepts a line that exists and flags a line that does not", async () => {

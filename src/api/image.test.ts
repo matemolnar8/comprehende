@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, it } from "vite-plus/test";
+import { describe, it } from "vite-plus/test";
 import { cmdIndex } from "../cli/commands.ts";
 import { startServer, startStaticSite } from "../server/http.ts";
 import { writeCoveringDocument } from "../test/covering-document.ts";
@@ -11,23 +11,9 @@ import { createImageRepo } from "../test/init-repo.ts";
 import { listResources } from "./live.ts";
 import { apiHref } from "./paths.ts";
 import { exportStaticSite } from "./snapshot.ts";
+import { trackServeFixture } from "../test/serve-fixture.ts";
 
-const roots: string[] = [];
-const servers: { close: (cb: (error?: Error) => void) => void }[] = [];
-
-afterAll(async () => {
-  await Promise.all(
-    servers.map(
-      (server) =>
-        new Promise<void>((resolve, reject) => {
-          server.close((error) => (error ? reject(error) : resolve()));
-        }),
-    ),
-  );
-  for (const root of roots) {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+const { roots, servers } = trackServeFixture();
 
 describe("image diffs", () => {
   it("indexes image files, serves bytes, and exports the same files including Git LFS", async () => {

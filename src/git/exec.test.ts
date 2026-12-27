@@ -1,19 +1,14 @@
 import assert from "node:assert/strict";
 import { mkdtemp } from "node:fs/promises";
-import { realpathSync, rmSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, it } from "vite-plus/test";
+import { describe, it } from "vite-plus/test";
 import { createExampleRepo } from "../test/example-repo.ts";
 import { git, gitEnv } from "./exec.ts";
+import { tempRoots } from "../test/temp-roots.ts";
 
-const roots: string[] = [];
-
-afterAll(() => {
-  for (const root of roots) {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+const roots = tempRoots();
 
 describe("git exec", () => {
   it("uses cwd when GIT_DIR and GIT_WORK_TREE point at another repository", async () => {

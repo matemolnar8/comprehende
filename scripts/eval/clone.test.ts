@@ -1,19 +1,14 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
-import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, it, onTestFinished } from "vite-plus/test";
+import { describe, it, onTestFinished } from "vite-plus/test";
 import { git } from "../../src/git/exec.ts";
 import { initEmptyRepo } from "../../src/test/init-repo.ts";
 import { cloneCaseBundle, cloneCaseFromCache, withLock, writeCaseBundle } from "./clone.ts";
+import { tempRoots } from "../../src/test/temp-roots.ts";
 
-const roots: string[] = [];
-afterAll(() => {
-  for (const root of roots) {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+const roots = tempRoots();
 
 async function commit(cwd: string, file: string, message: string): Promise<string> {
   await writeFile(join(cwd, file), `${message}\n`);

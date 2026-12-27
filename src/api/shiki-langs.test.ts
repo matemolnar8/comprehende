@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { mkdtemp, writeFile } from "node:fs/promises";
-import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterAll, describe, it } from "vite-plus/test";
+import { describe, it } from "vite-plus/test";
 import {
   chunksToKeep,
   highlightLangFromPath,
@@ -14,14 +13,9 @@ import {
   unusedHighlighterChunkPaths,
   type ShikiLangsManifest,
 } from "./shiki-langs.ts";
+import { tempRoots } from "../test/temp-roots.ts";
 
-const roots: string[] = [];
-
-afterAll(() => {
-  for (const root of roots) {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+const roots = tempRoots();
 
 const manifest: ShikiLangsManifest = {
   version: 1,

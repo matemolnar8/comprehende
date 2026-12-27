@@ -1,23 +1,18 @@
 import assert from "node:assert/strict";
 import { mkdtemp } from "node:fs/promises";
-import { realpathSync, rmSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, it } from "vite-plus/test";
+import { describe, it } from "vite-plus/test";
 import { createExampleRepo } from "../test/example-repo.ts";
 import { createImageRepo } from "../test/init-repo.ts";
 import { readBlob, resolveImageBlob } from "./blob.ts";
 import { git } from "./exec.ts";
 import { assertWorkTree, gitCommonDir, readRepoIdentity } from "./repo.ts";
 import { readHunkIndex } from "./diff.ts";
+import { tempRoots } from "../test/temp-roots.ts";
 
-const roots: string[] = [];
-
-afterAll(() => {
-  for (const root of roots) {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+const roots = tempRoots();
 
 describe("linked git worktree", () => {
   it("indexes, names, and reads LFS from the worktree cwd", async () => {

@@ -2,35 +2,20 @@ import assert from "node:assert/strict";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, it } from "vite-plus/test";
-import { rmSync } from "node:fs";
+import { describe, it } from "vite-plus/test";
 import { readHunkIndex } from "../git/diff.ts";
 import { coverReview, coverageErrors, dirRefErrors, joinCoverage } from "./coverage.ts";
 import { cmdValidate } from "../cli/commands.ts";
 import { reviewFileBody, writeCoveringDocument } from "../test/covering-document.ts";
 import { createExampleRepo, SECRET_ADD, SECRET_DEL } from "../test/example-repo.ts";
 import type { DiffFile, LiveHunk, ReviewDocument, ReviewHunkRef } from "../schema/types.ts";
+import { tempRoots } from "../test/temp-roots.ts";
 
-const roots: string[] = [];
-
-afterAll(() => {
-  for (const root of roots) {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+const roots = tempRoots();
 
 describe("coverage join", () => {
   it("covers every live hunk under a directory ref", () => {
-    const at = (path: string): LiveHunk => ({
-      path,
-      oldStart: 0,
-      oldLines: 0,
-      newStart: 0,
-      newLines: 0,
-      header: "",
-      lines: [],
-      patch: "",
-    });
+    const at = (path: string) => hunk(path, 0, 0);
     const coverage = joinCoverage(
       {
         version: 1,
@@ -60,16 +45,7 @@ describe("coverage join", () => {
   });
 
   it("lets a path ref or a deeper directory ref take a file from a directory ref", () => {
-    const at = (path: string): LiveHunk => ({
-      path,
-      oldStart: 0,
-      oldLines: 0,
-      newStart: 0,
-      newLines: 0,
-      header: "",
-      lines: [],
-      patch: "",
-    });
+    const at = (path: string) => hunk(path, 0, 0);
     const groupWith = (id: string, hunkRefs: ReviewHunkRef[]) => ({
       id,
       title: id,

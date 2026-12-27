@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { afterAll, describe, it } from "vite-plus/test";
-import { rmSync } from "node:fs";
+import { describe, it } from "vite-plus/test";
 import { createExampleRepo } from "../test/example-repo.ts";
 import { git } from "./exec.ts";
 import {
@@ -12,14 +11,9 @@ import {
   readRepoIdentity,
   stripRemoteCredentials,
 } from "./repo.ts";
+import { tempRoots } from "../test/temp-roots.ts";
 
-const roots: string[] = [];
-
-afterAll(() => {
-  for (const root of roots) {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+const roots = tempRoots();
 
 describe("nameFromRemoteUrl", () => {
   it("reads the last path segment from https, ssh, and scp urls", () => {

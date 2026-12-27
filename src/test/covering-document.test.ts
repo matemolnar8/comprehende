@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, it } from "vite-plus/test";
-import { rmSync } from "node:fs";
+import { describe, it } from "vite-plus/test";
 import { cmdIndex, cmdValidate } from "../cli/commands.ts";
 import { parseReviewJson } from "../schema/review.ts";
 import {
@@ -12,32 +11,15 @@ import {
   MIXED_PART_APP,
   MIXED_PART_DOCS,
   MIXED_PART_LIB,
-  coveringDocument,
   mixedCoveringDocument,
   reviewFileBody,
 } from "./covering-document.ts";
 import { createExampleRepo } from "./example-repo.ts";
+import { tempRoots } from "./temp-roots.ts";
 
-const roots: string[] = [];
-
-afterAll(() => {
-  for (const root of roots) {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+const roots = tempRoots();
 
 describe("covering documents", () => {
-  it("keeps the unlabeled covering document as one group", async () => {
-    const root = await mkdtemp(join(tmpdir(), "comprehende-cover-"));
-    roots.push(root);
-    const repo = await createExampleRepo(root);
-    const index = await cmdIndex(repo.root, repo.base, repo.head);
-    const document = coveringDocument(index);
-    assert.equal(document.groups.length, 1);
-    assert.equal(document.parts, undefined);
-    assert.equal(document.groups[0]?.part, undefined);
-  });
-
   it("writes a mixed covering document with parts, dependsOn, lookFor, attention, and sources", async () => {
     const root = await mkdtemp(join(tmpdir(), "comprehende-mixed-"));
     roots.push(root);

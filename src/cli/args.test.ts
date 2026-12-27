@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
 import { readPackageVersion } from "../package-root.ts";
-import { COMMAND_FLAGS, commandUsage, parseArgv, DEFAULT_PORT, type CommandName } from "./args.ts";
+import { COMMAND_FLAGS, commandUsage, parseArgv, type CommandName } from "./args.ts";
 import { run } from "./main.ts";
 
 describe("parseArgv", () => {
@@ -192,7 +192,7 @@ describe("parseArgv", () => {
       command: "serve",
       cwd: process.cwd(),
       data: "r.json",
-      port: DEFAULT_PORT,
+      port: 4567,
       open: false,
     });
   });

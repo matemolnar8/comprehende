@@ -1,24 +1,18 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { rmSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { afterAll, describe, it } from "vite-plus/test";
+import { describe, it } from "vite-plus/test";
 import { initEmptyRepo } from "../test/init-repo.ts";
 import { readDiff } from "./diff.ts";
 import { git } from "./exec.ts";
 import { generatedPaths, hasGeneratedMarker } from "./blob.ts";
+import { tempRoots } from "../test/temp-roots.ts";
 
 const itPosix = it.skipIf(process.platform === "win32");
 
-const roots: string[] = [];
-
-afterAll(() => {
-  for (const root of roots) {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+const roots = tempRoots();
 
 describe("hasGeneratedMarker", () => {
   it("matches the markers codegen tools write", () => {

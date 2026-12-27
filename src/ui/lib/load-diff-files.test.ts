@@ -23,7 +23,7 @@ describe("load diff files", () => {
     );
     assert.notEqual(
       file.cacheKey,
-      toPierreFile(apiFile("old", "src/app.ts", "export const n = 1;\n")).cacheKey,
+      toPierreFile({ ...apiFile("old", "src/app.ts", ""), ref: "new-sha" }).cacheKey,
     );
     assert.notEqual(
       file.cacheKey,

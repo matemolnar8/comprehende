@@ -115,14 +115,14 @@ describe("command count helpers and validate error capping", () => {
     assert.equal(clipValidateError("  \n  "), undefined);
     const long = "e".repeat(VALIDATE_ERROR_MAX + 50);
     const clipped = clipValidateError(long);
-    assert.equal(clipped?.length, VALIDATE_ERROR_MAX);
+    assert.equal(clipped?.length, 400);
     assert.ok(clipped?.endsWith("..."));
 
     const list: string[] = [];
     for (let i = 0; i < MAX_VALIDATE_ERRORS + 3; i += 1) {
       pushValidateError(list, `error ${i}`);
     }
-    assert.equal(list.length, MAX_VALIDATE_ERRORS);
+    assert.equal(list.length, 5);
     assert.equal(
       firstValidateErrorLine("Exit code 1\nUnassigned hunks: a.ts@1+1"),
       "Unassigned hunks: a.ts@1+1",

@@ -95,7 +95,7 @@ const THEME_MODES = ["light", "dark"] as const;
 type ThemeMode = (typeof THEME_MODES)[number];
 
 /** Every text-on-surface pair rendered by the UI. */
-export const CONTRAST_PAIRS = [
+const CONTRAST_PAIRS = [
   { foreground: "foreground", background: "background" },
   { foreground: "foreground", background: "card" },
   { foreground: "card-foreground", background: "card" },

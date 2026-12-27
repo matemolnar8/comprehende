@@ -378,7 +378,7 @@ export const legacyLookForErrors = (doc: ReviewDocument) =>
         `groups id "${group.id}" has lookFor; write its one judgment call as attention, or drop it`,
     );
 
-export function reviewJsonSchema(): Record<string, unknown> {
+function reviewJsonSchema(): Record<string, unknown> {
   const { $schema, ...rest } = z.toJSONSchema(reviewDocumentObject, {
     override(ctx) {
       if (ctx.jsonSchema.maximum === Number.MAX_SAFE_INTEGER) delete ctx.jsonSchema.maximum;

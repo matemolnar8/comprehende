@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, it } from "vite-plus/test";
-import { rmSync } from "node:fs";
+import { describe, it } from "vite-plus/test";
 import { cmdIndex } from "../cli/commands.ts";
 import { refCoversPath } from "../schema/identity.ts";
 import { reviewFileBody, writeCoveringDocument } from "../test/covering-document.ts";
@@ -13,23 +12,9 @@ import type { ApiBlame } from "../api/types.ts";
 import { createExampleRepo, SECRET_ADD, SECRET_DEL } from "../test/example-repo.ts";
 import { git } from "../git/exec.ts";
 import { showFile } from "../git/blob.ts";
+import { trackServeFixture } from "../test/serve-fixture.ts";
 
-const roots: string[] = [];
-const servers: { close: (cb: (error?: Error) => void) => void }[] = [];
-
-afterAll(async () => {
-  await Promise.all(
-    servers.map(
-      (server) =>
-        new Promise<void>((resolve, reject) => {
-          server.close((error) => (error ? reject(error) : resolve()));
-        }),
-    ),
-  );
-  for (const root of roots) {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+const { roots, servers } = trackServeFixture();
 
 describe("serve API", () => {
   it("joins live git hunks and keeps patch text out of the review document", async () => {

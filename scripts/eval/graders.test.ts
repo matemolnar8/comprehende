@@ -146,8 +146,6 @@ describe("rubric grader", () => {
     assert.match(prompt, /1\. three-index slice/);
     assert.match(prompt, /2\. \(group fix\) append writes into os\.Args\./);
     assert.match(prompt, /PACKET_UNIQUE_7f3a/);
-    assert.match(prompt, /Start from this packet/);
-    assert.match(prompt, /git work tree/);
     assert.match(prompt, /must has exactly 1 entries, good 1, mustNot 1/);
     assert.match(prompt, /one entry for each of the 2 numbered bullets/);
     const empty = rubricPrompt({

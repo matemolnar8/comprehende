@@ -1,20 +1,15 @@
 import assert from "node:assert/strict";
-import { realpathSync, rmSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, it } from "vite-plus/test";
+import { describe, it } from "vite-plus/test";
 import { git } from "../src/git/exec.ts";
 import { initEmptyRepo } from "../src/test/init-repo.ts";
 import { mainCheckout } from "./setup-worktree.ts";
+import { tempRoots } from "../src/test/temp-roots.ts";
 
-const roots: string[] = [];
-
-afterAll(() => {
-  for (const root of roots) {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+const roots = tempRoots();
 
 describe("setup-worktree", () => {
   it("finds the main checkout from a linked worktree", async () => {

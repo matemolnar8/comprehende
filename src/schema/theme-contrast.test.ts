@@ -6,7 +6,6 @@ import { findPackageRoot } from "../package-root.ts";
 import {
   checkThemeContrast,
   compositeOver,
-  CONTRAST_PAIRS,
   contrastRatio,
   DEFAULT_THEME_COLORS,
   formatContrastFailure,
@@ -183,7 +182,6 @@ describe("styles.css built-in theme defaults", () => {
       }
     }
 
-    assert.equal(CONTRAST_PAIRS.length, 21);
     const report = checkThemeContrast({});
     assert.deepEqual(report.unchecked, []);
     assert.deepEqual(report.failures, []);

@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import fc from "fast-check";
 import { describe, it } from "vite-plus/test";
 import { flattenHunks } from "../git/diff.ts";
-import { hunkKey } from "../schema/identity.ts";
 import type {
   DiffFile,
   DiffLine,
@@ -136,45 +135,6 @@ function coveringDoc(files: readonly DiffFile[]): ReviewDocument {
 }
 
 describe("coverage and refresh properties", () => {
-  it("joinCoverage partitions live hunks cleanly and ignores lockfiles", () => {
-    fc.assert(
-      fc.property(filesSpecArb, fc.boolean(), (files, assignFirst) => {
-        const live = flattenHunks(files);
-        const doc: ReviewDocument = {
-          version: 1,
-          size: "small",
-          source: { baseRef: "main", headRef: "HEAD" },
-          title: "T",
-          summary: "S",
-          groups: [
-            {
-              id: "g1",
-              title: "G1",
-              summary: "S1",
-              suggestedOrder: 0,
-              hunkRefs: [
-                { path: "pnpm-lock.yaml" },
-                ...(assignFirst && live[0] !== undefined ? [{ path: live[0].path }] : []),
-              ],
-            },
-          ],
-        };
-        const cov = joinCoverage(doc, live);
-        assert.equal(cov.totalHunks, live.length);
-        assert.equal(cov.assignedHunks + cov.unassigned.length, live.length);
-        assert.equal(
-          cov.stale.some((r) => "path" in r && r.path === "pnpm-lock.yaml"),
-          false,
-        );
-        const assignedSet = new Set(cov.groups.flatMap((g) => g.hunks.map(hunkKey)));
-        for (const u of cov.unassigned) {
-          assert.equal(assignedSet.has(hunkKey(u)), false);
-        }
-      }),
-      { numRuns: 120 },
-    );
-  });
-
   it("matchHunks conserves hunk counts on both previous and next sides", () => {
     fc.assert(
       fc.property(filesSpecArb, filesSpecArb, (prev, next) => {

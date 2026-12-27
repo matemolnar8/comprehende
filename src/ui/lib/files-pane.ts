@@ -7,7 +7,7 @@ export const MIN_FILES_PX = 128;
 /** Keeps the group kicker and title readable while the file list expands. */
 export const MIN_BRIEF_PX = 96;
 /** Minimum draggable travel required before showing the resize handle. */
-export const MIN_RESIZE_RANGE_PX = 8;
+const MIN_RESIZE_RANGE_PX = 8;
 /** One ArrowUp / ArrowDown step as a fraction of the column height. */
 const FILES_PANE_KEY_STEP = 0.05;
 /** One PageUp / PageDown step as a fraction of the column height. */

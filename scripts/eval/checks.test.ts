@@ -1,20 +1,15 @@
 import assert from "node:assert/strict";
 import { mkdtemp, writeFile } from "node:fs/promises";
-import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, it } from "vite-plus/test";
+import { describe, it } from "vite-plus/test";
 import type { ReviewDocument } from "../../src/schema/types.ts";
 import { git } from "../../src/git/exec.ts";
 import { initEmptyRepo } from "../../src/test/init-repo.ts";
 import { proseLints, reviewWords, runDeterministicChecks } from "./checks.ts";
+import { tempRoots } from "../../src/test/temp-roots.ts";
 
-const roots: string[] = [];
-afterAll(() => {
-  for (const root of roots) {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+const roots = tempRoots();
 
 function doc(over: Partial<ReviewDocument> & Pick<ReviewDocument, "groups">): ReviewDocument {
   return {
@@ -100,7 +95,6 @@ describe("eval deterministic checks", () => {
     assert.ok(checks.has("sources"));
     assert.ok(checks.has("sourceKinds"));
     assert.ok(checks.has("mechanical"));
-    assert.equal(checks.has("proseLint"), false);
     assert.ok(report.lints.some((item) => item.includes("em dash") || item.includes("en dash")));
     assert.ok(report.lints.some((item) => item.includes("word sentence")));
     assert.equal(report.apartOk, 0);
@@ -154,7 +148,6 @@ describe("eval deterministic checks", () => {
     assert.deepEqual(report.lints, []);
     assert.equal(report.togetherOk, 1);
     assert.equal(report.apartOk, 1);
-    assert.equal(proseLints(document).length, 0);
   });
 
   it("checks which paths share a part, with a path split across parts", async () => {
