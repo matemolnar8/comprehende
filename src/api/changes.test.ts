@@ -54,6 +54,7 @@ describe("changesPayload", () => {
     const payload = changesPayload(before, after, {
       delta: { same, changed: [], reformat: [], added: [], removed: [] },
       groups: new Map(),
+      previousGroups: new Map(),
     });
     assert.deepEqual(payload.groups, []);
   });
@@ -85,6 +86,7 @@ describe("changesPayload", () => {
     const payload = changesPayload(before, after, {
       delta: { same, changed: [], reformat: [], added: [], removed: [] },
       groups: new Map(),
+      previousGroups: new Map(),
     });
     const outer = payload.groups.find((item) => item.id === "outer");
     assert.deepEqual(outer?.files, { added: [], removed: ["shots/linux/b.png"] });
@@ -128,6 +130,17 @@ describe("changesPayload", () => {
     assert.deepEqual(changes.text, { summary: { before: "What.", after: "What, now." } });
     assert.deepEqual(changes.lookFor, { added: ["New claim."], removed: [] });
     assert.deepEqual(changes.sources, { added: ["#2"], removed: ["#1"] });
+
+    const source = { id: "pr", kind: "pr", label: "#1" } as const;
+    const reworded = changesPayload(
+      document({ sources: [{ ...source, gist: "Adds a token." }] }),
+      document({ sources: [{ ...source, gist: "Adds a cookie." }] }),
+      undefined,
+    );
+    assert.deepEqual(reworded.sources, {
+      added: ["**#1** Adds a cookie."],
+      removed: ["**#1** Adds a token."],
+    });
     assert.equal(changes.hunks, undefined);
     assert.deepEqual(
       changes.groups.map((item) => [item.id, item.state]),
@@ -195,5 +208,57 @@ describe("changesPayload", () => {
       undefined,
     );
     assert.deepEqual(reordered.groups, []);
+  });
+
+  it("lists rewritten notes, file notes, captions, and stories", () => {
+    const review = (word: string) =>
+      document({
+        parts: [{ name: "auth", summary: `${word} story.` }],
+        groups: [
+          group("auth", {
+            focus: [
+              { path: "auth.ts", side: "new", start: 1, end: 2, caption: `${word} caption.` },
+            ],
+            notes: [{ path: "auth.ts", side: "new", line: 1, body: `${word} note.` }],
+            fileNotes: { "auth.ts": `${word} file note.` },
+          }),
+        ],
+      });
+    const changes = changesPayload(review("Old"), review("New"), undefined);
+    assert.deepEqual(changes.parts, {
+      added: ["**auth** New story."],
+      removed: ["**auth** Old story."],
+    });
+    const [auth] = changes.groups;
+    assert.deepEqual(auth?.focus, { added: ["New caption."], removed: ["Old caption."] });
+    assert.deepEqual(auth?.notes, { added: ["New note."], removed: ["Old note."] });
+    assert.deepEqual(auth?.fileNotes, {
+      added: ["`auth.ts` New file note."],
+      removed: ["`auth.ts` Old file note."],
+    });
+    assert.deepEqual(changesPayload(review("Old"), review("Old"), undefined).groups, []);
+  });
+
+  it("lists a kept group that only lost a hunk", () => {
+    const hunk = {
+      path: "auth.ts",
+      oldStart: 1,
+      oldLines: 1,
+      newStart: 1,
+      newLines: 1,
+      header: "",
+      lines: [],
+      patch: "",
+    };
+    const review = document({ groups: [group("auth"), group("calm")] });
+    const changes = changesPayload(review, review, {
+      delta: { same: [], changed: [], reformat: [], added: [], removed: [hunk] },
+      groups: new Map(),
+      previousGroups: new Map([["auth", [hunk]]]),
+    });
+    assert.deepEqual(
+      changes.groups.map((item) => [item.id, item.hunks]),
+      [["auth", { new: 0, changed: 0, reformat: 0, gone: 1 }]],
+    );
   });
 });

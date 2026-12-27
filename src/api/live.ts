@@ -1,6 +1,6 @@
 import { dirname, join } from "node:path";
 import { blobCacheKey, readBlob, resolveImageBlob, type BlobSpec } from "../git/blob.ts";
-import { filePatchFromGit, readDiff, readPathDiff, toHunkRef } from "../git/diff.ts";
+import { filePatchFromGit, flattenHunks, readDiff, readPathDiff, toHunkRef } from "../git/diff.ts";
 import { GitError } from "../git/exec.ts";
 import { blameFile, listCommits } from "../git/log.ts";
 import { gitCommonDir, pinRange, readRepoIdentity, type PinnedRange } from "../git/repo.ts";
@@ -8,6 +8,7 @@ import {
   commentPinErrors,
   coverReview,
   coverageErrors,
+  joinCoverage,
   staleCommentPins,
   type GroupCoverage,
   type ReviewCoverage,
@@ -33,6 +34,7 @@ import type {
   LiveHunk,
   ReviewDocument,
   ReviewGroup,
+  Source,
 } from "../schema/types.ts";
 import { AGENT_MD_MEDIA_TYPE, agentMd } from "./agent-md.ts";
 import { fenceInfos, imageTargets, isMarkdownPath, repositoryPath } from "./markdown.ts";
@@ -70,6 +72,8 @@ type CodeChanges = {
   delta: HunkDelta;
   /** Live hunks of each current group. */
   groups: ReadonlyMap<string, readonly LiveHunk[]>;
+  /** The hunks each previous group had in the previous commits. */
+  previousGroups: ReadonlyMap<string, readonly LiveHunk[]>;
 };
 
 export type ReviewContext = {
@@ -342,11 +346,14 @@ function serializeGroupFile(
   deferLockfile: boolean,
 ): ApiGroupFile {
   const isLockfile = isLockfilePath(file.path) && !file.binary && !file.image;
+  const [onlyHunk] = file.hunks;
+  const isBare = !file.image && !file.relocation && onlyHunk?.lines.length === 0;
 
   return {
     path: file.path,
     ...(file.oldPath ? { oldPath: file.oldPath } : {}),
     ...(file.relocation ? { relocation: file.relocation } : {}),
+    ...(isBare ? { bareChange: onlyHunk.header } : {}),
     ...(file.added !== undefined ? { added: file.added } : {}),
     ...(file.removed !== undefined ? { removed: file.removed } : {}),
     kind: file.image ? "image" : isLockfile ? "lockfile" : "text",
@@ -512,6 +519,9 @@ export function resourceBlobSpec(ctx: ReviewContext, resource: ApiResource): Blo
   }
 }
 
+const hunksByGroup = (coverage: ReviewCoverage) =>
+  new Map(coverage.groups.map((entry) => [entry.group.id, entry.hunks]));
+
 async function renderReviewResource(ctx: ReviewContext, review: ApiReview): Promise<JsonSnapshot> {
   if (!ctx.previous) return { encoding: "json", body: review };
 
@@ -525,7 +535,8 @@ async function renderReviewResource(ctx: ReviewContext, review: ApiReview): Prom
       );
       codeChanges = {
         delta: matchHunks(previousFiles, ctx.files),
-        groups: new Map(ctx.coverage.groups.map((entry) => [entry.group.id, entry.hunks])),
+        groups: hunksByGroup(ctx.coverage),
+        previousGroups: hunksByGroup(joinCoverage(ctx.previous, flattenHunks(previousFiles))),
       };
     } catch (error) {
       if (!(error instanceof GitError)) throw error;
@@ -638,7 +649,10 @@ export function listResources(ctx: ReviewContext): ApiResource[] {
       continue;
     }
 
-    if (isLockfilePath(file.path) && !file.binary) {
+    // The UI names a binary file and never opens it.
+    if (file.binary) continue;
+
+    if (isLockfilePath(file.path)) {
       resources.push({ kind: "patch", path: file.path });
     }
 
@@ -707,6 +721,34 @@ function diffStringLists(
   };
 }
 
+type NoteChanges = Pick<ApiGroupChange, "focus" | "notes" | "fileNotes">;
+
+const noNoteChanges = (): NoteChanges => ({
+  focus: emptyListChange(),
+  notes: emptyListChange(),
+  fileNotes: emptyListChange(),
+});
+
+const fileNoteTexts = (group: ReviewGroup) =>
+  Object.entries(group.fileNotes ?? {}).map(([path, note]) => `\`${path}\` ${note}`);
+
+const sourceText = ({ label, title, gist = title }: Source) =>
+  gist === undefined ? label : `**${label}** ${gist}`;
+const partText = (part: { name: string; summary: string }) => `**${part.name}** ${part.summary}`;
+
+/** Compares the text only: a note that moved with its line says the same. */
+const diffNotes = (before: ReviewGroup, after: ReviewGroup): NoteChanges => ({
+  focus: diffStringLists(
+    before.focus?.map((range) => range.caption),
+    after.focus?.map((range) => range.caption),
+  ),
+  notes: diffStringLists(
+    before.notes?.map((note) => note.body),
+    after.notes?.map((note) => note.body),
+  ),
+  fileNotes: diffStringLists(fileNoteTexts(before), fileNoteTexts(after)),
+});
+
 function diffTextFields(
   before: { title?: string; summary?: string; why?: string },
   after: { title?: string; summary?: string; why?: string },
@@ -774,12 +816,9 @@ function hasGroupChanged(change: ApiGroupChange): boolean {
   if (change.state === "added") return true;
   if (Object.keys(change.text).length > 0) return true;
   if (change.attention) return true;
-  if (change.questions.added.length > 0 || change.questions.removed.length > 0) return true;
-  if (change.files.added.length > 0 || change.files.removed.length > 0) return true;
-  if (change.hunks && change.hunks.new + change.hunks.changed + change.hunks.reformat > 0) {
-    return true;
-  }
-  return false;
+  const lists = [change.questions, change.focus, change.notes, change.fileNotes, change.files];
+  if (lists.some((list) => list.added.length > 0 || list.removed.length > 0)) return true;
+  return Object.values(change.hunks ?? {}).some((count) => count > 0);
 }
 
 /** Compare a review with the one it was refreshed from. Groups match by id. */
@@ -794,6 +833,7 @@ export function changesPayload(
         added: hunkKeySet(delta.added),
         changed: hunkKeySet(delta.changed.map((match) => match.next)),
         reformat: hunkKeySet(delta.reformat.map((match) => match.next)),
+        gone: hunkKeySet(delta.removed),
       }
     : undefined;
 
@@ -816,6 +856,9 @@ export function changesPayload(
             new: uniqueHunkKeys.filter((key) => hunkSets.added.has(key)).length,
             changed: uniqueHunkKeys.filter((key) => hunkSets.changed.has(key)).length,
             reformat: uniqueHunkKeys.filter((key) => hunkSets.reformat.has(key)).length,
+            gone: [...hunkKeySet(code?.previousGroups.get(group.id) ?? [])].filter((key) =>
+              hunkSets.gone.has(key),
+            ).length,
           }
         : undefined;
 
@@ -834,6 +877,7 @@ export function changesPayload(
       text: previousGroup ? diffTextFields(previousGroup, group) : {},
       ...(attention ? { attention } : {}),
       questions: diffStringLists(previousGroup?.questions, group.questions),
+      ...(previousGroup ? diffNotes(previousGroup, group) : noNoteChanges()),
       files,
       ...(hunks ? { hunks } : {}),
     };
@@ -849,29 +893,17 @@ export function changesPayload(
       title: group.title,
       text: {},
       questions: emptyListChange(),
+      ...noNoteChanges(),
       files: emptyListChange(),
     });
   }
-
-  const previousSources = new Map(
-    (previous.sources ?? []).map((source) => [source.id, source.label]),
-  );
-  const currentSources = new Map(
-    (current.sources ?? []).map((source) => [source.id, source.label]),
-  );
 
   return {
     since: { baseSha: previous.source.baseSha, headSha: previous.source.headSha },
     text: diffTextFields(previous, current),
     lookFor: diffStringLists(previous.lookFor, current.lookFor),
-    sources: {
-      added: [...currentSources]
-        .filter(([id]) => !previousSources.has(id))
-        .map(([, label]) => label),
-      removed: [...previousSources]
-        .filter(([id]) => !currentSources.has(id))
-        .map(([, label]) => label),
-    },
+    sources: diffStringLists(previous.sources?.map(sourceText), current.sources?.map(sourceText)),
+    parts: diffStringLists(previous.parts?.map(partText), current.parts?.map(partText)),
     groups,
     ...(delta
       ? {

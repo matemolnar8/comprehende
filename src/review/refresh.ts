@@ -53,9 +53,14 @@ type GroupRefresh = {
   empty: boolean;
 };
 
+/** What the refs of a group alone tell. Its hunks need the coverage of every group. */
+type RefChanges = Omit<GroupRefresh, "changed" | "reformatted" | "newHunks">;
+
 type RefreshResult = {
   document: ReviewDocument;
   previous: ReviewSource;
+  /** Every path of the previous diff, with the lockfiles and binaries that have no hunks. */
+  previousPaths: ReadonlySet<string>;
   delta: HunkDelta;
   groups: GroupRefresh[];
   unchanged: string[];
@@ -67,6 +72,8 @@ type RefreshContext = {
   commits: string[];
   /** Source ids whose comment pin no longer sits on a live line. */
   stalePins: string[];
+  /** Every path whose content differs between the previous head and the new one. */
+  editedSinceHead: ReadonlySet<string>;
 };
 
 /** A hunk keeps its identity across a push or rebase when its path and its changed lines are the same. */
@@ -157,9 +164,6 @@ type GroupRefreshLookups = {
   prevLive: readonly LiveHunk[];
   nextByKey: ReadonlyMap<string, LiveHunk>;
   nextByPath: ReadonlyMap<string, readonly LiveHunk[]>;
-  addedByPath: ReadonlyMap<string, readonly LiveHunk[]>;
-  changedByPath: ReadonlyMap<string, readonly LiveHunk[]>;
-  reformatByPath: ReadonlyMap<string, readonly LiveHunk[]>;
   carried: ReadonlyMap<string, CarriedHunk>;
   editedPaths: ReadonlySet<string>;
 };
@@ -180,14 +184,11 @@ function hasGroupChanges(change: GroupRefresh): boolean {
 function refreshGroup(
   group: ReviewGroup,
   lookups: GroupRefreshLookups,
-): { nextGroup: ReviewGroup; change: GroupRefresh } {
-  const change: GroupRefresh = {
+): { nextGroup: ReviewGroup; change: RefChanges } {
+  const change: RefChanges = {
     id: group.id,
     dropped: [],
     moved: 0,
-    changed: [],
-    reformatted: [],
-    newHunks: [],
     droppedAnchors: { focus: 0, notes: 0, fileNotes: 0 },
     empty: false,
   };
@@ -208,21 +209,8 @@ function refreshGroup(
     }
 
     if (!isLocatedHunkRef(ref)) {
-      const matchedPaths = [...lookups.nextByPath.keys()].filter((path) =>
-        refCoversPath(ref, path),
-      );
-      if (matchedPaths.length === 0) {
-        change.dropped.push(ref);
-        continue;
-      }
-      keepRef(ref);
-      for (const path of matchedPaths) {
-        change.changed.push(...(lookups.changedByPath.get(path) ?? []));
-        change.reformatted.push(...(lookups.reformatByPath.get(path) ?? []));
-        if (!isDirHunkRef(ref)) {
-          change.newHunks.push(...(lookups.addedByPath.get(path) ?? []));
-        }
-      }
+      if ([...lookups.nextByPath.keys()].some((path) => refCoversPath(ref, path))) keepRef(ref);
+      else change.dropped.push(ref);
       continue;
     }
 
@@ -235,8 +223,6 @@ function refreshGroup(
       }
       const nextRef = locatedRef(target.next);
       if (hunkKey(nextRef) !== key) change.moved++;
-      if (target.kind === "changed") change.changed.push(target.next);
-      else if (target.kind === "reformat") change.reformatted.push(target.next);
       keepRef(nextRef);
     } else if (lookups.nextByKey.has(key)) {
       keepRef(ref);
@@ -321,9 +307,6 @@ export function refreshDocument(
 
   const nextByKey = new Map(nextLive.map((hunk) => [hunkKey(hunk), hunk]));
   const nextByPath = groupByPath(nextLive);
-  const addedByPath = groupByPath(delta.added);
-  const changedByPath = groupByPath(delta.changed.map((match) => match.next));
-  const reformatByPath = groupByPath(delta.reformat.map((match) => match.next));
 
   const carried = new Map<string, CarriedHunk>([
     ...delta.same.map(
@@ -352,25 +335,33 @@ export function refreshDocument(
     prevLive,
     nextByKey,
     nextByPath,
-    addedByPath,
-    changedByPath,
-    reformatByPath,
     carried,
     editedPaths,
   };
 
-  const groups: GroupRefresh[] = [];
-  const unchanged: string[] = [];
-  const nextGroups = document.groups.map((group) => {
-    const { nextGroup, change } = refreshGroup(group, lookups);
-    if (hasGroupChanges(change)) groups.push(change);
-    else unchanged.push(group.id);
-    return nextGroup;
-  });
+  const refreshes = document.groups.map((group) => refreshGroup(group, lookups));
+  const nextGroups = refreshes.map(({ nextGroup }) => nextGroup);
 
   const refreshed: ReviewDocument = { ...document, source, groups: nextGroups };
   const coverage = joinCoverage(refreshed, nextLive);
   const addedKeys = new Set(delta.added.map(hunkKey));
+  const changedKeys = new Set(delta.changed.map((match) => hunkKey(match.next)));
+  const reformatKeys = new Set(delta.reformat.map((match) => hunkKey(match.next)));
+
+  // Coverage gives each hunk to its most specific ref once, so refs that overlap count it once.
+  const changes = refreshes.map(({ change }, index): GroupRefresh => {
+    const { hunks = [], dirHunks = [] } = coverage.groups[index] ?? {};
+    const within = (keys: ReadonlySet<string>) => hunks.filter((hunk) => keys.has(hunkKey(hunk)));
+    return {
+      ...change,
+      changed: within(changedKeys),
+      reformatted: within(reformatKeys),
+      newHunks: within(addedKeys).filter((hunk) => !dirHunks.includes(hunk)),
+    };
+  });
+  const groups = changes.filter(hasGroupChanges);
+  const unchanged = changes.filter((change) => !hasGroupChanges(change)).map(({ id }) => id);
+
   const uncoveredByKey = new Map<string, LiveHunk>();
   for (const hunk of coverage.unassigned) {
     uncoveredByKey.set(hunkKey(hunk), hunk);
@@ -382,18 +373,21 @@ export function refreshDocument(
     }
   }
   const uncovered = [...uncoveredByKey.values()];
-
-  if (uncovered.length === 0) {
-    return { document: refreshed, previous: document.source, delta, groups, unchanged };
-  }
-
-  const updateGroup = buildUpdateGroup(document, uncovered, nextByPath);
-  return {
-    document: { ...refreshed, groups: [...nextGroups, updateGroup] },
+  const result: RefreshResult = {
+    document: refreshed,
     previous: document.source,
+    previousPaths: new Set(previous.map((file) => file.path)),
     delta,
     groups,
     unchanged,
+  };
+
+  if (uncovered.length === 0) return result;
+
+  const updateGroup = buildUpdateGroup(document, uncovered, nextByPath);
+  return {
+    ...result,
+    document: { ...refreshed, groups: [...nextGroups, updateGroup] },
     update: { id: updateGroup.id, hunks: uncovered },
   };
 }
@@ -460,15 +454,8 @@ export function formatRefresh(
   context: RefreshContext,
   budget = BATCH_CHARS,
 ): string {
-  const { previous, document, delta } = result;
+  const { previous, previousPaths, document, delta } = result;
   const { source } = document;
-
-  const prevPaths = new Set([
-    ...delta.same.map((match) => match.previous.path),
-    ...delta.changed.map((match) => match.previous.path),
-    ...delta.reformat.map((match) => match.previous.path),
-    ...delta.removed.map((hunk) => hunk.path),
-  ]);
 
   const addedByPath = groupByPath(delta.added);
   const changedByPath = groupByPath([
@@ -478,14 +465,24 @@ export function formatRefresh(
   const removedByPath = groupByPath(delta.removed);
 
   const digests = buildDigest(next).files;
-  const gonePaths = [...removedByPath.keys()].filter(
-    (path) => !digests.some((file) => file.path === path),
-  );
+  const nextPaths = new Set(next.map((file) => file.path));
+  const gonePaths = [...previousPaths].filter((path) => !nextPaths.has(path));
   const changedFiles = digests.filter(
     (file) =>
       addedByPath.has(file.path) || changedByPath.has(file.path) || removedByPath.has(file.path),
   );
-  const freshFiles = changedFiles.filter((file) => !prevPaths.has(file.path));
+  const freshFiles = changedFiles.filter((file) => !previousPaths.has(file.path));
+  // Lockfiles and binaries have no hunks to match, so only their content tells an edit.
+  const hunkless = next.filter((file) => flattenHunks([file]).length === 0);
+  const freshHunkless = hunkless.filter((file) => !previousPaths.has(file.path));
+  const editedHunkless = hunkless.filter(
+    (file) => previousPaths.has(file.path) && context.editedSinceHead.has(file.path),
+  );
+  const listedHunkless = [...freshHunkless, ...editedHunkless];
+  const sameCount = digests.filter(
+    (file) =>
+      !changedFiles.includes(file) && !listedHunkless.some((listed) => listed.path === file.path),
+  ).length;
 
   const rangeLabelText = source.range ?? `${source.baseRef}...${source.headRef}`;
   const baseStatus =
@@ -494,7 +491,7 @@ export function formatRefresh(
       : `base ${shaTransition(previous.baseSha, source.baseSha)}`;
   const header = [
     `# Refresh ${rangeLabelText} — head ${shaTransition(previous.headSha, source.headSha)} · ${baseStatus}`,
-    `# ${countLabel(changedFiles.length - freshFiles.length, "file")} changed · ${freshFiles.length} new · ${gonePaths.length} gone · ${digests.length - changedFiles.length} same`,
+    `# ${countLabel(changedFiles.length - freshFiles.length + editedHunkless.length, "file")} changed · ${freshFiles.length + freshHunkless.length} new · ${gonePaths.length} gone · ${sameCount} same`,
   ];
 
   const lines: string[] = [];
@@ -510,7 +507,7 @@ export function formatRefresh(
   const changedKeys = new Set(delta.changed.map((match) => hunkKey(match.next)));
   const reformatKeys = new Set(delta.reformat.map((match) => hunkKey(match.next)));
 
-  if (changedFiles.length > 0 || gonePaths.length > 0) lines.push("Files:");
+  if (changedFiles.length + gonePaths.length + listedHunkless.length > 0) lines.push("Files:");
 
   for (const file of changedFiles) {
     const digestKey = (hunk: { oldStart: number; newStart: number }) =>
@@ -530,7 +527,7 @@ export function formatRefresh(
     const groupIds = coverage.groups
       .filter((entry) => entry.hunks.some((hunk) => hunk.path === file.path))
       .map((entry) => entry.group.id);
-    const isNewFile = !prevPaths.has(file.path);
+    const isNewFile = !previousPaths.has(file.path);
 
     const fileParts = [
       `- ${file.path}`,
@@ -547,6 +544,11 @@ export function formatRefresh(
       groupIds.length > 0 ? `in ${groupIds.join(", ")}` : undefined,
     ];
     lines.push(fileParts.filter(Boolean).join(" · "));
+  }
+
+  for (const file of listedHunkless) {
+    const kind = isLockfilePath(file.path) ? "lockfile" : "binary";
+    lines.push(`- ${file.path} · ${kind} ${previousPaths.has(file.path) ? "changed" : "new"}`);
   }
 
   for (const path of gonePaths) {

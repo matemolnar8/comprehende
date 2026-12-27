@@ -1,9 +1,12 @@
 import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import {
+  findDiffFile,
   hunkIndexFromFiles,
+  readChangedPaths,
   readDiff,
   readHunkIndex,
+  readNameStatus,
   readPathDiff,
   resolveSource,
 } from "../git/diff.ts";
@@ -167,10 +170,6 @@ function parseShowTarget(target: ShowTarget) {
   return { raw: target.ref, parsed };
 }
 
-function targetPathKey(path: string, oldPath?: string): string {
-  return `${path}\0${oldPath ?? ""}`;
-}
-
 /**
  * Full patch for one or more files or hunks in order, with old and new line numbers. The detail
  * behind a digest line. `batch` prints one batch of the files a reviewer reads, sized to fit one
@@ -192,38 +191,35 @@ export async function cmdShow(
   const parsedTargets = request.targets.map(parseShowTarget);
   const [baseSha, headSha] = await resolveCommitPair(cwd, baseRef, headRef);
 
-  const uniquePaths = new Map<string, { path: string; oldPath?: string }>();
-  for (const { parsed } of parsedTargets) {
-    const oldPath = parsed.kind === "hunk" ? parsed.oldPath : undefined;
-    const key = targetPathKey(parsed.path, oldPath);
-    if (!uniquePaths.has(key)) {
-      uniquePaths.set(key, oldPath ? { path: parsed.path, oldPath } : { path: parsed.path });
-    }
-  }
+  // Reading one path alone turns a rename into a full add, so take its old path from the range.
+  const changed = await readNameStatus(cwd, baseSha, headSha);
+  const targets = parsedTargets.map(({ raw, parsed }) => {
+    const entry = findDiffFile(changed, parsed.path);
+    if (!entry) throw new Error(`no diff for path: ${parsed.path}`);
+    return { raw, parsed, entry };
+  });
 
-  const entries = [...uniquePaths.entries()];
-  const filesByKey = new Map<string, DiffFile | undefined>();
+  const entries = [...new Set(targets.map((target) => target.entry))];
+  const files = new Map<(typeof entries)[number], DiffFile | undefined>();
   let nextIndex = 0;
 
   async function worker(): Promise<void> {
     while (nextIndex < entries.length) {
       const entry = entries[nextIndex++];
       if (!entry) break;
-      const [key, target] = entry;
-      const diffFile = await readPathDiff(cwd, baseSha, headSha, target.path, target.oldPath, {
+      const diffFile = await readPathDiff(cwd, baseSha, headSha, entry.path, entry.oldPath, {
         moved: false,
       });
-      filesByKey.set(key, diffFile);
+      files.set(entry, diffFile);
     }
   }
 
   const workerCount = Math.min(MAX_SHOW_CONCURRENCY, entries.length);
   await Promise.all(Array.from({ length: workerCount }, worker));
 
-  return parsedTargets
-    .map(({ raw, parsed }) => {
-      const oldPath = parsed.kind === "hunk" ? parsed.oldPath : undefined;
-      const file = filesByKey.get(targetPathKey(parsed.path, oldPath));
+  return targets
+    .map(({ raw, parsed, entry }) => {
+      const file = files.get(entry);
       if (!file) throw new Error(`no diff for path: ${parsed.path}`);
 
       if (parsed.kind === "file") return numberedPatch(file, file.hunks);
@@ -451,11 +447,16 @@ export async function cmdRefresh(
   ]);
   const result = refreshDocument(document, previousFiles, nextFiles, source);
 
-  const [commits, stalePinEntries] = await Promise.all([
+  const [commits, editedPaths, stalePinEntries] = await Promise.all([
     listNewSubjects(cwd, previous.headSha, baseSha, headSha),
+    readChangedPaths(cwd, `${previous.headSha}..${headSha}`),
     staleCommentPins(cwd, result.document, { baseSha, headSha }),
   ]);
-  const stalePins = stalePinEntries.map((pin) => pin.id);
+  const context = {
+    commits,
+    stalePins: stalePinEntries.map((pin) => pin.id),
+    editedSinceHead: new Set(editedPaths),
+  };
 
   const previousFileName = `${basename(dataPath, ".json")}.${shortSha(previous.headSha)}.json`;
   await copyFile(dataPath, join(dirname(dataPath), previousFileName));
@@ -467,7 +468,7 @@ export async function cmdRefresh(
   const budget = options?.budget ?? Math.max(0, BATCH_CHARS - reviewFileBody(refreshed).length);
   return {
     document: refreshed,
-    report: formatRefresh(result, nextFiles, { commits, stalePins }, budget),
+    report: formatRefresh(result, nextFiles, context, budget),
     changed: true,
   };
 }

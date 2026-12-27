@@ -42,7 +42,7 @@ import {
   type FilesPaneBounds,
 } from "../lib/files-pane.ts";
 import { fileIndexAtHunk, IMAGE_STATUS, IMAGE_TONE_CLASS } from "../lib/group-files.ts";
-import { isPureRelocation, relocationWord } from "../lib/relocation.ts";
+import { isHeaderOnly, relocationWord } from "../lib/relocation.ts";
 import { useReview } from "../lib/review-ctx.tsx";
 import { useScrollEdges } from "../lib/scroll-edges.ts";
 import { cn } from "../lib/utils.ts";
@@ -586,7 +586,10 @@ function FileRows({
                             : null}
                         </span>
                       ) : null}
-                      {isPureRelocation(file) || file.kind === "image" ? null : (
+                      {file.bareChange !== undefined ? (
+                        <span className="text-muted-foreground">{file.bareChange}</span>
+                      ) : null}
+                      {isHeaderOnly(file) ? null : (
                         <DiffStat removed={file.removed} added={file.added} />
                       )}
                     </span>

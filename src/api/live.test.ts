@@ -573,5 +573,6 @@ describe("listResources", () => {
     assert.deepEqual(blamePaths, ["src/app.ts"]);
     assert.ok(resources.some((r) => r.kind === "patch" && r.path === "pnpm-lock.yaml"));
     assert.ok(resources.some((r) => r.kind === "file" && r.path === "lib/moved.ts"));
+    assert.ok(!resources.some((r) => "path" in r && r.path === "assets/data.bin"));
   });
 });

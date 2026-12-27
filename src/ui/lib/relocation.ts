@@ -16,17 +16,9 @@ export function relocationWord(file: {
     : "Renamed";
 }
 
-/** A rename or copy with no added or removed lines. The header is the whole change. */
-export function isPureRelocation(file: {
-  kind: string;
-  added: number;
-  removed: number;
-  relocation?: Relocation;
-}): boolean {
-  return (
-    file.kind === "text" && file.relocation !== undefined && file.added === 0 && file.removed === 0
-  );
-}
+/** A pure rename or copy, an empty file, or a mode change: the file header is the whole change. */
+export const isHeaderOnly = (file: { kind: string; added: number; removed: number }) =>
+  file.kind === "text" && file.added === 0 && file.removed === 0;
 
 export type MovedMark = {
   side: "old" | "new";

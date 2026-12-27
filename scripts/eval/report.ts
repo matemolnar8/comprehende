@@ -6,7 +6,41 @@ import {
   type ItemVerdict,
   type RubricResult,
 } from "./graders.ts";
-import { caseFailed, caseKey, formatCaseLine, type CaseResult, type RunSummary } from "./result.ts";
+import {
+  caseFailed,
+  caseKey,
+  formatCaseLine,
+  trialLost,
+  type CaseResult,
+  type RunSummary,
+} from "./result.ts";
+
+const STATUS_MARKS = { ok: "ok", fail: "FAIL", lost: "lost" } as const;
+type CaseStatus = keyof typeof STATUS_MARKS;
+
+/** A lost trial measured nothing, so it is neither a pass nor a failure. */
+function caseStatus(result: CaseResult): CaseStatus {
+  if (trialLost(result)) return "lost";
+  return caseFailed(result) ? "fail" : "ok";
+}
+
+const statusMark = (status: CaseStatus) =>
+  `<span class="mark ${status}">${STATUS_MARKS[status]}</span>`;
+
+function headlineText(cases: readonly CaseResult[]): string {
+  const count = (status: CaseStatus) => cases.filter((item) => caseStatus(item) === status).length;
+  const total = cases.length;
+  const unit = cases.some((item) => item.trial !== undefined) ? "trial" : "case";
+  const noun = total === 1 ? unit : `${unit}s`;
+  const failed = count("fail");
+  const lost = count("lost");
+  if (failed === 0 && lost === 0) return `All ${total} ${noun} passed deterministic checks.`;
+  const verdict =
+    failed === 0
+      ? `${count("ok")} of ${total} ${noun} passed deterministic checks.`
+      : `${failed} of ${total} ${noun} failed deterministic checks.`;
+  return lost === 0 ? verdict : `${verdict} ${lost} lost.`;
+}
 
 export async function writeEvalReport(runDir: string, summary: RunSummary): Promise<string> {
   const path = join(runDir, "index.html");
@@ -15,12 +49,6 @@ export async function writeEvalReport(runDir: string, summary: RunSummary): Prom
 }
 
 export function evalReportHtml(summary: RunSummary): string {
-  const failed = summary.cases.filter((item) => caseFailed(item)).length;
-  const total = summary.cases.length;
-  const headline =
-    failed === 0
-      ? `All ${total} ${total === 1 ? "case" : "cases"} passed deterministic checks.`
-      : `${failed} of ${total} ${total === 1 ? "case" : "cases"} failed deterministic checks.`;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -37,6 +65,7 @@ export function evalReportHtml(summary: RunSummary): string {
   --card: #ffffff;
   --ok: #1a7f37;
   --fail: #cf222e;
+  --lost: #9a6700;
   --mono: ui-monospace, "IBM Plex Mono", "SF Mono", Menlo, monospace;
   --sans: ui-sans-serif, "IBM Plex Sans", system-ui, sans-serif;
 }
@@ -77,9 +106,11 @@ nav a { color: inherit; }
   margin: 0 0 1rem;
 }
 .case.fail { border-left-color: var(--fail); }
+.case.lost { border-left-color: var(--lost); }
 .mark { font-family: var(--mono); font-size: 0.78rem; font-weight: 600; }
 .mark.ok { color: var(--ok); }
 .mark.fail { color: var(--fail); }
+.mark.lost { color: var(--lost); }
 .line { white-space: pre-wrap; margin: 0.35rem 0 0.75rem; color: var(--muted); }
 ul { margin: 0; padding: 0 0 0 1.1rem; }
 li { margin: 0.2rem 0; }
@@ -103,13 +134,12 @@ li { margin: 0.2rem 0; }
   } · skill ${escapeHtml(summary.skillTree.slice(0, 7))}${
     summary.skill === undefined ? "" : ` from ${escapeHtml(summary.skill)}`
   }</p>
-<p class="headline">${escapeHtml(headline)}</p>
+<p class="headline">${escapeHtml(headlineText(summary.cases))}</p>
 <nav>
 ${summary.cases
   .map((item) => {
-    const fail = caseFailed(item);
     const key = escapeHtml(caseKey(item));
-    return `<a href="#${key}"><span class="mark ${fail ? "fail" : "ok"}">${fail ? "FAIL" : "ok"}</span> ${key}</a>`;
+    return `<a href="#${key}">${statusMark(caseStatus(item))} ${key}</a>`;
   })
   .join("\n")}
 </nav>
@@ -121,11 +151,11 @@ ${summary.cases.map((item) => caseHtml(item)).join("\n")}
 }
 
 function caseHtml(result: CaseResult): string {
-  const fail = caseFailed(result);
+  const status = caseStatus(result);
   const key = escapeHtml(caseKey(result));
   const parts: string[] = [
-    `<section class="${fail ? "case fail" : "case"}" id="${key}">`,
-    `<h2>${key} <span class="mark ${fail ? "fail" : "ok"}">${fail ? "FAIL" : "ok"}</span></h2>`,
+    `<section class="case ${status}" id="${key}">`,
+    `<h2>${key} ${statusMark(status)}</h2>`,
     `<p class="line">${escapeHtml(formatCaseLine(result))}</p>`,
   ];
   if (result.producerError !== undefined) {

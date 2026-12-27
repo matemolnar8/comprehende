@@ -192,7 +192,7 @@ function GroupAsideBrief({
   selectionKind: string | undefined;
 }) {
   if (group !== null) {
-    return <GroupBrief group={group} />;
+    return <GroupBrief key={group.id} group={group} />;
   }
   if (selectionKind === REVIEW_BUCKETS.lockfiles) {
     return (

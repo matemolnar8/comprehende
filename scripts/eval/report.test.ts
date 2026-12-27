@@ -221,5 +221,8 @@ describe("repeated runs", () => {
     });
     assert.match(html, /href="\.\/comprehende-57\.t1\/site\/index\.html"/);
     assert.match(html, /id="comprehende-57\.t2"/);
+    assert.match(html, /1 of 5 trials failed deterministic checks\. 1 lost\./);
+    assert.match(html, /<section class="case lost" id="comprehende-57\.t4">/);
+    assert.match(html, /<span class="mark lost">lost<\/span> comprehende-57\.t4<\/a>/);
   });
 });

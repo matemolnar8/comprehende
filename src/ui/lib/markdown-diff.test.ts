@@ -177,6 +177,21 @@ describe("markdownUnits", () => {
     );
   });
 
+  it("shows a footnote definition and ties it to its reference by label", () => {
+    const units = markdownUnits(
+      ["One[^a].", "", "Two[^b].", "", "[^a]: First note.", "[^b]: Second note."].join("\n"),
+    );
+    assert.deepEqual(
+      units.map((unit) => [text(unit.nodes), unit.silent === true]),
+      [
+        ["Onea.", false],
+        ["Twob.", false],
+        ["a First note.", false],
+        ["b Second note.", false],
+      ],
+    );
+  });
+
   it("keeps the text, language, and first content line of a code block", () => {
     const units = markdownUnits(
       [

@@ -55,6 +55,7 @@ describe("agentMd", () => {
     assert.ok(prompt.includes("src/auth/session.ts@1+1"));
     assert.ok(prompt.includes("src/util.ts -> src/helpers.ts@4+4"));
     assert.ok(prompt.includes("assets/dot.png"));
+    assert.doesNotMatch(prompt, /@@/, "refs name start lines and whole files, not @@ ranges");
     assert.ok(prompt.includes("Attention (contract):\nThrows when httpOnly is false."));
     assert.ok(
       prompt.includes("Questions:\n- Why does the helper throw instead of forcing `httpOnly`?"),

@@ -13,7 +13,9 @@ import { extname, join } from "node:path";
 import { expect, test as baseTest, type Locator, type Page } from "@playwright/test";
 import { buildExampleFixture } from "../scripts/build-fixture.ts";
 import { exportStaticSite } from "../src/api/snapshot.ts";
+import type { ApiReview } from "../src/api/types.ts";
 import { cmdIndex, cmdRefresh } from "../src/cli/commands.ts";
+import { git } from "../src/git/exec.ts";
 import { startServer } from "../src/server/http.ts";
 import { FILES_PANE_RATIO_KEY, MIN_BRIEF_PX } from "../src/ui/lib/files-pane.ts";
 import {
@@ -694,6 +696,38 @@ test("the image slider never shows head pixels on the base side", async ({ page 
     [0.25, 0.5, base],
     [0.75, 0.5, head],
   ]);
+});
+
+test("the slider shows the image that loads when the other side is missing", async ({ page }) => {
+  // A clone often lacks the Git LFS object of the base image.
+  await page.route("**/api/images/old/images/wider.png", (route) =>
+    route.fulfill({ contentType: "image/png", body: "" }),
+  );
+  await open(page, group(MIXED_GROUP_IMAGES));
+  await page.getByRole("button", { name: "Slider" }).first().click();
+  const card = imageCard(page, "images/wider.png");
+  await card.scrollIntoViewIfNeeded();
+  await expect(card.getByAltText("Head")).toBeVisible();
+  await expect(card.getByText("Image missing")).toBeVisible();
+  await expect(imageCard(page, "images/smaller.png").getByRole("slider")).toBeAttached();
+});
+
+test("questions opened in one group stay closed in the next one on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route("**/api/review.json", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as ApiReview;
+    for (const item of body.groups) item.questions = [`Why ${item.id}?`];
+    await route.fulfill({ response, json: body });
+  });
+  await open(page, group(MIXED_GROUP_APP));
+  await page.getByRole("button", { name: "Questions" }).click();
+  await expect(page.getByText(`Why ${MIXED_GROUP_APP}?`)).toBeVisible();
+  await page.evaluate((hash) => (location.hash = hash), group(MIXED_GROUP_IMAGES));
+  await expect(page.getByRole("button", { name: "Questions" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
 });
 
 test("focus ranges open on an added and on a deleted file", async ({ page }) => {
@@ -1676,3 +1710,69 @@ async function expectPixels(card: Locator, checks: readonly PixelCheck[]): Promi
 function near(a: Rgb, b: Rgb): boolean {
   return a.every((value, i) => Math.abs(value - (b[i] ?? 0)) <= 16);
 }
+
+test("symlinks, bare files, footnotes, and rewritten notes all show", async ({ page }) => {
+  const dir = await mkdtemp(join(tmpdir(), "comprehende-bare-"));
+  const root = join(dir, "repo");
+  const dataPath = join(dir, "review.json");
+  let server: Awaited<ReturnType<typeof startServer>> | undefined;
+  try {
+    await initEmptyRepo(root);
+    await writeRepoFiles(root, {
+      "GUIDE.txt": "first old line\nsecond old line\n",
+      "notes.md": "Text.\n",
+      "run.sh": "echo run\n",
+    });
+    const base = await commitRepo(root, "Base");
+    await writeRepoFiles(root, {
+      "marker.txt": "",
+      "notes.md": "Text[^why].\n\n[^why]: The reason.\n",
+      "target.txt": "notes.md",
+    });
+    const target = (await git(root, ["hash-object", "-w", "target.txt"])).trim();
+    await git(root, ["add", "marker.txt", "notes.md"]);
+    await git(root, ["update-index", "--chmod=+x", "run.sh"]);
+    await git(root, ["update-index", "--cacheinfo", `120000,${target},GUIDE.txt`]);
+    await git(root, ["commit", "-m", "Head"]);
+    const head = (await git(root, ["rev-parse", "HEAD"])).trim();
+
+    await writeCoveringDocument(dataPath, await cmdIndex(root, base, head));
+    const review = JSON.parse(await readFile(dataPath, "utf8")) as {
+      groups: { id: string }[];
+    };
+    const withNote = (note: string) => ({
+      ...review,
+      groups: review.groups.map((item) => ({ ...item, fileNotes: { "run.sh": note } })),
+    });
+    await writeFile(join(dir, "old.json"), JSON.stringify(withNote("Old file note.")));
+    await writeFile(
+      dataPath,
+      JSON.stringify({ ...withNote("New file note."), previous: "old.json" }),
+    );
+
+    server = await startServer({ cwd: root, dataPath, port: 0 });
+    const card = (name: string) => page.locator("article").filter({ hasText: name });
+    await page.goto(`${server.url}/${group(review.groups[0]!.id)}`);
+    await page.locator('main[aria-busy="false"]').waitFor();
+    await expect(card("GUIDE.txt")).toHaveCount(1);
+    await expect(card("GUIDE.txt").getByText("second old line")).toBeVisible();
+    await expect(card("GUIDE.txt").getByText("notes.md")).toBeVisible();
+    await expect(card("marker.txt")).toContainText("Added empty file");
+    await expect(card("run.sh")).toContainText("Mode 100644 → 100755");
+    await expect(card("notes.md").getByText("The reason.")).toBeVisible();
+
+    await page.goto(`${server.url}/#changes`);
+    await expect(page.getByText("New file note.")).toBeVisible();
+    await expect(page.getByText("Old file note.")).toBeVisible();
+    await expect(page.getByText("The review text is the same.")).toHaveCount(0);
+  } finally {
+    if (server !== undefined) {
+      const running = server;
+      await new Promise<void>((resolve, reject) => {
+        running.server.close((error) => (error ? reject(error) : resolve()));
+        running.server.closeAllConnections();
+      });
+    }
+    await rm(dir, { recursive: true, force: true });
+  }
+});

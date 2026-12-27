@@ -46,6 +46,8 @@ export type ApiGroupFile = {
   status: FileStatus;
   patch: string;
   relocation?: Relocation;
+  /** What changed in a file with no changed lines, such as "Added empty file" or "Mode 100644 → 100755". */
+  bareChange?: string;
   added?: number;
   removed?: number;
   /** False when this group holds only some of the file's live hunks. Pierre cannot hydrate those against the full blobs. */
@@ -95,11 +97,12 @@ export type ApiAttentionChange =
   | { before: Attention | null; after: Attention }
   | { before: Attention; after: null };
 
-/** Live hunks, counted the way refresh tags them. */
+/** Hunks, counted the way refresh tags them. */
 export type ApiHunkCounts = {
   new: number;
   changed: number;
   reformat: number;
+  gone: number;
 };
 
 export type ApiGroupChange = {
@@ -109,6 +112,12 @@ export type ApiGroupChange = {
   text: ApiTextChanges;
   attention?: ApiAttentionChange;
   questions: ApiListChange;
+  /** Captions of the focus ranges. */
+  focus: ApiListChange;
+  /** Text of the line notes. */
+  notes: ApiListChange;
+  /** Each as Markdown: the path in code, then the note. */
+  fileNotes: ApiListChange;
   files: ApiListChange;
   /** Missing when git no longer has the previous commits. */
   hunks?: ApiHunkCounts;
@@ -121,10 +130,12 @@ export type ApiChanges = {
   lookFor: ApiListChange;
   /** Source labels. */
   sources: ApiListChange;
+  /** Each as Markdown: the story name in bold, then its summary. */
+  parts: ApiListChange;
   /** Groups that changed, in reading order; removed groups last. */
   groups: ApiGroupChange[];
   /** Missing when git no longer has the previous commits. */
-  hunks?: ApiHunkCounts & { gone: number };
+  hunks?: ApiHunkCounts;
 };
 
 export type ApiFile = {

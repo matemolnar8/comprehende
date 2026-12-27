@@ -9,6 +9,7 @@ export type GroupFile = {
   status: FileStatus;
   patch: string;
   relocation?: Relocation;
+  bareChange?: string;
   added: number;
   removed: number;
   hunkCount: number;
@@ -48,6 +49,7 @@ export function filesFromPayload(files: ApiGroupFile[]): GroupFile[] {
       hunks: file.hunks,
       ...(file.oldPath !== undefined ? { oldPath: file.oldPath } : {}),
       ...(file.relocation !== undefined ? { relocation: file.relocation } : {}),
+      ...(file.bareChange !== undefined ? { bareChange: file.bareChange } : {}),
     };
     firstIndex += hunkCount;
     return next;

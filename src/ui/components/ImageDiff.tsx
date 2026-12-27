@@ -177,7 +177,9 @@ export function ImageDiff({
   const priority = useViewportPriority(hostRef);
   const oldImage = sideOf(oldUrl, useImage(oldUrl, priority));
   const newImage = sideOf(newUrl, useImage(newUrl, priority));
-  const mode = useSharedMode();
+  const sharedMode = useSharedMode();
+  // Slider and pixel diff need both images. With one missing, side by side still shows the other.
+  const mode = oldImage.error || newImage.error ? "side-by-side" : sharedMode;
   const zoom = useSharedZoom();
   const firstImageSize = useFirstImageSize();
   const [wipe, setWipe] = useState(50);
@@ -264,7 +266,7 @@ export function ImageDiff({
                   onWipe={setWipe}
                 />
               ) : null}
-              {mode === "diff" && both && !oldImage.error && !newImage.error ? (
+              {mode === "diff" && both ? (
                 <PixelStage
                   oldImage={oldImage.loaded}
                   newImage={newImage.loaded}

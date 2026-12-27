@@ -834,8 +834,10 @@ describe("hunk-meta", () => {
         "export function createInvitation() {",
         "const x = 1",
         "export type Id = string",
+        "export default async function Page() {",
+        "export default function () {",
       ]),
-      ["createInvitation", "Id"],
+      ["createInvitation", "Id", "Page"],
     );
   });
 });

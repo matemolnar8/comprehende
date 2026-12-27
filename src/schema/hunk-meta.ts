@@ -23,7 +23,7 @@ export const bucketShowsFileCount = (stat: DiffBucketStat) =>
   stat.bucket === "mechanical" || (stat.added === 0 && stat.removed === 0);
 
 const SYMBOL_DECLARATION_RE =
-  /^(?:export\s+)?(?:async\s+)?(?:function|class|type|interface|enum)\s+([A-Za-z_]\w*)/;
+  /^(?:export\s+(?:default\s+)?)?(?:async\s+)?(?:function|class|type|interface|enum)\s+([A-Za-z_]\w*)/;
 
 export function addedSymbols(lines: string[]): string[] {
   const symbols = new Set<string>();

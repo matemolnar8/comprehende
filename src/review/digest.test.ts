@@ -550,7 +550,7 @@ describe("buildDigest", () => {
       { bucket: "code", files: 1, added: 2, removed: 1 },
       { bucket: "tests", files: 1, added: 2, removed: 0 },
       { bucket: "docs", files: 1, added: 1, removed: 0 },
-      { bucket: "mechanical", files: 4, added: 1, removed: 2 },
+      { bucket: "mechanical", files: 4, added: 401, removed: 202 },
     ]);
     assert.equal(
       formatBucketStats(buckets),
@@ -562,6 +562,7 @@ describe("buildDigest", () => {
       text,
       /^buckets: Code \+2\/-1 · Tests \+2\/-0 · Docs \+1\/-0 · Mechanical 4 files$/m,
     );
+    assert.match(text, /^- pnpm-lock\.yaml · modified \+400\/-200 · lockfile$/m);
   });
 
   it("omits zero buckets and falls back to file count when a bucket has no line deltas", () => {

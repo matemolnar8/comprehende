@@ -94,7 +94,7 @@ export function nameFromRemoteUrl(url: string): string | null {
 /** Drop userinfo from an http(s) remote so a copied prompt never carries a token. */
 export function stripRemoteCredentials(url: string): string {
   const trimmed = url.trim();
-  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)) return trimmed;
+  if (!/^https?:\/\//i.test(trimmed)) return trimmed;
 
   try {
     const parsed = new URL(trimmed);
