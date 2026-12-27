@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, it } from "vite-plus/test";
@@ -17,6 +17,7 @@ import {
   MIXED_GROUP_DOCS,
   mixedCoveringDocument,
   reviewFileBody,
+  writeCoveringDocument,
 } from "../test/covering-document.ts";
 import { createExampleRepo } from "../test/example-repo.ts";
 import { coverReview } from "./coverage.ts";
@@ -396,8 +397,9 @@ describe("refreshDocument", () => {
     assert.match(text, /^2 \+export const two = 2;$/m);
     assert.doesNotMatch(text, /\+const kept = 1;/, "same hunk is excluded from delta");
     assert.doesNotMatch(text, /\+call\(/, "reformat hunk is excluded from delta");
-    assert.doesNotMatch(text, /package-lock\.json/, "lockfile is excluded from delta");
-    assert.doesNotMatch(text, /blob\.bin/, "binary is excluded from delta");
+    const inlined = text.slice(text.indexOf("# Delta"));
+    assert.doesNotMatch(inlined, /package-lock\.json/, "lockfile is excluded from delta");
+    assert.doesNotMatch(inlined, /blob\.bin/, "binary is excluded from delta");
     assert.doesNotMatch(text, /diff --git a\/shots\/new\.png/, "image is excluded from delta");
     assert.match(text, /# End of delta$/);
   });
@@ -621,6 +623,36 @@ describe("cmdRefresh", () => {
     assert.match(report, /^# 2 files changed · 0 new · 0 gone · \d+ same$/m);
     assert.match(report, /^- pnpm-lock\.yaml · lockfile changed$/m);
     assert.match(report, /^- font\.woff2 · binary changed$/m);
+  });
+
+  it("lists a file once when a lockfile or binary is new, gone, or replaces text", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-refresh-binary-"));
+    roots.push(root);
+    const repo = await createExampleRepo(join(root, "repo"));
+    const commit = async () => {
+      await git(repo.root, ["add", "-A"]);
+      await git(repo.root, ["commit", "-m", "Update assets"]);
+    };
+    await writeFile(join(repo.root, "data.dat"), "text\n");
+    await writeFile(join(repo.root, "old.woff2"), Buffer.from([0, 1]));
+    await commit();
+    const dataPath = join(root, "review.json");
+    const index = await cmdIndex(repo.root, repo.base, "main");
+    await writeCoveringDocument(dataPath, index);
+
+    await writeFile(join(repo.root, "data.dat"), Buffer.from([0, 3]));
+    await writeFile(join(repo.root, "new.woff2"), Buffer.from([0, 2]));
+    await writeFile(join(repo.root, "pnpm-lock.yaml"), "a@1.0.0\n");
+    await rm(join(repo.root, "old.woff2"));
+    await commit();
+    const { report } = await cmdRefresh(repo.root, dataPath, undefined, undefined);
+    assert.match(report, /^# 1 file changed · 2 new · 1 gone · \d+ same$/m);
+    assert.deepEqual(report.match(/^- (?:data\.dat|new\.woff2|old\.woff2|pnpm-lock\.yaml) .*$/gm), [
+      "- new.woff2 · binary new",
+      "- pnpm-lock.yaml · lockfile new",
+      "- data.dat · binary changed",
+      "- old.woff2 · gone",
+    ]);
   });
 
   it("carries a review over a new commit, exports the draft, and validate rejects the update stub until filled", async () => {

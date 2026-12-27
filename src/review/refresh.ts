@@ -59,6 +59,8 @@ type RefChanges = Omit<GroupRefresh, "changed" | "reformatted" | "newHunks">;
 type RefreshResult = {
   document: ReviewDocument;
   previous: ReviewSource;
+  /** Every path of the previous diff, with the lockfiles and binaries that have no hunks. */
+  previousPaths: ReadonlySet<string>;
   delta: HunkDelta;
   groups: GroupRefresh[];
   unchanged: string[];
@@ -371,18 +373,21 @@ export function refreshDocument(
     }
   }
   const uncovered = [...uncoveredByKey.values()];
-
-  if (uncovered.length === 0) {
-    return { document: refreshed, previous: document.source, delta, groups, unchanged };
-  }
-
-  const updateGroup = buildUpdateGroup(document, uncovered, nextByPath);
-  return {
-    document: { ...refreshed, groups: [...nextGroups, updateGroup] },
+  const result: RefreshResult = {
+    document: refreshed,
     previous: document.source,
+    previousPaths: new Set(previous.map((file) => file.path)),
     delta,
     groups,
     unchanged,
+  };
+
+  if (uncovered.length === 0) return result;
+
+  const updateGroup = buildUpdateGroup(document, uncovered, nextByPath);
+  return {
+    ...result,
+    document: { ...refreshed, groups: [...nextGroups, updateGroup] },
     update: { id: updateGroup.id, hunks: uncovered },
   };
 }
@@ -449,15 +454,8 @@ export function formatRefresh(
   context: RefreshContext,
   budget = BATCH_CHARS,
 ): string {
-  const { previous, document, delta } = result;
+  const { previous, previousPaths, document, delta } = result;
   const { source } = document;
-
-  const prevPaths = new Set([
-    ...delta.same.map((match) => match.previous.path),
-    ...delta.changed.map((match) => match.previous.path),
-    ...delta.reformat.map((match) => match.previous.path),
-    ...delta.removed.map((hunk) => hunk.path),
-  ]);
 
   const addedByPath = groupByPath(delta.added);
   const changedByPath = groupByPath([
@@ -467,21 +465,23 @@ export function formatRefresh(
   const removedByPath = groupByPath(delta.removed);
 
   const digests = buildDigest(next).files;
-  const gonePaths = [...removedByPath.keys()].filter(
-    (path) => !digests.some((file) => file.path === path),
-  );
+  const nextPaths = new Set(next.map((file) => file.path));
+  const gonePaths = [...previousPaths].filter((path) => !nextPaths.has(path));
   const changedFiles = digests.filter(
     (file) =>
       addedByPath.has(file.path) || changedByPath.has(file.path) || removedByPath.has(file.path),
   );
-  const freshFiles = changedFiles.filter((file) => !prevPaths.has(file.path));
+  const freshFiles = changedFiles.filter((file) => !previousPaths.has(file.path));
   // Lockfiles and binaries have no hunks to match, so only their content tells an edit.
-  const editedHunkless = next.filter(
-    (file) => flattenHunks([file]).length === 0 && context.editedSinceHead.has(file.path),
+  const hunkless = next.filter((file) => flattenHunks([file]).length === 0);
+  const freshHunkless = hunkless.filter((file) => !previousPaths.has(file.path));
+  const editedHunkless = hunkless.filter(
+    (file) => previousPaths.has(file.path) && context.editedSinceHead.has(file.path),
   );
+  const listedHunkless = [...freshHunkless, ...editedHunkless];
   const sameCount = digests.filter(
     (file) =>
-      !changedFiles.includes(file) && !editedHunkless.some((edited) => edited.path === file.path),
+      !changedFiles.includes(file) && !listedHunkless.some((listed) => listed.path === file.path),
   ).length;
 
   const rangeLabelText = source.range ?? `${source.baseRef}...${source.headRef}`;
@@ -491,7 +491,7 @@ export function formatRefresh(
       : `base ${shaTransition(previous.baseSha, source.baseSha)}`;
   const header = [
     `# Refresh ${rangeLabelText} — head ${shaTransition(previous.headSha, source.headSha)} · ${baseStatus}`,
-    `# ${countLabel(changedFiles.length - freshFiles.length + editedHunkless.length, "file")} changed · ${freshFiles.length} new · ${gonePaths.length} gone · ${sameCount} same`,
+    `# ${countLabel(changedFiles.length - freshFiles.length + editedHunkless.length, "file")} changed · ${freshFiles.length + freshHunkless.length} new · ${gonePaths.length} gone · ${sameCount} same`,
   ];
 
   const lines: string[] = [];
@@ -507,7 +507,7 @@ export function formatRefresh(
   const changedKeys = new Set(delta.changed.map((match) => hunkKey(match.next)));
   const reformatKeys = new Set(delta.reformat.map((match) => hunkKey(match.next)));
 
-  if (changedFiles.length + gonePaths.length + editedHunkless.length > 0) lines.push("Files:");
+  if (changedFiles.length + gonePaths.length + listedHunkless.length > 0) lines.push("Files:");
 
   for (const file of changedFiles) {
     const digestKey = (hunk: { oldStart: number; newStart: number }) =>
@@ -527,7 +527,7 @@ export function formatRefresh(
     const groupIds = coverage.groups
       .filter((entry) => entry.hunks.some((hunk) => hunk.path === file.path))
       .map((entry) => entry.group.id);
-    const isNewFile = !prevPaths.has(file.path);
+    const isNewFile = !previousPaths.has(file.path);
 
     const fileParts = [
       `- ${file.path}`,
@@ -546,8 +546,9 @@ export function formatRefresh(
     lines.push(fileParts.filter(Boolean).join(" · "));
   }
 
-  for (const file of editedHunkless) {
-    lines.push(`- ${file.path} · ${isLockfilePath(file.path) ? "lockfile" : "binary"} changed`);
+  for (const file of listedHunkless) {
+    const kind = isLockfilePath(file.path) ? "lockfile" : "binary";
+    lines.push(`- ${file.path} · ${kind} ${previousPaths.has(file.path) ? "changed" : "new"}`);
   }
 
   for (const path of gonePaths) {
