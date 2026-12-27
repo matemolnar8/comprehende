@@ -57,7 +57,7 @@ export type ReviewCoverage = {
 /** Where a previous hunk went: same changed lines, or edited in place. Undefined when gone. */
 export type CarriedHunk = { next: LiveHunk; kind: "same" | "changed" | "reformat" } | undefined;
 
-export type CarriedAnchors = {
+type CarriedAnchors = {
   focus: FocusRange[];
   notes: LineNote[];
   /** Ranges and notes dropped because their hunk was edited. */

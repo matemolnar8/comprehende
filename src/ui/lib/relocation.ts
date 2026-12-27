@@ -1,6 +1,6 @@
 import { basename, type DiffLine, type Relocation } from "../../schema/types.ts";
 
-export type RelocationWord = "Copied" | "Moved" | "Renamed";
+type RelocationWord = "Copied" | "Moved" | "Renamed";
 
 export function relocationWord(file: {
   path: string;

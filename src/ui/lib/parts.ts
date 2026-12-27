@@ -103,9 +103,9 @@ export function isMixedReview(parts: readonly Part[]): boolean {
   return parts.length > 1;
 }
 
-export type StoryGroup = { id: string; title: string; dependsOn?: readonly string[] };
+type StoryGroup = { id: string; title: string; dependsOn?: readonly string[] };
 export type StoryHop = { id: string; title: string };
-export type StoryNav = { dependsOn: StoryHop[]; dependents: StoryHop[] };
+type StoryNav = { dependsOn: StoryHop[]; dependents: StoryHop[] };
 
 export function storyNav(groups: readonly StoryGroup[], groupId: string): StoryNav {
   const byId = new Map(groups.map((group) => [group.id, group]));

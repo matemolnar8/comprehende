@@ -124,7 +124,7 @@ function caseHtml(result: CaseResult): string {
   const fail = caseFailed(result);
   const key = escapeHtml(caseKey(result));
   const parts: string[] = [
-    `<section class="case ${fail ? "fail" : "ok"}" id="${key}">`,
+    `<section class="${fail ? "case fail" : "case"}" id="${key}">`,
     `<h2>${key} <span class="mark ${fail ? "fail" : "ok"}">${fail ? "FAIL" : "ok"}</span></h2>`,
     `<p class="line">${escapeHtml(formatCaseLine(result))}</p>`,
   ];

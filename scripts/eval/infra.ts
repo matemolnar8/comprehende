@@ -1,8 +1,8 @@
 import * as z from "zod";
 
 /** The agent CLIs a run spends: the producer's, and Muse for the grader. */
-export const providerSchema = z.enum(["muse", "claude", "cursor"]);
-export type Provider = z.infer<typeof providerSchema>;
+const providerSchema = z.enum(["muse", "claude", "cursor"]);
+type Provider = z.infer<typeof providerSchema>;
 
 /** A quota or login failure. Every later call to the same provider fails the same way. */
 export const infraStopSchema = z.object({
@@ -49,7 +49,7 @@ const NAMES: Record<Provider, string> = {
 };
 
 /** What the person who ran the eval does next. */
-export function infraAdvice(stop: InfraStop, museApiKey: boolean): string {
+function infraAdvice(stop: InfraStop, museApiKey: boolean): string {
   const name = NAMES[stop.provider];
   if (stop.provider === "muse") {
     if (stop.kind === "auth") {

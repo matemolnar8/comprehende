@@ -9,7 +9,7 @@ import { GitError } from "../git/exec.ts";
 import { resolveInsideRoot, type PinnedRange } from "../git/repo.ts";
 import { findPackageRoot } from "../package-root.ts";
 
-export type ServeOptions = {
+type ServeOptions = {
   cwd: string;
   dataPath: string;
   port: number;
@@ -17,7 +17,7 @@ export type ServeOptions = {
   pin?: PinnedRange;
 };
 
-export type RunningServer = { server: Server; port: number; url: string };
+type RunningServer = { server: Server; port: number; url: string };
 
 const LOOPBACK = "127.0.0.1";
 /** How many ports from the requested one serve tries before it gives up. */

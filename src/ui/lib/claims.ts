@@ -9,9 +9,9 @@ import type { Attention, ReviewDocument, Source } from "../../schema/types.ts";
 import { groupParts, type PartGroup } from "./parts.ts";
 import type { Selection } from "./selection.ts";
 
-export type Claim = { key: string; groupId?: string; sourceIds: string[] };
-export type ClaimGroup = PartGroup & { attention?: Attention };
-export type SourceOpenTarget = { selection: Selection; claimKey?: string; commentId?: string };
+type Claim = { key: string; groupId?: string; sourceIds: string[] };
+type ClaimGroup = PartGroup & { attention?: Attention };
+type SourceOpenTarget = { selection: Selection; claimKey?: string; commentId?: string };
 
 export function lookForKey(index: number): string {
   return `look-for:${index}`;

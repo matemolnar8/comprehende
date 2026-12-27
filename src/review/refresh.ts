@@ -23,7 +23,7 @@ import { buildDigest } from "./digest.ts";
 import { numberedPatch } from "./show.ts";
 import { DRAFT_GROUP_STUB, draftUpdateWhy } from "./draft.ts";
 
-export type HunkMatch = { previous: LiveHunk; next: LiveHunk };
+type HunkMatch = { previous: LiveHunk; next: LiveHunk };
 
 export type HunkDelta = {
   /** Same path, same added and removed lines. The starts may differ. */
@@ -36,7 +36,7 @@ export type HunkDelta = {
   removed: LiveHunk[];
 };
 
-export type GroupRefresh = {
+type GroupRefresh = {
   id: string;
   /** Refs whose hunk or file left the diff. */
   dropped: ReviewHunkRef[];
@@ -53,7 +53,7 @@ export type GroupRefresh = {
   empty: boolean;
 };
 
-export type RefreshResult = {
+type RefreshResult = {
   document: ReviewDocument;
   previous: ReviewSource;
   delta: HunkDelta;
@@ -62,7 +62,7 @@ export type RefreshResult = {
   update?: { id: string; hunks: LiveHunk[] };
 };
 
-export type RefreshContext = {
+type RefreshContext = {
   /** Subjects of commits in the new head that the previous head did not have. */
   commits: string[];
   /** Source ids whose comment pin no longer sits on a live line. */

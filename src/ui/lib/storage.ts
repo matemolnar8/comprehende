@@ -24,7 +24,7 @@ export function removeKey(store: Storage, key: string): void {
   }
 }
 
-export type PersistedStore<T> = {
+type PersistedStore<T> = {
   get: () => T;
   set: (next: T) => void;
   use: () => T;

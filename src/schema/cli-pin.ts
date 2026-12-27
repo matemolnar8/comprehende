@@ -1,4 +1,4 @@
-export const cliPin = (version: string) => `npx comprehende@${version}`;
+const cliPin = (version: string) => `npx comprehende@${version}`;
 
 /** Sentence in SKILL.md that `scripts/install-local-skill.ts` rewrites for local dev installs. */
 export const SKILL_UPDATE_HINT =

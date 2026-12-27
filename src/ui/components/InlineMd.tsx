@@ -59,7 +59,7 @@ function sourceCiteAction(
   return undefined;
 }
 
-export function SourceCite({
+function SourceCite({
   source,
   stale = false,
   onCite,

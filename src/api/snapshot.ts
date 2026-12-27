@@ -20,8 +20,8 @@ import { apiFsRel, type ApiResource } from "./paths.ts";
 import { highlightPathsFromFiles, unusedHighlighterChunkPaths } from "./shiki-langs.ts";
 import { unusedShikiThemeChunkPaths } from "./shiki-themes.ts";
 
-export type ExportOptions = { cwd: string; dataPath: string; outDir: string; uiRoot?: string };
-export type ExportResult = { outDir: string; apiFiles: string[]; ctx: ReviewContext };
+type ExportOptions = { cwd: string; dataPath: string; outDir: string; uiRoot?: string };
+type ExportResult = { outDir: string; apiFiles: string[]; ctx: ReviewContext };
 
 type ResourceEntry = { resource: ApiResource; rel: string };
 

@@ -40,7 +40,7 @@ export type AgentRunResult = {
   error?: string;
 };
 
-export type MuseExecResult = {
+type MuseExecResult = {
   text: string;
   terminal: string;
   reason?: string;
@@ -49,7 +49,7 @@ export type MuseExecResult = {
   sessionId?: string;
 };
 
-export type MuseUsage = {
+type MuseUsage = {
   inputTokens: number;
   outputTokens: number;
   cachedTokens: number;
@@ -144,7 +144,7 @@ export function parseExportUsage(document: unknown): MuseUsage {
   return total;
 }
 
-export type MuseExportTelemetry = {
+type MuseExportTelemetry = {
   commands?: CommandCounts;
   validateErrors: string[];
 };
@@ -346,7 +346,7 @@ export function contributorMode(model: string): "on" | "off" {
   return resolved.endsWith("-contributor") || resolved.startsWith("muse-wonder") ? "on" : "off";
 }
 
-export type MuseAllowance = { exhausted: boolean; line: string };
+type MuseAllowance = { exhausted: boolean; line: string };
 
 /**
  * Reads `muse usage --json`: each allowance window with its percent used. Undefined when the

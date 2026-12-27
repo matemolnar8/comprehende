@@ -22,7 +22,7 @@ const TEXT_LABELS = { title: "Title", summary: "What", why: "Why" } as const;
 const STRIKE = "text-muted-foreground line-through decoration-del/60";
 const isEmpty = (change: ApiListChange) => change.added.length === 0 && change.removed.length === 0;
 
-export function hunkCountsLabel(counts: ApiHunkCounts & { gone?: number }): string | null {
+function hunkCountsLabel(counts: ApiHunkCounts & { gone?: number }): string | null {
   const parts = (["new", "changed", "reformat", "gone"] as const)
     .map((kind) => [kind, counts[kind] ?? 0] as const)
     .filter(([, count]) => count > 0)

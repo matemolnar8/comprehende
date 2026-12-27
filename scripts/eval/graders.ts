@@ -49,7 +49,7 @@ export type RubricResult = {
   parseError?: string;
 };
 
-export type ClaimBullet = { where: string; bullet: string };
+type ClaimBullet = { where: string; bullet: string };
 
 /** Document lookFor bullets, then each group's attention note, focus captions, line notes, and file notes. */
 export function claimBullets(document: ReviewDocument): ClaimBullet[] {

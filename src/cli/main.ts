@@ -28,7 +28,7 @@ import {
   sourceDrift,
 } from "./commands.ts";
 
-export type RunOptions = { cwd?: string };
+type RunOptions = { cwd?: string };
 
 function reportReviewWarnings(
   ctx: ReviewContext,

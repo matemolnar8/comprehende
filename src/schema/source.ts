@@ -135,7 +135,7 @@ export function textLineCount(content: string): number {
   return trimmed.split("\n").length;
 }
 
-export type CitationRef = { where: string; id: string };
+type CitationRef = { where: string; id: string };
 
 export function documentCitationRefs(doc: ReviewDocument | StoredReviewDocument): CitationRef[] {
   const refs: CitationRef[] = [];

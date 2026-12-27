@@ -61,7 +61,7 @@ export function caseIdFor(repo: string, pr: number): string {
   return `${repo}-${pr}`;
 }
 
-export type LinkedIssue = GithubRepo & { number: number };
+type LinkedIssue = GithubRepo & { number: number };
 
 /** Issues the text closes in `home`, and issues it links by URL in the repository the URL names. */
 export function linkedIssues(text: string, home: GithubRepo): LinkedIssue[] {

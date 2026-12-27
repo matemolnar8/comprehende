@@ -19,7 +19,7 @@ import { CASE_BUNDLE, ensureBareClone, thisRepoMirror, writeCaseBundle } from ".
 
 const execFileAsync = promisify(execFile);
 
-export async function runAddCase(argv: string[], packageRoot = findPackageRoot()): Promise<number> {
+async function runAddCase(argv: string[], packageRoot = findPackageRoot()): Promise<number> {
   const request = parseAddCaseArgv(argv);
   if (request.kind === "help") {
     console.log(ADD_CASE_USAGE);

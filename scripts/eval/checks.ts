@@ -12,7 +12,7 @@ import {
   type GithubRepo,
 } from "./github.ts";
 
-export type CheckFailure = {
+type CheckFailure = {
   check: string;
   message: string;
 };
@@ -41,7 +41,7 @@ const EM_DASH = /[\u2013\u2014]/u;
 const PATH_TOKEN = /(?:[\w.-]+\/)+[\w.-]+|\b[\w-]{2,}\.[a-z]{1,5}\b/gu;
 const SUMMARY_PATHS_MAX = 3;
 
-export async function worktreeDirty(cwd: string): Promise<boolean> {
+async function worktreeDirty(cwd: string): Promise<boolean> {
   const status = (await git(cwd, ["status", "--porcelain"])).trim();
   return status !== "";
 }

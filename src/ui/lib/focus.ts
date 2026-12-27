@@ -54,7 +54,7 @@ export function fileFocus(hunks: readonly LiveHunk[], focus: readonly FocusRange
  * change block when the paired side lies outside the range, so a replacement keeps its old and new
  * lines together.
  */
-export function rangeLines(lines: readonly DiffLine[], range: FocusRange): number[] {
+function rangeLines(lines: readonly DiffLine[], range: FocusRange): number[] {
   const inside = lines.map((line) => {
     const lineNumber = range.side === "old" ? line.oldNumber : line.newNumber;
     return lineNumber !== null && lineNumber >= range.start && lineNumber <= range.end;

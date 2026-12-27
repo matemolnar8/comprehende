@@ -15,18 +15,18 @@ export type SelectionStackSource = {
   lockfiles?: { fileCount: number };
 };
 
-export type PartShiftSource = { groups: PartGroup[] };
+type PartShiftSource = { groups: PartGroup[] };
 
 // Only the group id and title feed the selection caption, so tests can pass a
 // minimal meta instead of a full review.
-export type SelectionCaptionMeta = {
+type SelectionCaptionMeta = {
   document: { title: string };
   groups: readonly { id: string; title: string }[];
 };
 
 const GROUP_HASH_PREFIX = "group/";
 
-export function defaultSelection(source: SelectionStackSource): Selection {
+function defaultSelection(source: SelectionStackSource): Selection {
   return source.groups.length > 0 ? { kind: "overview" } : { kind: REVIEW_BUCKETS.unassigned };
 }
 

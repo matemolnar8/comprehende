@@ -6,8 +6,8 @@ import { git, gitBuffer, gitBufferWithInput, GitError, MAX_BUFFER } from "./exec
 import { assertSafePath, assertSafeRef, gitCommonDir } from "./repo.ts";
 
 export type BlobSpec = { ref: string; path: string };
-export type LfsPointer = { oid: string; size: number };
-export type ImageBlob =
+type LfsPointer = { oid: string; size: number };
+type ImageBlob =
   | { ok: true; bytes: Buffer; mediaType: string; lfs: boolean }
   | { ok: false; oid: string };
 
@@ -49,7 +49,7 @@ export function parseLfsPointer(bytes: Uint8Array): LfsPointer | undefined {
 export const lfsObjectPath = (commonDir: string, oid: string) =>
   join(commonDir, "lfs", "objects", oid.slice(0, 2), oid.slice(2, 4), oid);
 
-export async function readLfsObject(
+async function readLfsObject(
   cwd: string,
   pointer: LfsPointer,
   commonDir?: string | (() => Promise<string>),

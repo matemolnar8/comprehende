@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-export const NARROW_QUERY = "(max-width: 799px)";
+const NARROW_QUERY = "(max-width: 799px)";
 
 /** Long lines wrap by default. An explicit toggle wins. */
 export function resolveWrap(override: boolean | null): boolean {

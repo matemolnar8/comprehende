@@ -53,7 +53,7 @@ const resultEvent = z.object({
 
 const streamEvent = z.union([initEvent, toolCallEvent, resultEvent]);
 
-export type CursorStreamResult = {
+type CursorStreamResult = {
   steps: number;
   toolCalls: ToolCallRecord[];
   commands?: CommandCounts;

@@ -47,7 +47,7 @@ import {
   type LineComment,
   type LineTarget,
 } from "@/lib/review-comments.ts";
-import { commentsByLine, type FileComment } from "@/lib/source-display.ts";
+import type { FileComment } from "@/lib/source-display.ts";
 import { DIFF_THEMES, recolorTheme, SYNTAX_RECOLORS, useTheme } from "@/lib/theme.ts";
 import { cn } from "@/lib/utils.ts";
 import { MovedChip } from "./components/MovedChip.tsx";
@@ -325,7 +325,7 @@ function buildRowAnnotations(opts: {
   return byKey.size === 0 ? undefined : [...byKey.values()];
 }
 
-export const clampSplitRatio = (ratio: number) => Math.min(0.8, Math.max(0.2, ratio));
+const clampSplitRatio = (ratio: number) => Math.min(0.8, Math.max(0.2, ratio));
 
 /**
  * A line whose commit is in the reviewed range gets a primary gutter bar: "touched in this review", not "added".
@@ -675,11 +675,11 @@ export function PierreFileDiff(props: {
       side: note.side,
       line: note.line,
     }));
-    const placedComments = comments
-      ? [...commentsByLine(comments).values()].flatMap((list) =>
-          list.map((comment) => ({ item: comment, side: comment.side, line: comment.line })),
-        )
-      : [];
+    const placedComments = (comments ?? []).map((comment) => ({
+      item: comment,
+      side: comment.side,
+      line: comment.line,
+    }));
     const placedYours = lineCommentsOn(yourComments, { path, oldPath }).flatMap((comment) => {
       const line = anchorLineInHunks(hunks, comment.target, siblingHunks);
       return line === undefined ? [] : [{ item: comment, side: comment.target.side, line }];

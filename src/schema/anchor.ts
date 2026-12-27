@@ -2,7 +2,7 @@ import type { FocusRange, HunkRef, LineNote, SourceSide } from "./types.ts";
 
 /** A focus range or a note: lines on one side of one file. */
 export type LineAnchor = { path: string; side: SourceSide; start: number; end: number };
-export type LineSpan = { start: number; end: number };
+type LineSpan = { start: number; end: number };
 
 export const focusAnchor = ({ path, side, start, end }: FocusRange): LineAnchor => ({
   path,

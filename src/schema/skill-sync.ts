@@ -10,7 +10,7 @@ import {
 import { applyCliPin, cliPinErrors, listedCliPins } from "./cli-pin.ts";
 import { skillPaths } from "./skill-paths.ts";
 
-export type SkillSyncInput = {
+type SkillSyncInput = {
   version: string;
   canonicalSchema: string;
   /** Generated schema text from `review.ts`. Checked when present so edits to `src/schema/` cannot commit a stale JSON Schema. */

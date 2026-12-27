@@ -40,7 +40,7 @@ Options:
   -h, --help
 `;
 
-export type EvalRunRequest =
+type EvalRunRequest =
   | { kind: "help" }
   | { kind: "error"; message: string }
   | {
@@ -61,13 +61,13 @@ export type EvalRunRequest =
       keep: boolean;
     };
 
-export type AddCaseRequest =
+type AddCaseRequest =
   | { kind: "help" }
   | { kind: "error"; message: string }
   | { kind: "add"; prUrl: string; id?: string; bundle: boolean };
 
 export function parseEvalArgv(argv: string[]): EvalRunRequest {
-  const args = argv[0] === "--" ? argv.slice(1) : [...argv];
+  const args = argv[0] === "--" ? argv.slice(1) : argv;
   if (args.includes("-h") || args.includes("--help")) {
     return { kind: "help" };
   }
@@ -185,7 +185,7 @@ function positiveInt(flag: string, value: string): number {
 }
 
 export function parseAddCaseArgv(argv: string[]): AddCaseRequest {
-  const args = argv[0] === "--" ? argv.slice(1) : [...argv];
+  const args = argv[0] === "--" ? argv.slice(1) : argv;
   if (args.length === 0 || args.includes("-h") || args.includes("--help")) {
     return { kind: "help" };
   }

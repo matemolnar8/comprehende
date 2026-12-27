@@ -7,7 +7,7 @@ import { infraStopSchema } from "./infra.ts";
 import { caseFailed, formatDuration, formatTokens, trialLost } from "./result.ts";
 import { SHELL_COMMAND_KINDS, type CommandCounts } from "./telemetry.ts";
 
-export const COMPARE_USAGE = `Usage: pnpm eval:compare <runDirA> <runDirB> [--force]
+const COMPARE_USAGE = `Usage: pnpm eval:compare <runDirA> <runDirB> [--force]
 
 Compare two eval runs (eval/runs/<stamp>) from their summary.json. Pools the --repeat trials of each case and prints min/median/max per case and for the run total. Lost trials (no review, or a grader run that did not finish) are counted, not scored.
 
@@ -135,7 +135,7 @@ function mapDefined<T, R>(value: T | undefined, fn: (value: T) => R): R | undefi
   return value === undefined ? undefined : fn(value);
 }
 
-export type Spread = { min: number; median: number; max: number };
+type Spread = { min: number; median: number; max: number };
 
 export function spread(values: readonly number[]): Spread | undefined {
   if (values.length === 0) {

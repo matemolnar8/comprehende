@@ -62,7 +62,7 @@ const MARKS = [
 const IS_APPLE = /Mac|iPhone|iPad/.test(navigator.userAgent);
 
 /** A small Markdown box: write or preview, three marks, Ctrl or Cmd + Enter saves, Escape cancels. */
-export function CommentComposer({
+function CommentComposer({
   initial,
   value,
   onValueChange,
@@ -204,7 +204,7 @@ export function CommentComposer({
 }
 
 /** One of the user's comments, with edit and delete. */
-export function YourComment({
+function YourComment({
   comment,
   showLine = false,
 }: {
@@ -328,11 +328,9 @@ export function useTextComments(target: TextTarget) {
   };
 }
 
-export const AddCommentButton = (props: {
-  label: string;
-  onClick: () => void;
-  className?: string;
-}) => <IconAction {...props} hint="Add a comment" icon={MessageSquarePlusIcon} />;
+const AddCommentButton = (props: { label: string; onClick: () => void; className?: string }) => (
+  <IconAction {...props} hint="Add a comment" icon={MessageSquarePlusIcon} />
+);
 
 const IconAction = ({
   label,

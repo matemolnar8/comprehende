@@ -236,7 +236,7 @@ async function buildRepo(
   return { cwd, dataPath };
 }
 
-export async function runUiScreenshots(opts: {
+async function runUiScreenshots(opts: {
   packageRoot: string;
   outDir: string;
   /** A theme file to serve the case with, as its `.comprehende/theme.json`. */
@@ -290,7 +290,7 @@ function pickScenes(names: readonly string[] | undefined): readonly Scene[] {
 }
 
 /** Names of the shots that differ from the PNG of the same name in `baselineDir`, with why. */
-export async function compareScreenshots(
+async function compareScreenshots(
   files: readonly string[],
   baselineDir: string,
 ): Promise<string[]> {

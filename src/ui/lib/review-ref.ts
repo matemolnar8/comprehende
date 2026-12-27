@@ -4,7 +4,7 @@ export function looksLikeSha(value: string): boolean {
   return SHA_LIKE.test(value);
 }
 
-export type ReviewRef = {
+type ReviewRef = {
   copy: string;
   tooltip: string;
 };

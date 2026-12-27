@@ -36,7 +36,7 @@ export type ShowRequest =
 
 type SimpleCommand = Exclude<CommandName, "show">;
 
-export type CommandRequest =
+type CommandRequest =
   | {
       [C in SimpleCommand]: { kind: "command"; command: C; cwd: string } & Pick<
         SingleFlags,
@@ -52,7 +52,7 @@ export type CommandRequest =
       show: ShowRequest;
     };
 
-export type CliRequest =
+type CliRequest =
   | { kind: "help"; command?: CommandName }
   | { kind: "version" }
   | { kind: "error"; message: string }
@@ -208,7 +208,7 @@ function isCommand(value: string): value is CommandName {
 }
 
 export function parseArgv(argv: string[], cwd = process.cwd()): CliRequest {
-  const args = argv[0] === "--" ? argv.slice(1) : [...argv];
+  const args = argv[0] === "--" ? argv.slice(1) : argv;
   const [firstArg] = args;
   if (firstArg === undefined) return { kind: "help" };
 

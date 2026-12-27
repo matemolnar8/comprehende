@@ -1,7 +1,7 @@
 import { git } from "./exec.ts";
 import { assertSafePath, assertSafeRef } from "./repo.ts";
 
-export type CommitInfo = {
+type CommitInfo = {
   sha: string;
   shortSha: string;
   subject: string;
@@ -10,7 +10,7 @@ export type CommitInfo = {
   date: string;
 };
 
-export type BlameLine = {
+type BlameLine = {
   sha: string;
   author: string;
   timestamp: number;

@@ -7,7 +7,7 @@ export const SHELL_COMMAND_KINDS = [
   "other",
 ] as const;
 
-export type ShellCommandKind = (typeof SHELL_COMMAND_KINDS)[number];
+type ShellCommandKind = (typeof SHELL_COMMAND_KINDS)[number];
 
 export type CommandCounts = Record<ShellCommandKind, number>;
 

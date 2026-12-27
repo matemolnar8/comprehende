@@ -73,7 +73,7 @@ const resultEvent = z.object({
 
 const streamEvent = z.union([assistantEvent, userEvent, resultEvent]);
 
-export type ClaudeStreamResult = {
+type ClaudeStreamResult = {
   steps: number;
   toolCalls: ToolCallRecord[];
   commands?: CommandCounts;

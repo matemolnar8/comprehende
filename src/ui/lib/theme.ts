@@ -8,13 +8,13 @@ export type ThemePreference = "light" | "dark" | "auto";
 export type ResolvedTheme = "light" | "dark";
 /** Which colours the UI shows: a theme file's, or the built-in ones. */
 export type ThemeChoice = ThemeSource | "default";
-export type MonoFont = "plex" | "iosevka";
-export type MarkdownView = "rendered" | "source";
+type MonoFont = "plex" | "iosevka";
+type MarkdownView = "rendered" | "source";
 
 export const THEME_STORAGE_KEY = "comprehende.theme";
-export const THEME_CHOICE_STORAGE_KEY = "comprehende.theme-choice";
-export const MONO_FONT_STORAGE_KEY = "comprehende.mono-font";
-export const MARKDOWN_VIEW_STORAGE_KEY = "comprehende.markdown-view";
+const THEME_CHOICE_STORAGE_KEY = "comprehende.theme-choice";
+const MONO_FONT_STORAGE_KEY = "comprehende.mono-font";
+const MARKDOWN_VIEW_STORAGE_KEY = "comprehende.markdown-view";
 
 /** Registered in `PierreDiff.tsx` from GitHub's themes using `SYNTAX_RECOLORS`. */
 export const DIFF_THEMES = { dark: "comprehende-dark", light: "comprehende-light" } as const;
@@ -89,15 +89,15 @@ export function parseMonoFont(raw: string | null): MonoFont {
   return raw === "iosevka" ? "iosevka" : "plex";
 }
 
-export function nextMonoFont(font: MonoFont): MonoFont {
+function nextMonoFont(font: MonoFont): MonoFont {
   return font === "plex" ? "iosevka" : "plex";
 }
 
-export function applyMonoFont(font: MonoFont): void {
+function applyMonoFont(font: MonoFont): void {
   document.documentElement.dataset.monoFont = font;
 }
 
-export function parseMarkdownView(raw: string | null): MarkdownView {
+function parseMarkdownView(raw: string | null): MarkdownView {
   return raw === "source" ? "source" : "rendered";
 }
 

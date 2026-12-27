@@ -13,7 +13,7 @@ export type PinnedRange = {
   mergeBaseSha: string;
 };
 
-export type RepoIdentity = {
+type RepoIdentity = {
   name: string;
   origin: string | null;
   /** Absolute path of the work tree. */

@@ -9,18 +9,18 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import { git, gitOk } from "../src/git/exec.ts";
 
-export const PAGES_BRANCH = "gh-pages";
-export const DEFAULT_TTL_DAYS = 30;
-export const PUBLISHED_FILE = "published.json";
+const PAGES_BRANCH = "gh-pages";
+const DEFAULT_TTL_DAYS = 30;
+const PUBLISHED_FILE = "published.json";
 
 const PR_FOLDER = /^[1-9][0-9]*$/;
 const NAME_FOLDER = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 export type PagesDest = { kind: "pr"; pr: number } | { kind: "name"; name: string };
 
-export type PublishedMeta = PagesDest & { publishedAt: string };
+type PublishedMeta = PagesDest & { publishedAt: string };
 
-export type PublishPagesOpts = {
+type PublishPagesOpts = {
   repo: string;
   dir: string;
   dest: PagesDest;
@@ -30,7 +30,7 @@ export type PublishPagesOpts = {
   beforePush?: () => Promise<void>;
 };
 
-export type PrunePagesOpts = {
+type PrunePagesOpts = {
   repo: string;
   pr?: number;
   name?: string;
@@ -42,7 +42,7 @@ export type PrunePagesOpts = {
   beforePush?: () => Promise<void>;
 };
 
-export type PagesResult = {
+type PagesResult = {
   url?: string;
   removed: PagesDest[];
   pushed: boolean;
@@ -50,13 +50,13 @@ export type PagesResult = {
 
 export type GithubRepo = { owner: string; repo: string };
 
-export type PublishResult = PagesResult & {
+type PublishResult = PagesResult & {
   /** The gh-pages commit the remote now holds. Its Pages run builds this SHA. */
   commit: string;
   github?: GithubRepo;
 };
 
-export const PAGES_USAGE = `Usage: pnpm exec vpx scripts/pages-review.ts <command>
+const PAGES_USAGE = `Usage: pnpm exec vpx scripts/pages-review.ts <command>
 
 Commands:
   publish --dir <export> (--pr <n> | --name <slug>) [--no-wait]
@@ -117,7 +117,7 @@ export function githubPagesUrl(remoteUrl: string, dest: PagesDest): string {
   return `https://${owner}.github.io/${repo}/${folder}/`;
 }
 
-export function pagesIndexHtml(sites: PublishedMeta[]): string {
+function pagesIndexHtml(sites: PublishedMeta[]): string {
   const items = [...sites].sort(comparePublished);
   const body =
     items.length === 0
@@ -190,13 +190,13 @@ const PagesRunsResponse = z.object({
 
 type PagesRun = z.infer<typeof PagesRunsResponse>["workflow_runs"][number];
 
-export type DeployStatus =
+type DeployStatus =
   | { state: "success"; runUrl: string }
   | { state: "failure"; runUrl: string; conclusion: string }
   | { state: "running"; runUrl: string }
   | { state: "missing" };
 
-export type WaitDeployOpts = GithubRepo & {
+type WaitDeployOpts = GithubRepo & {
   sha: string;
   gh?: (args: string[]) => Promise<string>;
   sleep?: (ms: number) => Promise<void>;
@@ -259,7 +259,7 @@ async function findPagesRun(
   return workflow_runs.find((run) => run.path === PAGES_RUN_PATH);
 }
 
-export function deployStatusLine(status: DeployStatus, sha: string): string {
+function deployStatusLine(status: DeployStatus, sha: string): string {
   switch (status.state) {
     case "success":
       return `deploy success: ${status.runUrl}`;
@@ -322,7 +322,7 @@ function pruneMessage(removed: PagesDest[]): string {
   return `Remove Pages sites ${removed.map(destLabel).join(", ")}`;
 }
 
-export async function initPagesBranch(opts: {
+async function initPagesBranch(opts: {
   repo: string;
   remote?: string;
   branch?: string;

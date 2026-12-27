@@ -8,13 +8,13 @@ export type ReadingFile = {
   keys: readonly string[];
 };
 
-export type ReadingGroup = {
+type ReadingGroup = {
   files: readonly string[];
   fileHunks?: Readonly<Record<string, readonly string[]>>;
 };
 
-export type ReadingCounts = { total: number; viewed: number; left: number };
-export type ReadingStatus = ReadingCounts & {
+type ReadingCounts = { total: number; viewed: number; left: number };
+type ReadingStatus = ReadingCounts & {
   /** Short mark for a row: "1/3" or "Viewed". */
   label: string;
   /** Standalone mark: "1 of 3 files viewed", "0 of 1 file viewed", or "All files viewed". */

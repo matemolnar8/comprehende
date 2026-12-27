@@ -7,7 +7,7 @@ import { cmdIndex } from "../src/cli/commands.ts";
 import { writeMixedCoveringDocument } from "../src/test/covering-document.ts";
 import { createExampleRepo, type ExampleRepo } from "../src/test/example-repo.ts";
 
-export type BuiltFixture = {
+type BuiltFixture = {
   repo: ExampleRepo;
   dataPath: string;
 };

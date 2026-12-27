@@ -65,7 +65,7 @@ export function chunksToKeep(manifest: ShikiLangsManifest, langs: readonly strin
   return [...new Set(langs.flatMap((lang) => manifest.files[lang] ?? []))];
 }
 
-export function unusedHighlighterChunks(
+function unusedHighlighterChunks(
   manifest: ShikiLangsManifest,
   paths: readonly string[],
   fences: readonly string[] = [],
