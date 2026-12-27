@@ -5,13 +5,13 @@ Answer questions about this review concern.
 When no question follows this paste, explain this review concern.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify 48446df3a30832eec4b77e1077e6d734707c02d3` and `git rev-parse --verify 9319c07a70c145108f5338f3ac5b42cab5e99c79` in this repository.
+   Run `git rev-parse --verify 48446df3a30832eec4b77e1077e6d734707c02d3` and `git rev-parse --verify 6a92fd81a6a57401cc326ac3534d36e9c7be1857` in this repository.
    Done when both objects exist.
 
 2. Load the hunks.
    A hunk ref is a pointer into the live git diff at the pinned SHAs.
    `<path>` and `<dir>/` name every change there. `<path>@<old>+<new>` names the hunk that starts at those base and head lines.
-   For each hunk ref, run `git diff --find-renames 48446df3a30832eec4b77e1077e6d734707c02d3 9319c07a70c145108f5338f3ac5b42cab5e99c79 -- <path>`. For a renamed file, pass the old path too.
+   For each hunk ref, run `git diff --find-renames 48446df3a30832eec4b77e1077e6d734707c02d3 6a92fd81a6a57401cc326ac3534d36e9c7be1857 -- <path>`. For a renamed file, pass the old path too.
    Done when every hunk ref has a matching live hunk.
 
 3. Answer from live git.
@@ -26,13 +26,13 @@ Origin: git@github.com:matemolnar8/comprehende.git
 
 base (merge-base)  48446df3a30832eec4b77e1077e6d734707c02d3
 
-head               9319c07a70c145108f5338f3ac5b42cab5e99c79
+head               6a92fd81a6a57401cc326ac3534d36e9c7be1857
 
-Named refs at pin: t3/audit-codebase-slop ... t3/fix-audit-bugs
+Named refs at pin: origin/t3/audit-codebase-slop ... t3/fix-audit-bugs
 
 Read the diff:
 
-git diff --find-renames 48446df3a30832eec4b77e1077e6d734707c02d3 9319c07a70c145108f5338f3ac5b42cab5e99c79
+git diff --find-renames 48446df3a30832eec4b77e1077e6d734707c02d3 6a92fd81a6a57401cc326ac3534d36e9c7be1857
 
 Review concern 04 of 06: Digest and refresh output (`refresh`)
 
@@ -60,25 +60,31 @@ Hunk refs for this concern:
 - src/review/digest.ts@11+11
 - src/review/digest.ts@211+219
 - src/review/digest.ts@255+264
-- src/review/refresh.test.ts@106+106
-- src/review/refresh.test.ts@134+138
-- src/review/refresh.test.ts@244+271
-- src/review/refresh.test.ts@351+382
-- src/review/refresh.test.ts@429+464
-- src/review/refresh.test.ts@469+509
-- src/review/refresh.test.ts@535+585
-- src/review/refresh.test.ts@547+601
+- src/review/refresh.test.ts@106+107
+- src/review/refresh.test.ts@134+139
+- src/review/refresh.test.ts@244+272
+- src/review/refresh.test.ts@351+383
+- src/review/refresh.test.ts@429+466
+- src/review/refresh.test.ts@469+511
+- src/review/refresh.test.ts@535+587
+- src/review/refresh.test.ts@547+603
 - src/review/refresh.ts@53+53
-- src/review/refresh.ts@67+70
-- src/review/refresh.ts@157+162
-- src/review/refresh.ts@180+182
-- src/review/refresh.ts@208+207
-- src/review/refresh.ts@235+221
-- src/review/refresh.ts@321+305
-- src/review/refresh.ts@352+333
-- src/review/refresh.ts@486+475
+- src/review/refresh.ts@67+72
+- src/review/refresh.ts@157+164
+- src/review/refresh.ts@180+184
+- src/review/refresh.ts@208+209
+- src/review/refresh.ts@235+223
+- src/review/refresh.ts@321+307
+- src/review/refresh.ts@352+335
+- src/review/refresh.ts@478+465
 - src/review/refresh.ts@494+491
 - src/review/refresh.ts@510+507
 - src/review/refresh.ts@549+546
 - src/schema/hunk-meta.ts@23+23
 - src/schema/parse.test.ts@834+834
+- src/review/refresh.test.ts@1+1
+- src/review/refresh.test.ts@17+17
+- src/review/refresh.test.ts@361+397
+- src/review/refresh.ts@382+373
+- src/review/refresh.ts@460+454
+- src/review/refresh.ts@530+527

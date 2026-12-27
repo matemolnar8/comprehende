@@ -5,13 +5,13 @@ Answer questions about this review concern.
 When no question follows this paste, explain this review concern.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify 48446df3a30832eec4b77e1077e6d734707c02d3` and `git rev-parse --verify 9319c07a70c145108f5338f3ac5b42cab5e99c79` in this repository.
+   Run `git rev-parse --verify 48446df3a30832eec4b77e1077e6d734707c02d3` and `git rev-parse --verify 6a92fd81a6a57401cc326ac3534d36e9c7be1857` in this repository.
    Done when both objects exist.
 
 2. Load the hunks.
    A hunk ref is a pointer into the live git diff at the pinned SHAs.
    `<path>` and `<dir>/` name every change there. `<path>@<old>+<new>` names the hunk that starts at those base and head lines.
-   For each hunk ref, run `git diff --find-renames 48446df3a30832eec4b77e1077e6d734707c02d3 9319c07a70c145108f5338f3ac5b42cab5e99c79 -- <path>`. For a renamed file, pass the old path too.
+   For each hunk ref, run `git diff --find-renames 48446df3a30832eec4b77e1077e6d734707c02d3 6a92fd81a6a57401cc326ac3534d36e9c7be1857 -- <path>`. For a renamed file, pass the old path too.
    Done when every hunk ref has a matching live hunk.
 
 3. Answer from live git.
@@ -26,13 +26,13 @@ Origin: git@github.com:matemolnar8/comprehende.git
 
 base (merge-base)  48446df3a30832eec4b77e1077e6d734707c02d3
 
-head               9319c07a70c145108f5338f3ac5b42cab5e99c79
+head               6a92fd81a6a57401cc326ac3534d36e9c7be1857
 
-Named refs at pin: t3/audit-codebase-slop ... t3/fix-audit-bugs
+Named refs at pin: origin/t3/audit-codebase-slop ... t3/fix-audit-bugs
 
 Read the diff:
 
-git diff --find-renames 48446df3a30832eec4b77e1077e6d734707c02d3 9319c07a70c145108f5338f3ac5b42cab5e99c79
+git diff --find-renames 48446df3a30832eec4b77e1077e6d734707c02d3 6a92fd81a6a57401cc326ac3534d36e9c7be1857
 
 Review concern 06 of 06: Eval reports (`eval`)
 

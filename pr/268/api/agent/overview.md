@@ -5,7 +5,7 @@ Answer questions about this git change.
 When no question follows this paste, explain this change.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify 48446df3a30832eec4b77e1077e6d734707c02d3` and `git rev-parse --verify 9319c07a70c145108f5338f3ac5b42cab5e99c79` in this repository.
+   Run `git rev-parse --verify 48446df3a30832eec4b77e1077e6d734707c02d3` and `git rev-parse --verify 6a92fd81a6a57401cc326ac3534d36e9c7be1857` in this repository.
    Done when both objects exist.
 
 2. Choose the relevant review concerns.
@@ -24,15 +24,16 @@ Origin: git@github.com:matemolnar8/comprehende.git
 
 base (merge-base)  48446df3a30832eec4b77e1077e6d734707c02d3
 
-head               9319c07a70c145108f5338f3ac5b42cab5e99c79
+head               6a92fd81a6a57401cc326ac3534d36e9c7be1857
 
-Named refs at pin: t3/audit-codebase-slop ... t3/fix-audit-bugs
+Named refs at pin: origin/t3/audit-codebase-slop ... t3/fix-audit-bugs
 
 Read the diff:
 
-git diff --find-renames 48446df3a30832eec4b77e1077e6d734707c02d3 9319c07a70c145108f5338f3ac5b42cab5e99c79
+git diff --find-renames 48446df3a30832eec4b77e1077e6d734707c02d3 6a92fd81a6a57401cc326ac3534d36e9c7be1857
 
 Commits:
+- 6a92fd81 fix(review): name new and gone lockfiles and binaries once in refresh
 - 9319c07a fix(ui): show the image that loads, reworded sources, and closed questions
 - 09e7cf0c fix(review): report lockfile, binary, and overlapping-ref changes correctly
 - d1223fe9 fix(eval): report lost trials, Muse tool arguments, and the rescored producer
