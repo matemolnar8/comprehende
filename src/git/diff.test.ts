@@ -186,6 +186,46 @@ index 111..222 100644
 +after
 `;
 
+describe("a file that became a symlink", () => {
+  const typeChange = (removed: string) =>
+    `diff --git a/x.md b/x.md
+deleted file mode 100644
+index 111..000
+${removed}diff --git a/x.md b/x.md
+new file mode 120000
+index 000..222
+--- /dev/null
++++ b/x.md
+@@ -0,0 +1 @@
++y.md
+\\ No newline at end of file
+`;
+
+  it("is one modified file whose patch Pierre reads", () => {
+    const text = typeChange("--- a/x.md\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-one\n-two\n");
+    const [file, ...rest] = parseUnifiedDiff(text);
+    assert.ok(file);
+    assert.deepEqual(rest, []);
+    assert.equal(file.status, "modified");
+    assert.deepEqual(
+      file.hunks.map((hunk) => hunk.lines.map((line) => `${line.kind} ${line.text}`)),
+      [["del one", "del two", "add y.md"]],
+    );
+    const pierre = parsePatchFiles(file.patch).flatMap((patch) => patch.files);
+    assert.deepEqual(
+      pierre.map((entry) => [entry.name, entry.hunks.length, entry.hunks[0]?.deletionCount]),
+      [["x.md", 1, 2]],
+    );
+  });
+
+  it("keeps the link target when the old file was empty", () => {
+    const [file, ...rest] = parseUnifiedDiff(typeChange(""));
+    assert.deepEqual(rest, []);
+    assert.equal(file?.hunks[0]?.header, "@@ -0,0 +1,1 @@");
+    assert.equal(file?.hunks[0]?.lines.length, 1);
+  });
+});
+
 describe("classifyDiffFiles", () => {
   it("turns binary and LFS pointer image files into one image hunk", () => {
     const files = classifyDiffFiles(parseUnifiedDiff(IMAGE_SAMPLE));

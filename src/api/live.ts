@@ -342,11 +342,14 @@ function serializeGroupFile(
   deferLockfile: boolean,
 ): ApiGroupFile {
   const isLockfile = isLockfilePath(file.path) && !file.binary && !file.image;
+  const [onlyHunk] = file.hunks;
+  const isBare = !file.image && !file.relocation && onlyHunk?.lines.length === 0;
 
   return {
     path: file.path,
     ...(file.oldPath ? { oldPath: file.oldPath } : {}),
     ...(file.relocation ? { relocation: file.relocation } : {}),
+    ...(isBare ? { bareChange: onlyHunk.header } : {}),
     ...(file.added !== undefined ? { added: file.added } : {}),
     ...(file.removed !== undefined ? { removed: file.removed } : {}),
     kind: file.image ? "image" : isLockfile ? "lockfile" : "text",

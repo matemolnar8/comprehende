@@ -46,6 +46,8 @@ export type ApiGroupFile = {
   status: FileStatus;
   patch: string;
   relocation?: Relocation;
+  /** What changed in a file with no changed lines, such as "Added empty file" or "Mode 100644 → 100755". */
+  bareChange?: string;
   added?: number;
   removed?: number;
   /** False when this group holds only some of the file's live hunks. Pierre cannot hydrate those against the full blobs. */

@@ -23,7 +23,13 @@ import { formatStoredHunkRef } from "../schema/identity.ts";
 import { isLockfilePath } from "../schema/lockfile.ts";
 import type { ReviewDocument } from "../schema/types.ts";
 import { createExampleRepo, SECRET_ADD } from "../test/example-repo.ts";
-import { initEmptyRepo, createLockfileRepo, LOCKFILE_SECRET } from "../test/init-repo.ts";
+import {
+  commitRepo,
+  createLockfileRepo,
+  initEmptyRepo,
+  LOCKFILE_SECRET,
+  writeRepoFiles,
+} from "../test/init-repo.ts";
 import { tempRoots } from "../test/temp-roots.ts";
 
 // The git log shim is a bash script on PATH. Windows spawns only git.exe, so those tests run on POSIX.
@@ -255,6 +261,21 @@ describe("cmdReview git work", { concurrent: false }, () => {
     );
   });
 
+  it("shows a renamed file as an edit, by its new or its old path", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-show-rename-"));
+    roots.push(root);
+    const repo = await createExampleRepo(join(root, "repo"));
+    const show = (path: string) =>
+      cmdShow(repo.root, repo.base, repo.head, {
+        kind: "targets",
+        targets: [{ kind: "file", path }],
+      });
+    const patch = await show("src/helpers.ts");
+    assert.match(patch, /^rename from src\/util\.ts$/m);
+    assert.doesNotMatch(patch, /new file mode/);
+    assert.equal(await show("src/util.ts"), patch);
+  });
+
   it("shows multiple files and hunks in caller order", async () => {
     const root = await mkdtemp(join(tmpdir(), "comprehende-show-many-"));
     roots.push(root);
@@ -375,7 +396,7 @@ describe("cmdReview git work", { concurrent: false }, () => {
     assert.match(patch, /rename from d3\.ts/);
     assert.match(patch, /rename to a2\.ts/);
     assert.match(patch, /gamma-original-header/);
-    assert.match(patch, /diff --git a\/d1\.ts b\/d1\.ts/);
+    assert.match(patch, /rename from d1\.ts/);
   });
 
   it("shows a renamed hunk by the ref the draft writes", async () => {
@@ -417,6 +438,50 @@ describe("cmdReview git work", { concurrent: false }, () => {
     await assert.rejects(() => cmdValidate(repo.root, dataPath), /draft:/);
     await writeFile(dataPath, reviewFileBody(fillDraft(document)));
     await cmdValidate(repo.root, dataPath);
+  });
+
+  it("covers symlinked, empty, and mode-changed files", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-pregroup-bare-"));
+    roots.push(root);
+    await initEmptyRepo(root);
+    await writeRepoFiles(root, {
+      "GUIDE.md": "one\ntwo\nthree\n",
+      "run.sh": "echo run\n",
+      "pnpm-lock.yaml": "lockfileVersion: 9\n",
+    });
+    const base = await commitRepo(root, "base");
+
+    // Plumbing, not chmod and symlink: Windows has neither.
+    await writeRepoFiles(root, {
+      "target.txt": "AGENTS.md",
+      "marker.txt": "",
+      "pnpm-lock.yaml": "lockfileVersion: 10\n",
+    });
+    const target = (await git(root, ["hash-object", "-w", "target.txt"])).trim();
+    await git(root, ["add", "marker.txt", "pnpm-lock.yaml"]);
+    await git(root, ["update-index", "--chmod=+x", "run.sh"]);
+    await git(root, ["update-index", "--cacheinfo", `120000,${target},GUIDE.md`]);
+    await git(root, ["commit", "-m", "head"]);
+    const head = (await git(root, ["rev-parse", "HEAD"])).trim();
+
+    const dataPath = join(root, "review.json");
+    const { document, digest } = await cmdPregroup(root, dataPath, base, head, { digest: true });
+    assert.ok(digest);
+    assert.match(digest, /- GUIDE\.md · modified \+1\/-3/);
+    assert.match(digest, /^old mode 100644\nnew mode 100755$/m);
+    assert.deepEqual(
+      document.groups.flatMap((group) => group.hunkRefs.map(formatStoredHunkRef)).sort(),
+      ["GUIDE.md", "marker.txt", "run.sh"],
+    );
+    await writeFile(dataPath, reviewFileBody(fillDraft(document)));
+    await cmdValidate(root, dataPath);
+
+    const patch = await cmdShow(root, base, head, {
+      kind: "targets",
+      targets: [{ kind: "file", path: "GUIDE.md" }],
+    });
+    assert.match(patch, /^old mode 100644\nnew mode 120000$/m);
+    assert.match(patch, /-one\n2 {3}-two\n3 {3}-three\n {2}1 \+AGENTS\.md\n/);
   });
 
   it("routes linguist-generated schemas to mechanical and skips them in pregroup --digest", async () => {

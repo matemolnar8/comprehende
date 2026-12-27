@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
 import type { DiffLine } from "../../schema/types.ts";
-import { isPureRelocation, movedMarkLabel, movedMarks, relocationWord } from "./relocation.ts";
+import { isHeaderOnly, movedMarkLabel, movedMarks, relocationWord } from "./relocation.ts";
 
 describe("relocationWord", () => {
   it("names a copy, a directory move, and a rename", () => {
@@ -96,35 +96,10 @@ describe("movedMarks", () => {
   });
 });
 
-describe("isPureRelocation", () => {
-  it("is true only for a text file with a relocation and no line delta", () => {
-    assert.equal(
-      isPureRelocation({
-        kind: "text",
-        added: 0,
-        removed: 0,
-        relocation: { kind: "rename", similarity: 100 },
-      }),
-      true,
-    );
-    assert.equal(
-      isPureRelocation({
-        kind: "text",
-        added: 1,
-        removed: 0,
-        relocation: { kind: "rename", similarity: 80 },
-      }),
-      false,
-    );
-    assert.equal(
-      isPureRelocation({
-        kind: "image",
-        added: 0,
-        removed: 0,
-        relocation: { kind: "rename", similarity: 100 },
-      }),
-      false,
-    );
-    assert.equal(isPureRelocation({ kind: "text", added: 0, removed: 0 }), false);
+describe("isHeaderOnly", () => {
+  it("is true only for a text file with no line delta", () => {
+    assert.equal(isHeaderOnly({ kind: "text", added: 0, removed: 0 }), true);
+    assert.equal(isHeaderOnly({ kind: "text", added: 1, removed: 0 }), false);
+    assert.equal(isHeaderOnly({ kind: "image", added: 0, removed: 0 }), false);
   });
 });

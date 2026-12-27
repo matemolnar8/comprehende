@@ -17,7 +17,7 @@ import {
   type LetteredNote,
 } from "../lib/focus.ts";
 import { IMAGE_STATUS, IMAGE_TONE_CLASS, type GroupFile } from "../lib/group-files.ts";
-import { isPureRelocation, movedMarks, relocationWord } from "../lib/relocation.ts";
+import { isHeaderOnly, movedMarks, relocationWord } from "../lib/relocation.ts";
 import { useReview } from "../lib/review-ctx.tsx";
 import { useMarkdownView } from "../lib/theme.ts";
 import { cn } from "../lib/utils.ts";
@@ -74,7 +74,7 @@ export function HunkView({
   const name = basename(file.path);
   const labelDir = label.slice(0, label.length - name.length);
   const word = relocationWord(file);
-  const pure = isPureRelocation(file);
+  const headerOnly = isHeaderOnly(file);
   const moves = useMemo(() => movedMarks(file.hunks), [file.hunks]);
   const bodyId = useId();
 
@@ -107,7 +107,7 @@ export function HunkView({
   );
   const gaps = useMemo(() => hunkGaps(blocks ?? [], file.hunks), [blocks, file.hunks]);
   const digits = useMemo(() => gutterDigits(file.hunks), [file.hunks]);
-  const markdown = file.kind === "text" && !pure && isMarkdownPath(file.path);
+  const markdown = file.kind === "text" && !headerOnly && isMarkdownPath(file.path);
   const markdownView = useMarkdownView();
   // Null when a side cannot be read: the source diff still shows the change.
   const markdownRows = useMarkdownRows(file, markdown && markdownView === "rendered" && !collapsed);
@@ -149,7 +149,7 @@ export function HunkView({
   const compare =
     file.kind === "image" && !collapsed && file.status !== "added" && file.status !== "deleted";
   const imageStatus = file.kind === "image" ? IMAGE_STATUS[file.status] : undefined;
-  const meta = fileMetaLabel(file, imageStatus, pure);
+  const meta = fileMetaLabel(file, imageStatus, headerOnly);
   const diffCommon = {
     path: file.path,
     oldPath: file.oldPath,
@@ -180,13 +180,13 @@ export function HunkView({
         className={cn(
           "sticky top-0 z-10 bg-card px-3 py-2",
           file.kind === "image" && "@container/card",
-          !pure && "cursor-pointer",
-          !collapsed && !pure && "border-b border-border",
+          !headerOnly && "cursor-pointer",
+          !collapsed && !headerOnly && "border-b border-border",
         )}
-        onClick={pure ? undefined : toggleCollapsed}
+        onClick={headerOnly ? undefined : toggleCollapsed}
       >
         <div className="flex min-h-7 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 min-[800px]:flex-nowrap @max-[36rem]/card:flex-wrap">
-          {pure ? null : (
+          {headerOnly ? null : (
             <Button
               type="button"
               variant="ghost"
@@ -241,10 +241,10 @@ export function HunkView({
           <div
             className={cn(
               "flex basis-full items-center gap-x-2 min-[800px]:contents @max-[36rem]/card:flex",
-              !pure && "pl-8",
+              !headerOnly && "pl-8",
             )}
           >
-            {file.kind === "text" && !pure ? (
+            {file.kind === "text" && !headerOnly ? (
               <DiffStat removed={file.removed} added={file.added} />
             ) : null}
             <Button
@@ -279,7 +279,7 @@ export function HunkView({
           </div>
         </div>
         {word !== undefined || fileNote !== undefined || compare ? (
-          <div className={cn("mt-1 flex flex-wrap items-center gap-2", !pure && "pl-8")}>
+          <div className={cn("mt-1 flex flex-wrap items-center gap-2", !headerOnly && "pl-8")}>
             {word !== undefined ? (
               <Badge variant="outline" className="shrink-0 font-medium">
                 {word}
@@ -303,7 +303,7 @@ export function HunkView({
           </div>
         ) : null}
       </header>
-      {pure ? null : (
+      {headerOnly ? null : (
         <div id={bodyId} hidden={collapsed}>
           <HunkBody
             collapsed={collapsed}
@@ -333,11 +333,11 @@ export function HunkView({
 function fileMetaLabel(
   file: GroupFile,
   imageStatus: (typeof IMAGE_STATUS)[GroupFile["status"]] | undefined,
-  pure: boolean,
+  headerOnly: boolean,
 ): string | null {
   if (imageStatus !== undefined) return imageStatus.label;
   if (file.kind === "lockfile") return "Lockfile";
-  if (pure) return null;
+  if (headerOnly) return file.bareChange ?? null;
   return file.hunkCount === 1 ? "1 hunk" : `${file.hunkCount} hunks`;
 }
 

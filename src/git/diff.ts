@@ -272,6 +272,24 @@ function mergeLockfileStubs(
   return merged;
 }
 
+/** Every changed path of the range, with the old path of a rename or copy. No patch text. */
+export async function readNameStatus(
+  cwd: string,
+  baseRef: string,
+  headRef: string,
+): Promise<NameStatusEntry[]> {
+  const output = await git(cwd, [
+    "diff",
+    "--find-renames",
+    "--find-copies",
+    "--name-status",
+    "-z",
+    "--end-of-options",
+    `${baseRef}...${headRef}`,
+  ]);
+  return parseNameStatus(output);
+}
+
 async function readDiffAt(
   cwd: string,
   baseRef: string,
@@ -290,19 +308,7 @@ async function readDiffAt(
   const changed = nameOnlyOutput.split("\0").filter(Boolean);
   if (changed.length === 0) return [];
 
-  let entries: NameStatusEntry[] = [];
-  if (changed.some(isLockfilePath)) {
-    const nameStatusOutput = await git(cwd, [
-      "diff",
-      "--find-renames",
-      "--find-copies",
-      "--name-status",
-      "-z",
-      "--end-of-options",
-      range,
-    ]);
-    entries = parseNameStatus(nameStatusOutput);
-  }
+  const entries = changed.some(isLockfilePath) ? await readNameStatus(cwd, baseRef, headRef) : [];
 
   const lockEntries = entries.filter((entry) => isLockfilePath(entry.path));
   const excludes = [
@@ -471,6 +477,8 @@ type DiffParserState = {
   renameTo?: string;
   origin?: Relocation["kind"];
   similarity?: number;
+  oldMode?: string;
+  newMode?: string;
   active?: LiveHunk;
   hunkRaw: string;
   headerPatch: string;
@@ -485,6 +493,15 @@ function closeActiveHunk(state: DiffParserState): void {
   state.hunks.push(state.active);
   state.active = undefined;
   state.hunkRaw = "";
+}
+
+/** What changed in a text file that git prints with no `@@` hunk. */
+function hunklessChange(state: DiffParserState): string {
+  if (state.origin) return "relocation";
+  if (state.status === "added") return "Added empty file";
+  if (state.status === "deleted") return "Deleted empty file";
+  if (state.oldMode && state.newMode) return `Mode ${state.oldMode} → ${state.newMode}`;
+  return "No changed lines"; // A textconv filter can hide every change.
 }
 
 function finalizeDiffFile(state: DiffParserState): DiffFile {
@@ -504,8 +521,8 @@ function finalizeDiffFile(state: DiffParserState): DiffFile {
   let hunks = state.binary
     ? []
     : state.hunks.map((hunk) => ({ ...hunk, path, ...(oldPath ? { oldPath } : {}) }));
-  if (!state.binary && hunks.length === 0 && oldPath && state.origin) {
-    hunks = [markerHunk(path, oldPath, "relocation")];
+  if (!state.binary && hunks.length === 0) {
+    hunks = [markerHunk(path, oldPath, hunklessChange(state))];
   }
 
   return {
@@ -568,10 +585,16 @@ function applyHeaderLine(state: DiffParserState, line: string): void {
     state.origin = line.startsWith("copy") ? "copy" : "rename";
     state.renameTo = unquoteGitPath(line.slice(line.indexOf("to ") + 3));
     state.status = "renamed";
-  } else if (line.startsWith("new file mode")) {
+  } else if (line.startsWith("old mode ")) {
+    state.oldMode = line.slice(9);
+  } else if (line.startsWith("new mode ")) {
+    state.newMode = line.slice(9);
+  } else if (line.startsWith("new file mode ")) {
     state.status = "added";
-  } else if (line.startsWith("deleted file mode")) {
+    state.newMode = line.slice(14);
+  } else if (line.startsWith("deleted file mode ")) {
     state.status = "deleted";
+    state.oldMode = line.slice(18);
   } else if (line.startsWith("Binary files ") || line.startsWith("GIT binary patch")) {
     state.binary = true;
   } else if (line.startsWith("--- ")) {
@@ -581,8 +604,72 @@ function applyHeaderLine(state: DiffParserState, line: string): void {
   }
 }
 
+const headerLine = (file: DiffFile, start: string): string | undefined =>
+  file.headerPatch
+    .split("\n")
+    .find((line) => line.startsWith(start))
+    ?.slice(start.length);
+
+/**
+ * Git prints a file that turned into a symlink or a submodule (or back) as a deleted section and an
+ * added section with one path. Joins them, so one path is always one file.
+ */
+function joinTypeChange(deleted: DiffFile, added: DiffFile): DiffFile {
+  const [removal] = deleted.hunks;
+  const [addition] = added.hunks;
+  if (deleted.binary || added.binary || !removal || !addition) {
+    return {
+      ...added,
+      status: "modified",
+      binary: true,
+      headerPatch: deleted.headerPatch + added.headerPatch,
+      patch: deleted.patch + added.patch,
+      hunks: [],
+    };
+  }
+
+  const oldName = headerLine(deleted, "--- ") ?? headerLine(added, "+++ ");
+  const newName = headerLine(added, "+++ ") ?? headerLine(deleted, "--- ");
+  const headerPatch = [
+    deleted.headerPatch.split("\n", 1)[0],
+    `old mode ${headerLine(deleted, "deleted file mode ")}`,
+    `new mode ${headerLine(added, "new file mode ")}`,
+    `--- ${oldName}`,
+    `+++ ${newName}`,
+    "",
+  ].join("\n");
+  const header = `@@ -${removal.oldStart},${removal.oldLines} +${addition.newStart},${addition.newLines} @@`;
+  const body = [removal, addition].map((hunk) => hunk.patch.slice(hunk.patch.indexOf("\n") + 1));
+  const patch = `${header}\n${body.join("")}`;
+  return {
+    ...added,
+    status: "modified",
+    headerPatch,
+    patch: headerPatch + patch,
+    hunks: [
+      {
+        ...addition,
+        oldStart: removal.oldStart,
+        oldLines: removal.oldLines,
+        header,
+        lines: [...removal.lines, ...addition.lines],
+        patch,
+      },
+    ],
+  };
+}
+
 export function parseUnifiedDiff(text: string): DiffFile[] {
   const files: DiffFile[] = [];
+  const closeFile = (closing: DiffParserState) => {
+    const file = finalizeDiffFile(closing);
+    const previous = files.at(-1);
+    if (previous?.path === file.path && previous.status === "deleted" && file.status === "added") {
+      files[files.length - 1] = joinTypeChange(previous, file);
+    } else {
+      files.push(file);
+    }
+  };
   let state: DiffParserState | undefined;
 
   for (let offset = 0; offset < text.length;) {
@@ -594,7 +681,7 @@ export function parseUnifiedDiff(text: string): DiffFile[] {
     offset = rawEnd;
 
     if (line.startsWith("diff --git ")) {
-      if (state) files.push(finalizeDiffFile(state));
+      if (state) closeFile(state);
       state = {
         path: parseDiffGitLine(line),
         status: "modified",
@@ -646,7 +733,7 @@ export function parseUnifiedDiff(text: string): DiffFile[] {
     applyHeaderLine(state, line);
   }
 
-  if (state) files.push(finalizeDiffFile(state));
+  if (state) closeFile(state);
   return files;
 }
 
