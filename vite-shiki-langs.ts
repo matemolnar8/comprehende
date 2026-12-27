@@ -1,32 +1,12 @@
 import { EXTENSION_TO_FILE_FORMAT } from "@pierre/diffs";
 import { bundledLanguagesInfo } from "shiki/langs";
-import type { Plugin } from "vite";
+import type { Plugin, Rolldown } from "vite";
 import { SHIKI_LANGS_FILE, shikiLangId, type ShikiLangsManifest } from "./src/api/shiki-langs.ts";
 
 export function shikiLangChunks(): Plugin {
   return {
     name: "shiki-lang-chunks",
-    outputOptions(options) {
-      const previous = options.codeSplitting;
-      const previousGroups =
-        typeof previous === "object" && previous !== null ? (previous.groups ?? []) : [];
-      options.codeSplitting = {
-        ...(typeof previous === "object" && previous !== null ? previous : {}),
-        includeDependenciesRecursively: false,
-        groups: [
-          {
-            debugName: "shiki-langs",
-            test: (id) => shikiLangId(id) !== undefined,
-            name(id) {
-              const lang = shikiLangId(id);
-              return lang === undefined ? undefined : `shiki-lang-${lang}`;
-            },
-          },
-          ...previousGroups,
-        ],
-      };
-      return options;
-    },
+    outputOptions: splitChunks("shiki-lang", shikiLangId),
     generateBundle(_options, bundle) {
       const chunkImports = new Map<string, string[]>();
       const langFiles = new Map<string, string>();
@@ -88,6 +68,29 @@ export function shikiLangChunks(): Plugin {
         source: `${JSON.stringify(manifest)}\n`,
       });
     },
+  };
+}
+
+/** Puts each module that `idOf` names in a chunk of its own, called `<prefix>-<id>`. */
+export function splitChunks(prefix: string, idOf: (moduleId: string) => string | undefined) {
+  return (options: Rolldown.OutputOptions): Rolldown.OutputOptions => {
+    const previous = typeof options.codeSplitting === "object" ? options.codeSplitting : {};
+    options.codeSplitting = {
+      ...previous,
+      includeDependenciesRecursively: false,
+      groups: [
+        {
+          debugName: `${prefix}s`,
+          test: (moduleId) => idOf(moduleId) !== undefined,
+          name(moduleId) {
+            const id = idOf(moduleId);
+            return id === undefined ? undefined : `${prefix}-${id}`;
+          },
+        },
+        ...(previous.groups ?? []),
+      ],
+    };
+    return options;
   };
 }
 

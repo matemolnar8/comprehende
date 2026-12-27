@@ -88,6 +88,10 @@ async function loadManifest(manifestPath: string): Promise<ShikiLangsManifest | 
   }
 }
 
+/** Absolute paths of the chunks and their `.map` siblings. */
+export const chunkFilePaths = (uiRoot: string, chunks: readonly string[]) =>
+  new Set(chunks.map((chunk) => resolve(uiRoot, chunk)).flatMap((path) => [path, `${path}.map`]));
+
 /** Absolute paths under `uiRoot` (chunks and `.map` siblings) that this diff does not need. */
 export async function unusedHighlighterChunkPaths(
   uiRoot: string,
@@ -97,11 +101,5 @@ export async function unusedHighlighterChunkPaths(
   const manifest = await loadManifest(join(uiRoot, SHIKI_LANGS_FILE));
   if (!manifest) return new Set();
 
-  const unusedPaths = new Set<string>();
-  for (const chunk of unusedHighlighterChunks(manifest, paths, fences)) {
-    const absPath = resolve(uiRoot, chunk);
-    unusedPaths.add(absPath);
-    unusedPaths.add(`${absPath}.map`);
-  }
-  return unusedPaths;
+  return chunkFilePaths(uiRoot, unusedHighlighterChunks(manifest, paths, fences));
 }

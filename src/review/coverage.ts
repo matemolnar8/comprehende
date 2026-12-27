@@ -35,7 +35,7 @@ import type {
   ReviewHunkRef,
   SourceSide,
 } from "../schema/types.ts";
-import { buildDigest, isMechanicalFile } from "./digest.ts";
+import { appendToMap, buildDigest, isMechanicalFile } from "./digest.ts";
 
 export type GroupCoverage = {
   group: ReviewGroup;
@@ -65,12 +65,6 @@ type CarriedAnchors = {
 };
 
 export type StaleCommentPin = { id: string; path: string; side: SourceSide; line: number };
-
-function appendToMap<K, V>(map: Map<K, V[]>, key: K, value: V): void {
-  const list = map.get(key);
-  if (list) list.push(value);
-  else map.set(key, [value]);
-}
 
 /** True when any group references a directory (so `dirRefErrors` needs moved and generated flags). */
 export const documentHasDirRef = (doc: ReviewDocument) =>

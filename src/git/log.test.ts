@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { describe, it } from "vite-plus/test";
 import { git } from "./exec.ts";
 import { listCommits } from "./log.ts";
+import { initEmptyRepo } from "../test/init-repo.ts";
 import { tempRoots } from "../test/temp-roots.ts";
 
 const roots = tempRoots();
@@ -13,10 +14,7 @@ describe("listCommits", () => {
   it("keeps a multiline body and does not treat it as a second commit", async () => {
     const root = await mkdtemp(join(tmpdir(), "comprehende-log-"));
     roots.push(root);
-    await git(root, ["init", "-b", "main"]);
-    await git(root, ["config", "user.email", "comprehende@example.com"]);
-    await git(root, ["config", "user.name", "Comprehende Fixture"]);
-    await git(root, ["config", "commit.gpgsign", "false"]);
+    await initEmptyRepo(root);
 
     await writeFile(join(root, "a.txt"), "one\n", "utf8");
     await git(root, ["add", "."]);
@@ -46,10 +44,7 @@ describe("listCommits", () => {
   it("returns an empty list when the range has no commits", async () => {
     const root = await mkdtemp(join(tmpdir(), "comprehende-log-empty-"));
     roots.push(root);
-    await git(root, ["init", "-b", "main"]);
-    await git(root, ["config", "user.email", "comprehende@example.com"]);
-    await git(root, ["config", "user.name", "Comprehende Fixture"]);
-    await git(root, ["config", "commit.gpgsign", "false"]);
+    await initEmptyRepo(root);
     await writeFile(join(root, "a.txt"), "one\n", "utf8");
     await git(root, ["add", "."]);
     await git(root, ["commit", "-m", "only"]);

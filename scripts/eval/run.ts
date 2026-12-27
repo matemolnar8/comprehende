@@ -28,7 +28,7 @@ import { exitOnStopSignals, isStopping } from "./children.ts";
 import { claimBullets, runRubricGrader } from "./graders.ts";
 import { classifyInfraError, formatInfraStop, type InfraStop } from "./infra.ts";
 import { checkMuseAllowance, contributorModel } from "./musecode.ts";
-import { parseGithubRepoRemote } from "./github.ts";
+import { parseGithubRepo } from "../pages-review.ts";
 import { writeGradingPacket } from "./packet.ts";
 import { producerModelId, producerPrompt, runProducer, type Producer } from "./producer.ts";
 import {
@@ -399,7 +399,7 @@ async function evalOneCase(opts: {
           document,
           expect: opts.spec.expect,
           frozen,
-          repo: parseGithubRepoRemote(opts.spec.repo),
+          repo: parseGithubRepo(opts.spec.repo),
         });
       } catch (error) {
         result.validateError ??= error instanceof Error ? error.message : String(error);

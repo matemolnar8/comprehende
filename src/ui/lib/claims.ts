@@ -6,6 +6,7 @@ import {
   isLinePinned,
 } from "../../schema/source.ts";
 import type { Attention, ReviewDocument, Source } from "../../schema/types.ts";
+import { prefersReducedMotion } from "./motion.ts";
 import { groupParts, type PartGroup } from "./parts.ts";
 import type { Selection } from "./selection.ts";
 
@@ -90,7 +91,6 @@ export function useClaimFocus(focusKey: string | undefined): void {
     if (!(el instanceof HTMLElement)) {
       return;
     }
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    el.scrollIntoView({ block: "center", behavior: reduce ? "instant" : "smooth" });
+    el.scrollIntoView({ block: "center", behavior: prefersReducedMotion() ? "instant" : "smooth" });
   }, [focusKey]);
 }

@@ -19,7 +19,7 @@ import {
 } from "../schema/types.ts";
 import { carryAnchors, joinCoverage, type CarriedHunk } from "./coverage.ts";
 import { BATCH_CHARS, plural } from "./batch.ts";
-import { buildDigest } from "./digest.ts";
+import { appendToMap, buildDigest } from "./digest.ts";
 import { numberedPatch } from "./show.ts";
 import { DRAFT_GROUP_STUB, draftUpdateWhy } from "./draft.ts";
 
@@ -68,12 +68,6 @@ type RefreshContext = {
   /** Source ids whose comment pin no longer sits on a live line. */
   stalePins: string[];
 };
-
-function appendToMap<K, V>(map: Map<K, V[]>, key: K, value: V): void {
-  const list = map.get(key);
-  if (list) list.push(value);
-  else map.set(key, [value]);
-}
 
 /** A hunk keeps its identity across a push or rebase when its path and its changed lines are the same. */
 function contentKey(file: DiffFile, hunk: LiveHunk): string {

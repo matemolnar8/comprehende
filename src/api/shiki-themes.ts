@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import * as z from "zod";
 import { DEFAULT_SHIKI_THEMES } from "../schema/types.ts";
+import { chunkFilePaths } from "./shiki-langs.ts";
 
 export const SHIKI_THEMES_FILE = "shiki-themes.json";
 
@@ -63,11 +64,5 @@ export async function unusedShikiThemeChunkPaths(
   const manifest = await loadManifest(join(uiRoot, SHIKI_THEMES_FILE));
   if (!manifest) return new Set();
 
-  const unusedPaths = new Set<string>();
-  for (const chunk of unusedShikiThemeChunks(manifest, themes)) {
-    const absPath = resolve(uiRoot, chunk);
-    unusedPaths.add(absPath);
-    unusedPaths.add(`${absPath}.map`);
-  }
-  return unusedPaths;
+  return chunkFilePaths(uiRoot, unusedShikiThemeChunks(manifest, themes));
 }
