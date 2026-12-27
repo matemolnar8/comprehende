@@ -22,9 +22,9 @@ const TEXT_LABELS = { title: "Title", summary: "What", why: "Why" } as const;
 const STRIKE = "text-muted-foreground line-through decoration-del/60";
 const isEmpty = (change: ApiListChange) => change.added.length === 0 && change.removed.length === 0;
 
-function hunkCountsLabel(counts: ApiHunkCounts & { gone?: number }): string | null {
+function hunkCountsLabel(counts: ApiHunkCounts): string | null {
   const parts = (["new", "changed", "reformat", "gone"] as const)
-    .map((kind) => [kind, counts[kind] ?? 0] as const)
+    .map((kind) => [kind, counts[kind]] as const)
     .filter(([, count]) => count > 0)
     .map(([kind, count]) => {
       const adjective = kind === "reformat" ? "reformatted" : kind;
@@ -45,7 +45,8 @@ export function Changes() {
     changes.groups.length === 0 &&
     Object.keys(changes.text).length === 0 &&
     isEmpty(changes.lookFor) &&
-    isEmpty(changes.sources);
+    isEmpty(changes.sources) &&
+    isEmpty(changes.parts);
 
   return (
     <Brief
@@ -58,6 +59,7 @@ export function Changes() {
       <TextFields text={changes.text} />
       <ListField label="Things to check" change={changes.lookFor} />
       <ListField label="Sources" change={changes.sources} />
+      <ListField label="Stories" change={changes.parts} />
       {quiet ? (
         <p className={cn(briefProse, "text-muted-foreground")}>The review text is the same.</p>
       ) : null}
@@ -136,6 +138,9 @@ function GroupChange({
           {group.state === "kept" ? <TextFields text={group.text} /> : null}
           {group.attention !== undefined ? <AttentionField change={group.attention} /> : null}
           <ListField label="Questions" change={group.questions} />
+          <ListField label="Agent focus" change={group.focus} />
+          <ListField label="Notes" change={group.notes} />
+          <ListField label="File notes" change={group.fileNotes} />
           {group.state === "kept" ? <ListField label="Files" change={group.files} mono /> : null}
         </div>
       ) : null}

@@ -97,11 +97,12 @@ export type ApiAttentionChange =
   | { before: Attention | null; after: Attention }
   | { before: Attention; after: null };
 
-/** Live hunks, counted the way refresh tags them. */
+/** Hunks, counted the way refresh tags them. */
 export type ApiHunkCounts = {
   new: number;
   changed: number;
   reformat: number;
+  gone: number;
 };
 
 export type ApiGroupChange = {
@@ -111,6 +112,12 @@ export type ApiGroupChange = {
   text: ApiTextChanges;
   attention?: ApiAttentionChange;
   questions: ApiListChange;
+  /** Captions of the focus ranges. */
+  focus: ApiListChange;
+  /** Text of the line notes. */
+  notes: ApiListChange;
+  /** Each as Markdown: the path in code, then the note. */
+  fileNotes: ApiListChange;
   files: ApiListChange;
   /** Missing when git no longer has the previous commits. */
   hunks?: ApiHunkCounts;
@@ -123,10 +130,12 @@ export type ApiChanges = {
   lookFor: ApiListChange;
   /** Source labels. */
   sources: ApiListChange;
+  /** Each as Markdown: the story name in bold, then its summary. */
+  parts: ApiListChange;
   /** Groups that changed, in reading order; removed groups last. */
   groups: ApiGroupChange[];
   /** Missing when git no longer has the previous commits. */
-  hunks?: ApiHunkCounts & { gone: number };
+  hunks?: ApiHunkCounts;
 };
 
 export type ApiFile = {

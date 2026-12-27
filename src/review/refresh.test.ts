@@ -678,7 +678,12 @@ describe("cmdRefresh", () => {
     assert.deepEqual(changes?.since, { baseSha: repo.base, headSha: before.source.headSha });
     assert.deepEqual(changes?.hunks, { new: 1, changed: 1, reformat: 0, gone: 1 });
     const groups = new Map(changes?.groups.map((group) => [group.id, group]));
-    assert.deepEqual(groups.get(MIXED_GROUP_APP)?.hunks, { new: 0, changed: 1, reformat: 0 });
+    assert.deepEqual(groups.get(MIXED_GROUP_APP)?.hunks, {
+      new: 0,
+      changed: 1,
+      reformat: 0,
+      gone: 0,
+    });
     assert.deepEqual(groups.get(MIXED_GROUP_DOCS)?.files, { added: [], removed: ["README.md"] });
     assert.equal(groups.get("update")?.state, "added");
     assert.equal(groups.has("helpers"), false, "unchanged groups stay out");
