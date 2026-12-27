@@ -12,7 +12,6 @@ export const listedCliPins = (markdown: string) =>
 export const applyCliPin = (markdown: string, version: string) =>
   markdown.replace(PIN, cliPin(version));
 
-/** Rewrite every `npx comprehende@…` invocation to `command`. */
 export const replaceCliPin = (markdown: string, command: string) => markdown.replace(PIN, command);
 
 export function cliPinErrors(markdown: string, version: string): string[] {

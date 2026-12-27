@@ -326,7 +326,6 @@ export function ImageModeControl() {
   );
 }
 
-/** The images show once both are loaded. */
 function WipeStage({
   oldSrc,
   newSrc,

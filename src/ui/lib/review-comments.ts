@@ -50,7 +50,6 @@ type DiffFile = { path: string; oldPath?: string };
 const sidePath = (file: DiffFile, side: LineTarget["side"]) =>
   side === "old" ? (file.oldPath ?? file.path) : file.path;
 
-/** The line comments on either side of one diff file. */
 export function lineCommentsOn(comments: readonly ReviewComment[], file: DiffFile): LineComment[] {
   return comments.filter(
     (comment): comment is LineComment =>

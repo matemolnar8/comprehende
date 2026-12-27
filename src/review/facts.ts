@@ -138,7 +138,6 @@ export async function readFacts(
     blobByKey.set(blobCacheKey(spec.ref, spec.path), blobs[index]);
   });
 
-  // 1. Diff totals including lockfiles when lockfiles are present.
   const totalFacts: string[] = [];
   const lockfiles = files.filter((file) => isLockfilePath(file.path));
   if (lockfiles.length > 0) {
@@ -177,7 +176,6 @@ export async function readFacts(
     }
   }
 
-  // 2. Byte-identical non-empty files at head.
   const identicalFacts: string[] = [];
   for (const paths of byBase.values()) {
     if (paths.length < 2) continue;
@@ -201,7 +199,7 @@ export async function readFacts(
     }
   }
 
-  // 3. Semantic JSON diff (skipping huge blobs, unsafe/exponent numbers, and duplicate pairs).
+  // Semantic JSON diff (skipping huge blobs, unsafe/exponent numbers, and duplicate pairs).
   const jsonFacts: string[] = [];
   const reportedJsonHash = new Set<string>();
   for (const file of modifiedJsonFiles) {

@@ -385,8 +385,8 @@ export function proseLints(document: ReviewDocument): string[] {
 }
 
 /**
- * The skill asks for at most two sentences for the document summary and multi-file group
- * summaries, and allows a third sentence in a one-file group for file-level facts.
+ * The skill asks for one sentence and an optional second. The lint allows a third sentence only
+ * in a one-file group.
  */
 function summaryFields(
   document: ReviewDocument,

@@ -42,7 +42,7 @@ function changedPixelRgb(oldAlpha: number, newAlpha: number): readonly [number, 
   return [200, 40, 160];
 }
 
-/** Paint a same-size RGBA pair. Unchanged pixels go gray; changed pixels go magenta. */
+/** Paint a same-size RGBA pair. Unchanged pixels go gray, new ones green, gone ones red, and other changes magenta. */
 export function diffRgba(
   oldPx: Uint8ClampedArray,
   newPx: Uint8ClampedArray,

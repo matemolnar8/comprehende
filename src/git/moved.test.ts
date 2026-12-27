@@ -99,7 +99,7 @@ describe("markMovedLines", () => {
       "diff",
       "--find-renames",
       "--find-copies",
-      "--color-moved=plain",
+      "--color-moved=blocks",
       "--color=always",
       `${base}...${head}`,
     ]);

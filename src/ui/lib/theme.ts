@@ -227,7 +227,6 @@ export const SYNTAX_RECOLORS = {
   },
 } as const satisfies Record<"light" | "dark", SyntaxRecolor>;
 
-/** A copy of `theme` named `name`, with token colours repainted and a number rule added. */
 export function recolorTheme<T extends RecolorableTheme>(
   theme: T,
   name: string,

@@ -88,7 +88,7 @@ const prCommentRequiredError = (issue: { input?: unknown }) =>
 const linkedSourceSchema = strictObject({
   ...baseSourceFields,
   kind: z.enum(["ticket", "pr", "commit"]),
-  url: nonEmptyString("Omit for transcripts.").optional(),
+  url: nonEmptyString().optional(),
 });
 
 const transcriptSourceSchema = strictObject({
@@ -99,7 +99,7 @@ const transcriptSourceSchema = strictObject({
 const prCommentSourceSchema = strictObject({
   ...baseSourceFields,
   kind: z.literal("pr-comment"),
-  url: nonEmptyString("Omit for transcripts.").optional(),
+  url: nonEmptyString().optional(),
   author: z
     .string({ error: prCommentRequiredError })
     .min(1, { error: "must be a non-empty string" })

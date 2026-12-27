@@ -300,7 +300,6 @@ export const isMechanicalFile = (file: Pick<DigestFile, "kind" | "replaces" | "r
   !file.replaces &&
   !file.replacedBy;
 
-/** Collapse deterministic digest kinds into human-scannable buckets. */
 function fileBucket(
   file: Pick<DigestFile, "path" | "kind" | "replaces" | "replacedBy">,
 ): DiffBucketKind {
@@ -335,7 +334,6 @@ export function summarizeBuckets(
   return ordered;
 }
 
-/** Compact single-line summary of non-empty buckets for digest output. */
 export function formatBucketStats(buckets: readonly DiffBucketStat[]): string | undefined {
   if (buckets.length === 0) return undefined;
   return buckets
@@ -416,7 +414,6 @@ function mechanicalDirs(files: DigestFile[]): DigestDir[] {
   return dirs;
 }
 
-/** The collapsed directory whose ref covers `path`, if any. */
 export const digestDirOf = (digest: ChangeDigest, path: string) =>
   digest.dirs.find((entry) => path.startsWith(entry.dir));
 

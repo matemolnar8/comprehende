@@ -203,7 +203,6 @@ function CommentComposer({
   );
 }
 
-/** One of the user's comments, with edit and delete. */
 function YourComment({
   comment,
   showLine = false,
@@ -255,7 +254,6 @@ function YourComment({
   );
 }
 
-/** The user's comments on one target, then a composer while `composing`. */
 export function CommentThread({
   target,
   comments,
