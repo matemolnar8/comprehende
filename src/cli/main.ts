@@ -4,7 +4,12 @@ import { spawn } from "node:child_process";
 import type { Server } from "node:http";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { openReview, pinReviewSource, reviewProblems, type ReviewContext } from "../api/live.ts";
+import {
+  openReview,
+  pinReviewSource,
+  reviewProblems,
+  type FullReviewContext,
+} from "../api/live.ts";
 import { exportStaticSite } from "../api/snapshot.ts";
 import { loadThemes, THEME_FILE } from "../api/theme.ts";
 import { assertWorkTree, readRepoIdentity } from "../git/repo.ts";
@@ -31,7 +36,7 @@ import {
 type RunOptions = { cwd?: string };
 
 function reportReviewWarnings(
-  ctx: ReviewContext,
+  ctx: FullReviewContext,
   live: { baseSha: string; headSha: string },
   dataPath: string,
   note: string,
