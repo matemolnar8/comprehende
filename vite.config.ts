@@ -53,10 +53,31 @@ export default defineConfig({
   staged: {
     "*": "vp check --fix",
   },
-  // The CLI bundle. `pnpm build` runs this first: it cleans `dist/`, then `vp build` adds `dist/ui`.
+  run: {
+    tasks: {
+      "build:cli": {
+        command: "vp pack",
+        cache: {
+          output: ["dist/cli/**"],
+        },
+      },
+      "build:ui": {
+        command: "vp build",
+        cache: {
+          output: ["dist/ui/**"],
+        },
+      },
+      "build:dist": {
+        command: "node -e ''",
+        dependsOn: ["build:cli", "build:ui"],
+        cache: false,
+      },
+    },
+  },
+  // The CLI bundle. Disjoint from `dist/ui` so `vp pack` and `vp build` run and cache independently.
   pack: {
-    entry: { "cli/main": `${repoRoot}src/cli/main.ts` },
-    outDir: `${repoRoot}dist`,
+    entry: { main: `${repoRoot}src/cli/main.ts` },
+    outDir: `${repoRoot}dist/cli`,
     fixedExtension: false,
     dts: false,
   },
