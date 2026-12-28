@@ -186,6 +186,7 @@ async function openDiff(
       headRef: document.source.headRef,
       baseSha: range.baseSha,
       headSha: range.headSha,
+      mergeBaseSha: range.mergeBaseSha,
     },
     files,
     coverage,

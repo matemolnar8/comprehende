@@ -158,7 +158,14 @@ export type ApiReview = {
     /** Local work tree path. Null in an export: it names a folder on the machine that wrote it. */
     root: string | null;
   };
-  resolved: { baseRef: string; headRef: string; baseSha: string; headSha: string };
+  resolved: {
+    baseRef: string;
+    headRef: string;
+    /** The tip of `baseRef`, which can be ahead of the fork point. A diff starts at `mergeBaseSha`. */
+    baseSha: string;
+    headSha: string;
+    mergeBaseSha: string;
+  };
   coverage: {
     unassignedCount: number;
     staleCount: number;

@@ -20,6 +20,7 @@ function reviewContext(
       headRef: "HEAD",
       baseSha: "1".repeat(40),
       headSha: "2".repeat(40),
+      mergeBaseSha: "1".repeat(40),
     },
     files,
     coverage: {
