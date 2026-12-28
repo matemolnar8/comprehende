@@ -5,13 +5,13 @@ Answer questions about this review concern.
 When no question follows this paste, explain this review concern.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify c0743b98623e30977ca9594aaffc918a803c2206` and `git rev-parse --verify 8d257da5483d0bba0c5adbb331b684196bd41a1d` in this repository.
+   Run `git rev-parse --verify 2d90517e0ff1c7c71c08c610c6c61d997102027b` and `git rev-parse --verify 41b7ae6aa23fc500bba46d65cb8fbb9f7eae6d21` in this repository.
    Done when both objects exist.
 
 2. Load the hunks.
    A hunk ref is a pointer into the live git diff at the pinned SHAs.
    `<path>` and `<dir>/` name every change there. `<path>@<old>+<new>` names the hunk that starts at those base and head lines.
-   For each hunk ref, run `git diff --find-renames c0743b98623e30977ca9594aaffc918a803c2206 8d257da5483d0bba0c5adbb331b684196bd41a1d -- <path>`. For a renamed file, pass the old path too.
+   For each hunk ref, run `git diff --find-renames 2d90517e0ff1c7c71c08c610c6c61d997102027b 41b7ae6aa23fc500bba46d65cb8fbb9f7eae6d21 -- <path>`. For a renamed file, pass the old path too.
    Done when every hunk ref has a matching live hunk.
 
 3. Answer from live git.
@@ -24,24 +24,24 @@ When no question follows this paste, explain this review concern.
 Repository: comprehende
 Origin: git@github.com:matemolnar8/comprehende.git
 
-base (merge-base)  c0743b98623e30977ca9594aaffc918a803c2206
+base (merge-base)  2d90517e0ff1c7c71c08c610c6c61d997102027b
 
-head               8d257da5483d0bba0c5adbb331b684196bd41a1d
+head               41b7ae6aa23fc500bba46d65cb8fbb9f7eae6d21
 
 Named refs at pin: origin/main ... perf/eval-cache-and-concurrency
 
 Read the diff:
 
-git diff --find-renames c0743b98623e30977ca9594aaffc918a803c2206 8d257da5483d0bba0c5adbb331b684196bd41a1d
+git diff --find-renames 2d90517e0ff1c7c71c08c610c6c61d997102027b 41b7ae6aa23fc500bba46d65cb8fbb9f7eae6d21
 
 Review concern 02 of 02: Default --jobs 2 and overlap export with grading (`eval-concurrency-and-export`)
 
 The what:
 
-Changes default eval --jobs from 1 to 2 to match CI and halve default smoke/full run times, overlaps exportStaticSite with runRubricGrader in evalOneCase, and updates args tests and docs/eval.md.
+Changes default eval --jobs from 1 to 2, overlaps exportStaticSite with runRubricGrader while joining any concurrent artifact errors deterministically, and updates args tests and docs/eval.md.
 
 Attention (tradeoff):
-Defaulting --jobs to 2 halves wall-clock time on smoke and full eval runs but doubles peak concurrent producer requests; callers hitting tight provider rate limits can still pass --jobs 1.
+Defaulting --jobs to 2 halves wall-clock time on multi-case runs at 2x peak concurrent producer requests (callers can still pass --jobs 1), and exportTask now runs alongside gradeTask even if packet creation throws.
 
 Hunk refs for this concern:
 - scripts/eval/args.ts
