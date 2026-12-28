@@ -53,6 +53,8 @@ Before adding a rule to `skills-next/comprehende/SKILL.md`, check whether a shar
 
 ## CI artifacts
 
+A push to `main` skips the suite when `scripts/eval/fingerprint.ts` gives a hash that already has a green run. A version bump, a test, or a UI change alone keeps the hash. The green mark is an Actions cache entry, which GitHub drops after 7 days without use, so a miss only costs a run. Start the workflow by hand to run the suite anyway.
+
 The eval workflow uploads `eval/runs` as the artifact `eval-run`. `gh run download <run id> -D <dir>` puts each case at `<dir>/eval-run/<stamp>/<case>/`, or `<case>.t<n>/` for trial n of a `--repeat` run. Each case folder has `result.json`, plus `review.json`, `producer.md`, `packet.md`, `rubric.json`, and `site/` when that step ran. `scripts/eval/result.ts` defines the shape of `result.json` and `summary.json`.
 
 ## Known flaky expects

@@ -4,6 +4,8 @@
 # secret is missing. A login that fails its check stays, so the run fails
 # visibly. Skips (does not fail) when neither secret is set.
 # Event-driven: path filter on main, plus workflow_dispatch. Not a cron.
+# A push whose eval inputs already have a green run skips the suite, such as a release
+# that only moves the version. workflow_dispatch always runs it.
 
 name: Eval suite
 
@@ -27,7 +29,39 @@ permissions:
   contents: read
 
 jobs:
+  inputs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      hash: ${{ steps.inputs.outputs.hash }}
+      green: ${{ steps.green.outputs.cache-hit }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Fingerprint the eval inputs
+        id: inputs
+        run: |
+          hash="$(node scripts/eval/fingerprint.ts)"
+          echo "hash=${hash}" >> "$GITHUB_OUTPUT"
+      - name: Look for a green run of these inputs
+        id: green
+        uses: actions/cache/restore@v4
+        with:
+          path: eval-green
+          key: eval-green-${{ steps.inputs.outputs.hash }}
+          lookup-only: true
+      - name: Report the skip
+        if: steps.green.outputs.cache-hit == 'true' && github.event_name == 'push'
+        run: echo "These eval inputs already have a green run. Skipping the suite." >> "$GITHUB_STEP_SUMMARY"
+
   eval:
+    needs: inputs
+    if: needs.inputs.outputs.green != 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
@@ -54,6 +88,7 @@ jobs:
       - name: Install ripgrep
         run: sudo apt-get install -y ripgrep
       - name: Full graded eval
+        id: eval
         env:
           MUSE_AUTH_JSON: ${{ secrets.MUSE_AUTH_JSON }}
           MUSE_CODE_API_KEY: ${{ secrets.MUSE_CODE_API_KEY }}
@@ -78,6 +113,7 @@ jobs:
             echo "No working login and no MUSE_CODE_API_KEY. Skipping the full graded suite."
             echo "Add the secrets under Settings → Secrets and variables → Actions."
             echo "::warning::no Muse credential available; full eval skipped"
+            echo "measured=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           unset GITHUB_TOKEN GH_TOKEN
@@ -90,3 +126,14 @@ jobs:
           path: eval/runs
           if-no-files-found: ignore
           retention-days: 7
+      # A failed eval ends the job before this step, unlike a run with no credential.
+      - name: Mark these inputs green
+        id: mark
+        if: steps.eval.outputs.measured != 'false'
+        run: echo "${GITHUB_SHA}" > eval-green
+      - name: Save the green mark
+        if: steps.mark.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: eval-green
+          key: eval-green-${{ needs.inputs.outputs.hash }}
