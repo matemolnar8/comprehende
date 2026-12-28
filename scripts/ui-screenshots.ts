@@ -1,20 +1,20 @@
 #!/usr/bin/env node
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, statSync } from "node:fs";
-import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { copyFile, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium, type Browser, type Page } from "@playwright/test";
 import { THEME_FILE } from "../src/api/theme.ts";
-import { git } from "../src/git/exec.ts";
+import { git, gitOk } from "../src/git/exec.ts";
 import { loadDocument } from "../src/review/load.ts";
 import { startServer } from "../src/server/http.ts";
 import { decodePng } from "../src/test/png.ts";
 import { collectRuntimeErrors } from "../src/test/runtime-errors.ts";
 import { THEME_STORAGE_KEY, type ResolvedTheme } from "../src/ui/lib/theme.ts";
 import { loadEvalCase } from "./eval/case.ts";
-import { addDetachedWorktree, CASE_BUNDLE, cloneCaseBundle } from "./eval/clone.ts";
+import { CASE_BUNDLE, cloneCaseBundle } from "./eval/clone.ts";
 
 // A real pull request from an eval case, with the review a model wrote for it during an eval run.
 const CASE_ID = "cigster-99";
@@ -23,10 +23,9 @@ const REVIEW_FILE = "ui-screenshots.review.json";
 const BUILD_INPUT_FILES = [
   "package.json",
   "pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
+  "node_modules/.modules.yaml",
   "tsconfig.json",
-  "vite.config.ts",
-  "vite-shiki-langs.ts",
-  "vite-ui-assets.ts",
 ] as const;
 
 const VIEWPORTS = {
@@ -58,14 +57,16 @@ const SCENES: readonly Scene[] = [
         .getByRole("button", { name: /open file/i })
         .first()
         .click();
-      const blameLoaded = page.waitForResponse((res) => res.url().includes("/api/blame/"));
-      await page.getByRole("button", { name: "Blame", exact: true }).click();
-      await blameLoaded;
-      await page
-        .locator('[aria-busy="true"]')
-        .waitFor({ state: "detached" })
-        .catch(() => {});
-      await waitForVisibleSyntax(page, ".review-inspector diffs-container");
+      await Promise.all([
+        page.waitForResponse((res) => res.url().includes("/api/blame/") && res.ok()),
+        page.getByRole("button", { name: "Blame", exact: true }).click(),
+      ]);
+      await page.waitForFunction("document.querySelectorAll('[aria-busy=\"true\"]').length === 0");
+      await waitForVisibleDiffs(page, ".review-inspector diffs-container", {
+        allowEmpty: false,
+        requireSyntax: true,
+        sceneName: "4-inspector-blame",
+      });
     },
   },
   {
@@ -75,6 +76,35 @@ const SCENES: readonly Scene[] = [
     theme: "light",
     act: async (page) => {
       await page.getByRole("button", { name: /\.png/ }).first().click();
+      // `scrollToHunk` defers scrolling by two animation frames; wait for scroll and async image fetch.
+      await page.evaluate(
+        "new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))",
+      );
+      await page.waitForFunction(`(() => {
+        const imgs = [...document.querySelectorAll("img")].filter((img) => {
+          const rect = img.getBoundingClientRect();
+          const style = getComputedStyle(img);
+          return (
+            style.display !== "none" &&
+            style.visibility !== "hidden" &&
+            rect.width > 0 &&
+            rect.height > 0 &&
+            rect.top < window.innerHeight &&
+            rect.bottom > 0
+          );
+        });
+        if (imgs.length === 0) return false;
+        const stillReading = [...document.querySelectorAll("*")].some(
+          (el) => el.childElementCount === 0 && el.textContent?.trim() === "Reading image…",
+        );
+        if (stillReading) return false;
+        return imgs.every((img) => {
+          if (!img.complete || img.naturalWidth === 0) return false;
+          const fig = img.closest("figure");
+          const caption = fig?.querySelector("figcaption");
+          return caption == null || !caption.classList.contains("invisible");
+        });
+      })()`);
     },
   },
   { name: "6-mobile-group", hash: group("living-room"), viewport: "mobile", theme: "dark" },
@@ -150,7 +180,11 @@ async function fillComposer(page: Page, body: string): Promise<void> {
 
 /** Hover the nth changed line and press Pierre's gutter "+". The composer opens under it. */
 async function startLineComment(page: Page, line: number): Promise<void> {
-  await waitForVisibleSyntax(page);
+  await waitForVisibleDiffs(page, "diffs-container", {
+    allowEmpty: false,
+    requireSyntax: true,
+    sceneName: "comment",
+  });
   const target = page.locator('[data-line-type="change-addition"][data-line]').nth(line);
   const plus = page.locator("diffs-container [data-utility-button]:visible").first();
   await target.scrollIntoViewIfNeeded();
@@ -160,21 +194,48 @@ async function startLineComment(page: Page, line: number): Promise<void> {
   await plus.click({ force: true });
 }
 
-async function waitForVisibleSyntax(page: Page, selector = "diffs-container"): Promise<void> {
-  await page.waitForFunction(
-    `(sel) => {
-      const containers = [...document.querySelectorAll(sel)].filter((host) => {
-        const rect = host.getBoundingClientRect();
-        return rect.width > 0 && rect.height > 0 && rect.top < window.innerHeight && rect.bottom > 0;
-      });
-      if (containers.length === 0) return false;
-      return containers.every((host) => {
-        const root = host.shadowRoot ?? host;
-        return root.querySelector("[data-line] span[style]") !== null;
-      });
-    }`,
-    selector,
-  );
+/**
+ * Wait until visible `diffs-container` hosts mount `[data-line]` and, when `requireSyntax` is set,
+ * every grammar-bearing visible diff receives Shiki `span[style]` tokens. Uses an invoked IIFE
+ * string because scripts/ compiles without the DOM lib and Playwright treats bare arrow strings
+ * as truthy expressions without calling them.
+ */
+async function waitForVisibleDiffs(
+  page: Page,
+  selector: string,
+  opts: { allowEmpty: boolean; requireSyntax: boolean; sceneName: string; timeoutMs?: number },
+): Promise<void> {
+  const timeout = opts.timeoutMs ?? 15_000;
+  try {
+    await page.waitForFunction(
+      `((cfg) => {
+        const hasGrammar = (host) => {
+          const card = host.closest("[data-hunk]");
+          if (card == null) return true;
+          const headerText = card.querySelector("header")?.textContent ?? "";
+          return /\\.(?:ts|tsx|js|jsx|mjs|cjs|json|ya?ml|sh|bash|css|html|md)\\b|Dockerfile\\b/i.test(headerText);
+        };
+        const containers = [...document.querySelectorAll(cfg.selector)].filter((host) => {
+          const rect = host.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0 && rect.top < window.innerHeight && rect.bottom > 0;
+        });
+        if (containers.length === 0) return cfg.allowEmpty;
+        return containers.every((host) => {
+          const root = host.shadowRoot ?? host;
+          if (root.querySelector("[data-line]") === null) return false;
+          if (!cfg.requireSyntax || !hasGrammar(host)) return true;
+          return root.querySelector("[data-line] span[style]") !== null;
+        });
+      })(${JSON.stringify({ selector, allowEmpty: opts.allowEmpty, requireSyntax: opts.requireSyntax })})`,
+      undefined,
+      { timeout },
+    );
+  } catch (error) {
+    throw new Error(
+      `Scene ${opts.sceneName} timed out waiting for visible diffs (${selector}, syntax=${String(opts.requireSyntax)})`,
+      { cause: error },
+    );
+  }
 }
 
 async function commentOnLine(page: Page, line: number, body: string): Promise<void> {
@@ -189,16 +250,18 @@ async function commentOnText(page: Page, label: RegExp, body: string): Promise<v
   await page.getByRole("button", { name: "Add comment" }).click();
 }
 
-async function settle(page: Page): Promise<void> {
+async function settle(page: Page, sceneName: string): Promise<void> {
   await page.locator('[aria-busy="false"]').first().waitFor();
   await page.waitForFunction("document.querySelectorAll('[aria-busy=\"true\"]').length === 0");
   // Strings, because scripts/ compiles without the DOM lib.
   await page.evaluate("document.fonts.ready");
-  // Wait for visible images to decode and visible diffs to mount lines.
+  // Wait for viewport-intersecting images to decode (skip off-screen `loading="lazy"` images).
   await page.evaluate(`(async () => {
     const imgs = [...document.querySelectorAll("img")].filter((img) => {
       const style = getComputedStyle(img);
-      return style.display !== "none" && style.visibility !== "hidden";
+      if (style.display === "none" || style.visibility === "hidden") return false;
+      const rect = img.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0 && rect.top < window.innerHeight && rect.bottom > 0;
     });
     await Promise.all(imgs.map(async (img) => {
       if (!img.complete) {
@@ -210,35 +273,11 @@ async function settle(page: Page): Promise<void> {
       if (img.naturalWidth > 0) await img.decode().catch(() => {});
     }));
   })()`);
-  await page.waitForFunction(`(() => {
-    const containers = [...document.querySelectorAll("diffs-container")].filter((host) => {
-      const rect = host.getBoundingClientRect();
-      return rect.width > 0 && rect.height > 0 && rect.top < window.innerHeight && rect.bottom > 0;
-    });
-    if (containers.length === 0) return true;
-    return containers.every((host) => {
-      const root = host.shadowRoot ?? host;
-      return root.querySelector("[data-line]") !== null;
-    });
-  })()`);
-  // Wait briefly for Shiki highlighting on visible diffs that carry a grammar.
-  await page
-    .waitForFunction(
-      `(() => {
-        const containers = [...document.querySelectorAll("diffs-container")].filter((host) => {
-          const rect = host.getBoundingClientRect();
-          return rect.width > 0 && rect.height > 0 && rect.top < window.innerHeight && rect.bottom > 0;
-        });
-        if (containers.length === 0) return true;
-        return containers.some((host) => {
-          const root = host.shadowRoot ?? host;
-          return root.querySelector("[data-line] span[style]") !== null;
-        });
-      })()`,
-      undefined,
-      { timeout: 3000 },
-    )
-    .catch(() => {});
+  await waitForVisibleDiffs(page, "diffs-container", {
+    allowEmpty: true,
+    requireSyntax: true,
+    sceneName,
+  });
   await page.evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))");
 }
 
@@ -273,23 +312,35 @@ async function shootGroup(opts: {
   try {
     for (const { index, scene } of opts.entries) {
       const errorsBefore = runtimeErrors.length;
-      if (dirtyState) {
-        await page.evaluate(
-          `(() => { localStorage.clear(); localStorage.setItem(${JSON.stringify(THEME_STORAGE_KEY)}, ${JSON.stringify(scene.theme)}); })()`,
-        );
-      }
+      const targetUrl = `${opts.baseUrl}/${scene.hash}`;
       if (lastHash === undefined) {
-        await page.goto(`${opts.baseUrl}/${scene.hash}`);
+        await page.goto(targetUrl);
       } else if (dirtyState || lastHash === scene.hash) {
-        await page.goto(`${opts.baseUrl}/${scene.hash}`);
+        // Clear persisted UI state and update the URL without firing `hashchange` on the doomed
+        // SPA, then reload cleanly into the next scene.
+        await page.evaluate(
+          `(() => {
+            localStorage.clear();
+            sessionStorage.clear();
+            localStorage.setItem(${JSON.stringify(THEME_STORAGE_KEY)}, ${JSON.stringify(scene.theme)});
+            history.replaceState(null, "", ${JSON.stringify(targetUrl)});
+          })()`,
+        );
         await page.reload();
+      } else if (scene.hash.startsWith("#group/")) {
+        const groupId = scene.hash.slice("#group/".length);
+        await Promise.all([
+          page.waitForResponse((res) => res.url().includes(`/api/hunks/${groupId}`) && res.ok()),
+          page.goto(targetUrl),
+        ]);
       } else {
-        await page.goto(`${opts.baseUrl}/${scene.hash}`);
+        await page.goto(targetUrl);
+        await page.waitForFunction(`window.location.hash === ${JSON.stringify(scene.hash)}`);
       }
-      await settle(page);
+      await settle(page, scene.name);
       if (scene.act !== undefined) {
         await scene.act(page);
-        await settle(page);
+        await settle(page, scene.name);
         dirtyState = true;
       } else {
         dirtyState = false;
@@ -319,12 +370,10 @@ function newestMtime(path: string): number {
   }
   let max = st.mtimeMs;
   for (const entry of readdirSync(path, { withFileTypes: true })) {
-    const child = join(path, entry.name);
-    if (entry.isDirectory()) {
-      max = Math.max(max, newestMtime(child));
-    } else if (entry.isFile()) {
-      max = Math.max(max, statSync(child).mtimeMs);
+    if (entry.name === "node_modules") {
+      continue;
     }
+    max = Math.max(max, newestMtime(join(path, entry.name)));
   }
   return max;
 }
@@ -339,11 +388,31 @@ function needsBuild(packageRoot: string): boolean {
     }
     oldestOutput = Math.min(oldestOutput, st.mtimeMs);
   }
+  const indexHtml = readFileSync(join(packageRoot, "dist/ui/index.html"), "utf8");
+  for (const match of indexHtml.matchAll(/\b(?:src|href)="\.?\/(assets\/[^"]+)"/g)) {
+    const asset = match[1];
+    if (asset !== undefined && !existsSync(join(packageRoot, "dist/ui", asset))) {
+      return true;
+    }
+  }
+  const rootViteFiles = readdirSync(packageRoot).filter((name) => /^vite.*\.ts$/.test(name));
   let newestInput = newestMtime(join(packageRoot, "src"));
-  for (const file of BUILD_INPUT_FILES) {
+  for (const file of [...BUILD_INPUT_FILES, ...rootViteFiles]) {
     newestInput = Math.max(newestInput, newestMtime(join(packageRoot, file)));
   }
-  return newestInput > oldestOutput;
+  return newestInput >= oldestOutput;
+}
+
+async function cachedRepoIsValid(cwd: string, base: string, head: string): Promise<boolean> {
+  if (!existsSync(cwd)) {
+    return false;
+  }
+  const [actualHead, hasBase, dirty] = await Promise.all([
+    git(cwd, ["rev-parse", "HEAD"], { allowFail: true }),
+    gitOk(cwd, ["cat-file", "-e", `${base}^{commit}`]),
+    git(cwd, ["status", "--porcelain", "--", ":!.comprehende"], { allowFail: true }),
+  ]);
+  return actualHead.trim() === head && hasBase && dirty.trim() === "";
 }
 
 async function buildRepo(
@@ -354,19 +423,30 @@ async function buildRepo(
   const caseDir = join(packageRoot, "eval/cases", CASE_ID);
   const spec = await loadEvalCase(caseDir);
   const cwd = join(root, "repo");
-  const head = existsSync(cwd)
-    ? (await git(cwd, ["rev-parse", "HEAD"], { allowFail: true })).trim()
-    : "";
-  if (head !== spec.head) {
-    await rm(root, { recursive: true, force: true });
-    const bare = join(root, "repo.git");
-    await cloneCaseBundle({
-      bundle: join(caseDir, CASE_BUNDLE),
-      dest: bare,
-      base: spec.base,
-      repoUrl: spec.repo,
-    });
-    await addDetachedWorktree(bare, cwd, spec.head);
+  if (!(await cachedRepoIsValid(cwd, spec.base, spec.head))) {
+    const partial = `${root}.partial-${process.pid}`;
+    await rm(partial, { recursive: true, force: true });
+    try {
+      const bare = join(partial, "repo.git");
+      const partialCwd = join(partial, "repo");
+      await cloneCaseBundle({
+        bundle: join(caseDir, CASE_BUNDLE),
+        dest: bare,
+        base: spec.base,
+        repoUrl: spec.repo,
+      });
+      await mkdir(partialCwd, { recursive: true });
+      await git(partialCwd, ["init", "--quiet"]);
+      await copyFile(join(bare, "shallow"), join(partialCwd, ".git/shallow"));
+      await git(partialCwd, ["fetch", "--quiet", bare, "refs/eval/*:refs/eval/*"]);
+      await git(partialCwd, ["remote", "add", "origin", spec.repo]);
+      await git(partialCwd, ["checkout", "--quiet", "--detach", spec.head]);
+      await rm(bare, { recursive: true, force: true });
+      await rm(root, { recursive: true, force: true });
+      await rename(partial, root);
+    } finally {
+      await rm(partial, { recursive: true, force: true });
+    }
   }
   // The UI starts on the project theme, so an empty one shows the built-in colours over a home theme.
   await mkdir(join(cwd, ".comprehende"), { recursive: true });
@@ -399,10 +479,21 @@ async function runUiScreenshots(opts: {
   await rm(opts.outDir, { recursive: true, force: true });
   await mkdir(opts.outDir, { recursive: true });
 
-  const [built, browser] = await Promise.all([
+  const [repoRes, browserRes] = await Promise.allSettled([
     buildRepo(opts.packageRoot, reposRoot, opts.theme),
     chromium.launch(),
   ]);
+  if (repoRes.status === "rejected") {
+    if (browserRes.status === "fulfilled") {
+      await browserRes.value.close();
+    }
+    throw repoRes.reason;
+  }
+  if (browserRes.status === "rejected") {
+    throw browserRes.reason;
+  }
+  const built = repoRes.value;
+  const browser = browserRes.value;
   try {
     const running = await startServer({ cwd: built.cwd, dataPath: built.dataPath, port: 0 });
     try {
