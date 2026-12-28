@@ -90,7 +90,10 @@ function getTemplateRepo(): Promise<ExampleRepo> {
         rmSync(dir, { recursive: true, force: true });
       });
       return buildExampleRepo(dir);
-    })();
+    })().catch((error: unknown) => {
+      templateRepo = undefined;
+      throw error;
+    });
   }
   return templateRepo;
 }
