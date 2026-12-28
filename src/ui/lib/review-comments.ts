@@ -9,9 +9,8 @@ import {
 } from "react";
 import type { SelectedLineRange } from "@pierre/diffs";
 import * as z from "zod";
-import { joinBlocks, pinBlock } from "../../api/agent-md.ts";
+import { joinBlocks, pinBlock, resolveCitations } from "../../api/agent-md.ts";
 import type { ApiReview } from "../../api/types.ts";
-import { SOURCE_HREF_PREFIX, sourceUrl } from "../../schema/source.ts";
 import type { Source } from "../../schema/types.ts";
 import { readKey, writeKey } from "./storage.ts";
 
@@ -169,19 +168,8 @@ export const readStoredCommentsPromptMode = () =>
 export const writeStoredCommentsPromptMode = (mode: CommentsPromptMode) =>
   writeKey(localStorage, COMMENTS_PROMPT_MODE_STORAGE_KEY, mode);
 
-const CITATION = new RegExp(
-  `\\[([^\\]]*)\\]\\(\\s*${SOURCE_HREF_PREFIX}([^)\\s]+)(?:\\s+"[^"]*")?\\s*\\)`,
-  "g",
-);
-
-/** A `[text](source:id)` link works only in this UI. The agent gets the source URL, or the text alone. */
 function formatQuotedText(quote: string, sources: readonly Source[]): string {
-  return quote
-    .replaceAll(CITATION, (_match, label: string, id: string) => {
-      const found = sources.find((source) => source.id === id);
-      const url = found === undefined ? undefined : sourceUrl(found);
-      return url === undefined ? label : `[${label}](${url})`;
-    })
+  return resolveCitations(quote, sources)
     .trim()
     .split("\n")
     .map((line) => (line === "" ? ">" : `> ${line}`))

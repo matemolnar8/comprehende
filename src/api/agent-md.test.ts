@@ -154,6 +154,15 @@ describe("agentMd", () => {
     assert.doesNotMatch(prompt, /^Origin:/m);
     assert.doesNotMatch(prompt, / {3}Origin:/);
   });
+
+  it("gives the agent the URL of a cited source, and keeps a code example of a citation", () => {
+    const review = sampleReview();
+    review.document.summary = "Reads `[text](source:id)` links.";
+    const prompt = agentMd(review, { kind: "agent-md", target: "overview" });
+    assert.ok(prompt !== null);
+    assert.ok(prompt.includes("[#24](https://github.com/matemolnar8/comprehende/issues/24)"));
+    assert.ok(prompt.includes("`[text](source:id)`"));
+  });
 });
 
 function sampleReview(): ApiReview {

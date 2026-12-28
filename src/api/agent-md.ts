@@ -1,4 +1,4 @@
-import { sourceUrl } from "../schema/source.ts";
+import { SOURCE_HREF_PREFIX, sourceUrl } from "../schema/source.ts";
 import { padIndex, sizeLabel, type Attention, type Source } from "../schema/types.ts";
 import { agentMdGroupHref, type ApiResource } from "./paths.ts";
 import type { ApiReview } from "./types.ts";
@@ -12,8 +12,24 @@ export function agentClipboardPrompt(url: string, question?: string): string {
 }
 
 export function agentMd(review: ApiReview, resource: AgentMdResource): string | null {
-  if (resource.target === "overview") return overviewAgentMd(review);
-  return groupAgentMd(review, resource.group);
+  const text =
+    resource.target === "overview" ? overviewAgentMd(review) : groupAgentMd(review, resource.group);
+  return text === null ? null : resolveCitations(text, review.document.sources ?? []);
+}
+
+const CITATION = new RegExp(
+  `\\[([^\\]]*)\\]\\(\\s*${SOURCE_HREF_PREFIX}([^)\\s]+)(?:\\s+"[^"]*")?\\s*\\)`,
+  "g",
+);
+
+/** A `[text](source:id)` link works only in this UI. The agent gets the source URL, or the text alone. */
+export function resolveCitations(text: string, sources: readonly Source[]): string {
+  return text.replaceAll(CITATION, (match, label: string, id: string) => {
+    const found = sources.find((source) => source.id === id);
+    if (found === undefined) return match;
+    const url = sourceUrl(found);
+    return url === undefined ? label : `[${label}](${url})`;
+  });
 }
 
 function listBlock(heading: string, items: readonly string[]): string | null {
