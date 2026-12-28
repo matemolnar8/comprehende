@@ -5,13 +5,13 @@ Answer questions about this review concern.
 When no question follows this paste, explain this review concern.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify c0743b98623e30977ca9594aaffc918a803c2206` and `git rev-parse --verify c839844bd8fb689f4889802e6e91db6e24a639f4` in this repository.
+   Run `git rev-parse --verify 2d90517e0ff1c7c71c08c610c6c61d997102027b` and `git rev-parse --verify 5ebe9c33ec9ead8deb2a00506737ace5b1e59899` in this repository.
    Done when both objects exist.
 
 2. Load the hunks.
    A hunk ref is a pointer into the live git diff at the pinned SHAs.
    `<path>` and `<dir>/` name every change there. `<path>@<old>+<new>` names the hunk that starts at those base and head lines.
-   For each hunk ref, run `git diff --find-renames c0743b98623e30977ca9594aaffc918a803c2206 c839844bd8fb689f4889802e6e91db6e24a639f4 -- <path>`. For a renamed file, pass the old path too.
+   For each hunk ref, run `git diff --find-renames 2d90517e0ff1c7c71c08c610c6c61d997102027b 5ebe9c33ec9ead8deb2a00506737ace5b1e59899 -- <path>`. For a renamed file, pass the old path too.
    Done when every hunk ref has a matching live hunk.
 
 3. Answer from live git.
@@ -24,21 +24,21 @@ When no question follows this paste, explain this review concern.
 Repository: comprehende
 Origin: git@github.com:matemolnar8/comprehende.git
 
-base (merge-base)  c0743b98623e30977ca9594aaffc918a803c2206
+base (merge-base)  2d90517e0ff1c7c71c08c610c6c61d997102027b
 
-head               c839844bd8fb689f4889802e6e91db6e24a639f4
+head               5ebe9c33ec9ead8deb2a00506737ace5b1e59899
 
 Named refs at pin: origin/main ... t3/pages-publish-no-checkout
 
 Read the diff:
 
-git diff --find-renames c0743b98623e30977ca9594aaffc918a803c2206 c839844bd8fb689f4889802e6e91db6e24a639f4
+git diff --find-renames 2d90517e0ff1c7c71c08c610c6c61d997102027b 5ebe9c33ec9ead8deb2a00506737ace5b1e59899
 
 Review concern 01 of 01: Publish on an empty worktree (`no-checkout`)
 
 The what:
 
-`withPagesWorktree` adds a detached worktree with no checkout. `loadListing` then writes only the `published.json` files, and `stage` adds only the changed sites.
+`withPagesWorktree` adds a detached worktree with no checkout. `loadListing` then leaves only the `published.json` files on disk, and `stage` adds only the changed sites and a rewritten listing.
 
 Attention (contract):
 Files that are not on disk stay in the index, so a commit keeps them only because `stage` names each path. A later `git add -A` in this code would delete every other published site from `gh-pages`.
