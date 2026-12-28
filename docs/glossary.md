@@ -34,7 +34,7 @@
 
 ## Code
 
-**Review document.** Interpretation only. Title, groups, summaries, optional generated why, optional attentions, questions, focus ranges, notes, and file notes, optional lookFor, sources, hunk pointers. Never patch text. Source refs must resolve in cwd.
+**Review document.** Interpretation only. Title, groups, summaries, optional generated why, optional attentions, questions, focus ranges, notes, and file notes, optional lookFor, sources, hunk pointers. Never patch text. Source refs must resolve in the repository under review.
 
 **Review concern.** Why these hunks are read together. Not a directory, unless that directory is the concern.
 
@@ -46,7 +46,7 @@
 
 **Index.** Internal hunk list (`HunkIndex`). No line content. Not sent to the UI. `review` writes one path per file from it; `pregroup` writes path and directory refs that cover the same hunks.
 
-**Live git.** `git` in cwd at serve time. Git wins.
+**Live git.** `git` in the repository under review, at serve time. Git wins.
 
 **Coverage.** Every live hunk in at least one group. Duplicates allowed.
 
@@ -58,4 +58,4 @@
 
 **Skill.** Grouping instructions. Reads git and the code host (pull requests, issues) to choose refs and sources; the CLI reads the diff.
 
-**CLI.** review, pregroup, digest, show, refresh, validate, serve, export, theme. Cwd is the repo. `review` and `pregroup` write a covering draft only; the skill fills interpretation.
+**CLI.** review, pregroup, digest, show, refresh, validate, serve, export, theme. Run from any folder of the repository under review; git runs from its root. `review` and `pregroup` write a covering draft only; the skill fills interpretation.

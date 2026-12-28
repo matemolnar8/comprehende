@@ -67,7 +67,7 @@ const FLAG_HELP: Record<FlagName, readonly [usage: string, description: string]>
   out: ["--out <dir>", "Output directory for export"],
   batch: ["--batch <n>", "1-based reading batch (cannot combine with --hunk/--file)"],
   hunk: ["--hunk <ref>", "Hunk ref (path@oldStart+newStart or rename ref, repeatable)"],
-  file: ["--file <path>", "File path to show in full (repeatable)"],
+  file: ["--file <path>", "File path from the repository root, shown in full (repeatable)"],
   port: ["--port <n>", `Listen port (default: ${DEFAULT_PORT}, 0 for ephemeral)`],
   open: ["--open", "Open the UI in a browser"],
   digest: [
@@ -164,7 +164,7 @@ const COMMAND_ORDER: readonly CommandName[] = [
 export const USAGE = [
   "Usage: comprehende <command> [options]",
   "",
-  "Run inside the git repository under review. Cwd is the repo.",
+  "Run anywhere inside the git repository under review.",
   "",
   "Commands:",
   ...COMMAND_ORDER.map(

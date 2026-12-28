@@ -8,7 +8,7 @@ import { createExampleRepo } from "../test/example-repo.ts";
 import { createImageRepo } from "../test/init-repo.ts";
 import { readBlob, resolveImageBlob } from "./blob.ts";
 import { git } from "./exec.ts";
-import { assertWorkTree, gitCommonDir, readRepoIdentity } from "./repo.ts";
+import { gitCommonDir, readRepoIdentity, workTreeRoot } from "./repo.ts";
 import { readHunkIndex } from "./diff.ts";
 import { tempRoots } from "../test/temp-roots.ts";
 
@@ -22,7 +22,7 @@ describe("linked git worktree", () => {
     const linked = join(root, "t3code-linked");
     await git(repo.root, ["worktree", "add", "--detach", linked, "HEAD"]);
 
-    await assertWorkTree(linked);
+    assert.equal(realpathSync(await workTreeRoot(linked)), realpathSync(linked));
     assert.equal(
       realpathSync(await gitCommonDir(linked)),
       realpathSync(await gitCommonDir(repo.root)),
