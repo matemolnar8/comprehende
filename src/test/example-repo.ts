@@ -1,4 +1,6 @@
-import { mkdir } from "node:fs/promises";
+import { rmSync } from "node:fs";
+import { cp, mkdir, mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { git } from "../git/exec.ts";
 import { commitRepo, initEmptyRepo, writeRepoFiles } from "./init-repo.ts";
@@ -29,9 +31,13 @@ export const IMAGE_HEAD_RGB = [61, 79, 216] as const satisfies Rgb;
 /** A Markdown file whose change adds HTML and two images: one this change adds pixels to, one it leaves alone. */
 const GUIDE_HEAD = `# Guide\n\nStart the app with \`start()\`.\n\n<details>\n<summary>Why beta</summary>\n\nThe ticket asks for the **beta** name.\n\n</details>\n\n![Taller shot](../images/taller.png)\n\n![Architecture](../images/arch.png)\n`;
 
+export const EXAMPLE_TEMPLATE_PARENT_ENV = "COMPREHENDE_EXAMPLE_TEMPLATE_PARENT";
+
 export type ExampleRepo = { root: string; base: string; head: string };
 
-export async function createExampleRepo(root: string): Promise<ExampleRepo> {
+let templateRepo: Promise<ExampleRepo> | undefined;
+
+async function buildExampleRepo(root: string): Promise<ExampleRepo> {
   await initEmptyRepo(root);
 
   await writeRepoFiles(root, {
@@ -76,6 +82,53 @@ export async function createExampleRepo(root: string): Promise<ExampleRepo> {
   );
 
   return { root, base, head };
+}
+
+function getTemplateRepo(): Promise<ExampleRepo> {
+  if (templateRepo === undefined) {
+    templateRepo = (async () => {
+      const managedParent = process.env[EXAMPLE_TEMPLATE_PARENT_ENV];
+      const dir =
+        managedParent !== undefined
+          ? await mkdtemp(join(managedParent, "worker-"))
+          : await mkdtemp(join(tmpdir(), "comprehende-example-template-"));
+      try {
+        const built = await buildExampleRepo(dir);
+        if (managedParent === undefined) {
+          process.once("exit", () => {
+            try {
+              rmSync(dir, { recursive: true, force: true });
+            } catch {
+              // Best-effort cleanup for standalone script callers on exit.
+            }
+          });
+        }
+        return built;
+      } catch (error) {
+        try {
+          rmSync(dir, { recursive: true, force: true });
+        } catch {
+          // Preserve the build failure.
+        }
+        throw error;
+      }
+    })().catch((error: unknown) => {
+      templateRepo = undefined;
+      throw error;
+    });
+  }
+  return templateRepo;
+}
+
+/**
+ * Create a fresh, independent copy of the deterministic example git repo in an empty `root`.
+ * Built once per worker process and copied on disk to avoid spawning git subprocesses per test.
+ */
+export async function createExampleRepo(root: string): Promise<ExampleRepo> {
+  const template = await getTemplateRepo();
+  await mkdir(root, { recursive: true });
+  await cp(template.root, root, { recursive: true });
+  return { root, base: template.base, head: template.head };
 }
 
 function commitEnv(isoDate: string): NodeJS.ProcessEnv {

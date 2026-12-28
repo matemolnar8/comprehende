@@ -39,6 +39,13 @@ export default defineConfig({
   test: {
     dir: repoRoot,
     include: [`${repoRoot}src/**/*.test.ts`, `${repoRoot}scripts/**/*.test.ts`],
+    // Files share one worker's module cache and globals. Vitest undoes vi stubs and spies; tests
+    // must restore anything else, and inject dependencies instead of using `vi.mock`.
+    isolate: false,
+    restoreMocks: true,
+    unstubEnvs: true,
+    unstubGlobals: true,
+    globalSetup: [`${repoRoot}src/test/vitest-global-setup.ts`],
     // Fixture-heavy tests (example repos, static export) outlast the default 5s timeout.
     // Windows spawns each git process about 20 times slower, and these tests spawn hundreds.
     testTimeout: process.platform === "win32" ? 180000 : 30000,

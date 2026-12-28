@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { describe, it, vi } from "vite-plus/test";
+import { describe, it } from "vite-plus/test";
 import {
   emptyRubricOutput,
   claimBullets,
@@ -23,11 +23,6 @@ import {
 } from "./result.ts";
 import type { AgentRunResult } from "./musecode.ts";
 import type { ReviewDocument } from "../../src/schema/types.ts";
-
-vi.mock(import("./musecode.ts"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  runMuseCodeAgent: () => Promise.reject(new Error("agent timed out after 600000ms")),
-}));
 
 const finishedRun: AgentRunResult = {
   text: "",
@@ -448,6 +443,7 @@ describe("runRubricGrader", () => {
       rubric,
       bullets,
       packet: "",
+      runAgent: () => Promise.reject(new Error("agent timed out after 600000ms")),
     });
     assert.equal(result.run.status, "error");
     assert.equal(result.parseError, "agent timed out after 600000ms");
