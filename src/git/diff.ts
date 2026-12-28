@@ -24,10 +24,13 @@ const DIFF_ARGS = [
   "-U3",
   "--no-color",
   "--no-ext-diff",
+  // The parser needs these, and `diff.noprefix` in the user's git config removes them.
+  "--src-prefix=a/",
+  "--dst-prefix=b/",
   "--end-of-options",
 ];
 
-/** The whole range comes in one read, so a huge lockfile must not use up the room for the code. */
+/** Lockfile text counts toward this limit, so a range needs more room than other git output. */
 const RANGE_MAX_BUFFER = 4 * MAX_BUFFER;
 
 const C_ESCAPES: Record<string, number> = {

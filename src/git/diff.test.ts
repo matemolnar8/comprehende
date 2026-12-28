@@ -369,12 +369,18 @@ describe("lockfile diffs", () => {
     const root = await mkdtemp(join(tmpdir(), "comprehende-lock-subdir-"));
     roots.push(root);
     const repo = await createLockfileRepo(root);
-    const paths = async (cwd: string) =>
-      (await readDiff(cwd, repo.base, repo.head)).map((file) => file.path);
+    const fromRoot = await readDiff(root, repo.base, repo.head);
+    assert.ok(fromRoot.some((file) => file.path === "src/app.ts"));
+    assert.deepEqual(await readDiff(join(root, "apps/web"), repo.base, repo.head), fromRoot);
+  });
 
-    const fromRoot = await paths(root);
-    assert.ok(fromRoot.includes("src/app.ts"));
-    assert.deepEqual(await paths(join(root, "apps/web")), fromRoot);
+  it("reads binary lockfile paths when git config turns off diff prefixes", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-lock-noprefix-"));
+    roots.push(root);
+    const repo = await createLockfileRepo(root);
+    await git(root, ["config", "diff.noprefix", "true"]);
+    const files = await readDiff(root, repo.base, repo.head);
+    assert.equal(files.find((file) => file.binary)?.path, "bun.lockb");
   });
 
   it("keeps a changed file that a lockfile was copied from", async () => {
