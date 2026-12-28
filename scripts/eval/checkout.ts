@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { git } from "../../src/git/exec.ts";
 
@@ -16,6 +18,16 @@ export async function evalCacheDir(packageRoot: string): Promise<string> {
     throw new Error(`${packageRoot} is not a git checkout`);
   }
   return join(common, "comprehende-eval-cache");
+}
+
+/**
+ * Where each case run makes its clone. On many Linux machines /tmp is a RAM disk, and a clone there
+ * copies the whole history of the case repo into memory. /var/tmp is on disk, and git hardlinks
+ * the history when the cache is on the same file system. A TMPDIR you set wins.
+ */
+export function caseTmpRoot(): string {
+  const useVarTmp = process.platform === "linux" && !process.env.TMPDIR && existsSync("/var/tmp");
+  return useVarTmp ? "/var/tmp" : tmpdir();
 }
 
 /** The checkout that owns the shared git dir. Undefined for a bare repo or outside git. */

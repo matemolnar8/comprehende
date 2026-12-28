@@ -2,7 +2,6 @@
 
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { exportStaticSite } from "../../src/api/snapshot.ts";
 import { openReview } from "../../src/api/live.ts";
@@ -15,7 +14,7 @@ import { EVAL_USAGE, parseEvalArgv } from "./args.ts";
 import { listEvalCases, selectEvalCases, type EvalCase, type Rubric } from "./case.ts";
 import { summarySchema } from "./compare.ts";
 import { loadFrozenSourceValues, runDeterministicChecks } from "./checks.ts";
-import { evalCacheDir } from "./checkout.ts";
+import { caseTmpRoot, evalCacheDir } from "./checkout.ts";
 import { loadDotEnv } from "./env.ts";
 import {
   addDetachedWorktree,
@@ -280,7 +279,7 @@ async function evalOneCase(opts: {
   const key = caseKey(result);
   const caseOut = join(opts.runDir, key);
   await mkdir(caseOut, { recursive: true });
-  const tmp = await mkdtemp(join(tmpdir(), `comprehende-eval-${key}-`));
+  const tmp = await mkdtemp(join(caseTmpRoot(), `comprehende-eval-${key}-`));
   const repoCwd = join(tmp, "repo");
   try {
     const bare = join(tmp, "repo.git");

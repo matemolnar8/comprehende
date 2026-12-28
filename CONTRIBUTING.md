@@ -77,7 +77,7 @@ python3 -m http.server --directory ../../fixtures/site 8080
 ## UI tests and screenshots
 
 ```sh
-pnpm exec playwright install chromium   # once per machine
+pnpm exec playwright install --only-shell chromium   # once per machine; drop --only-shell for --headed or --debug
 pnpm test:ui
 pnpm ui:screenshots
 ```
