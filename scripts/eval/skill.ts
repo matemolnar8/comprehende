@@ -1,6 +1,7 @@
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { cp, link, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { git } from "../../src/git/exec.ts";
 import { readPackageVersionFromDir } from "../../src/package-root.ts";
 import { replaceCliPin } from "../../src/schema/cli-pin.ts";
@@ -55,4 +56,25 @@ export async function snapshotCli(
     uiRoot: join(dest, "dist/ui"),
     version: await readPackageVersionFromDir(dest),
   };
+}
+
+/**
+ * Replace each UI file of an exported site with a hard link to the run's UI snapshot. The UI is most
+ * of a site and is the same for every case, so one run stores it once. The links stay valid when
+ * the run deletes the snapshot.
+ */
+export async function shareUiFiles(uiRoot: string, site: string): Promise<void> {
+  const entries = await readdir(uiRoot, { recursive: true, withFileTypes: true });
+  await Promise.all(
+    entries
+      .filter((entry) => entry.isFile())
+      .map(async (entry) => {
+        const source = join(entry.parentPath, entry.name);
+        const copy = join(site, relative(uiRoot, source));
+        // The export leaves out the highlighter chunks a review does not need.
+        if (!existsSync(copy)) return;
+        await rm(copy);
+        await link(source, copy);
+      }),
+  );
 }

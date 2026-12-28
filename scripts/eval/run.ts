@@ -46,7 +46,7 @@ import {
   type RunSummary,
 } from "./result.ts";
 import { writeEvalReport } from "./report.ts";
-import { snapshotCli, snapshotSkill } from "./skill.ts";
+import { shareUiFiles, snapshotCli, snapshotSkill } from "./skill.ts";
 
 /** A run either produces new reviews with one skill snapshot, or rescores saved reviews. */
 type CaseMode =
@@ -444,6 +444,7 @@ async function evalOneCase(opts: {
               outDir: site,
               uiRoot: opts.uiRoot,
             });
+            await shareUiFiles(opts.uiRoot, site);
             result.site = site;
           } catch (error) {
             result.artifactError = error instanceof Error ? error.message : String(error);
