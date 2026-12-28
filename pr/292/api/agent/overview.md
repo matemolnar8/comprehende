@@ -5,7 +5,7 @@ Answer questions about this git change.
 When no question follows this paste, explain this change.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify 2d90517e0ff1c7c71c08c610c6c61d997102027b` and `git rev-parse --verify cc3eb9727c6e315a9824e8d53b9a83397334e135` in this repository.
+   Run `git rev-parse --verify 2d90517e0ff1c7c71c08c610c6c61d997102027b` and `git rev-parse --verify 4ffd824a4d1189eb5b144b4deb4f1a6d51b50544` in this repository.
    Done when both objects exist.
 
 2. Choose the relevant review concerns.
@@ -24,15 +24,16 @@ Origin: git@github.com:matemolnar8/comprehende.git
 
 base (merge-base)  2d90517e0ff1c7c71c08c610c6c61d997102027b
 
-head               cc3eb9727c6e315a9824e8d53b9a83397334e135
+head               4ffd824a4d1189eb5b144b4deb4f1a6d51b50544
 
-Named refs at pin: origin/main ... cc3eb9727c6e315a9824e8d53b9a83397334e135
+Named refs at pin: origin/main ... 4ffd824a4d1189eb5b144b4deb4f1a6d51b50544
 
 Read the diff:
 
-git diff --find-renames 2d90517e0ff1c7c71c08c610c6c61d997102027b cc3eb9727c6e315a9824e8d53b9a83397334e135
+git diff --find-renames 2d90517e0ff1c7c71c08c610c6c61d997102027b 4ffd824a4d1189eb5b144b4deb4f1a6d51b50544
 
 Commits:
+- 4ffd824a perf(serve): start only the git read early, and take stop signals first
 - cc3eb972 perf(serve): show what changed since the last review 55 to 85 ms sooner
 
 Sources:
@@ -41,7 +42,7 @@ Sources:
 
 The title:
 
-Show what changed since the last review 55 to 85 ms sooner
+Show what changed since the last review 75 to 110 ms sooner
 
 The why:
 
@@ -53,11 +54,11 @@ The what (small):
 
 ## Review concerns
 
-### 01 Early read of the previous diff (`warm-previous-diff`)
+### 01 Early read of the previous diff (`early-previous-diff`)
 
-For a refreshed review, `serve` calls `renderResource` once before it waits for shutdown. The page's own request joins the same `readDiff` read. A new test covers a previous commit that is gone.
+`readPreviousDiff` now holds the one git read of the previous range. `serve` calls it once after the URL, and the page's own request joins the same read.
 
 Attention (tradeoff):
-The early call also builds the full review payload and drops it, so [the page's own request starts 25 to 32 ms later](source:s1), and a `SIGTERM` during the read waits for git. The page still shows sooner in the PR's measurements. Decide if a one-time gain per `serve` is worth the extra work.
+`serve` reads the previous diff even when nobody opens the page, and a `SIGTERM` during the read waits for git to finish. The gain comes once per `serve`, for refreshed reviews. Decide if that gain is worth the extra code.
 
-[groups/warm-previous-diff.md](groups/warm-previous-diff.md)
+[groups/early-previous-diff.md](groups/early-previous-diff.md)
