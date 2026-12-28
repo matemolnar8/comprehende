@@ -34,7 +34,7 @@ jobs:
           run-install: |
             args:
               - --frozen-lockfile
-      - run: vp exec playwright install --with-deps chromium
+      - run: vp exec playwright install --with-deps --only-shell chromium
       - run: vp run test:ui --update-snapshots
       - name: Upload updated snapshots
         uses: actions/upload-artifact@v4
