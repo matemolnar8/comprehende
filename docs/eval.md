@@ -47,7 +47,7 @@ Run the case with `--keep`, so its clone stays on disk. Then, from the case's `r
 cd <clone> && muse exec --session-id <sessionId> --disable-write --disable-shell --json "<question>"
 ```
 
-`--repeat <n>` with `--keep` gives n sessions to compare. Delete the kept clones (`/var/tmp/comprehende-eval-*` on Linux) when you are done; a reboot does not clear them.
+`--repeat <n>` with `--keep` gives n sessions to compare. Delete the kept clones (`comprehende-eval-*` in that temp dir) when you are done; a reboot does not clear `/var/tmp`.
 
 Before adding a rule to `skills-next/comprehende/SKILL.md`, check whether a sharper `validate` diagnostic, `pregroup`/`digest` hint, or CLI `--help` line fixes the failure without lengthening the skill.
 
