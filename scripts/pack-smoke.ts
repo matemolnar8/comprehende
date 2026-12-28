@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,10 +17,9 @@ const roots: string[] = [];
 const BUILD_INPUT_FILES = [
   "package.json",
   "pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
+  "node_modules/.modules.yaml",
   "tsconfig.json",
-  "vite.config.ts",
-  "vite-shiki-langs.ts",
-  "vite-ui-assets.ts",
 ] as const;
 
 function newestMtime(path: string): number {
@@ -33,30 +32,98 @@ function newestMtime(path: string): number {
   }
   let max = st.mtimeMs;
   for (const entry of readdirSync(path, { withFileTypes: true })) {
-    const child = join(path, entry.name);
-    if (entry.isDirectory()) {
-      max = Math.max(max, newestMtime(child));
-    } else if (entry.isFile()) {
-      max = Math.max(max, statSync(child).mtimeMs);
+    if (entry.name === "node_modules") {
+      continue;
     }
+    max = Math.max(max, newestMtime(join(path, entry.name)));
   }
   return max;
 }
 
 function buildIsFresh(): boolean {
+  const sentinels = [
+    "dist/ui/index.html",
+    "dist/ui/shiki-langs.json",
+    "dist/ui/shiki-themes.json",
+    "dist/cli/main.js",
+  ];
   let oldestOutput = Number.POSITIVE_INFINITY;
-  for (const rel of ["dist/ui/index.html", "dist/cli/main.js"]) {
+  for (const rel of sentinels) {
     const st = statSync(join(repoRoot, rel), { throwIfNoEntry: false });
     if (st === undefined) {
       return false;
     }
     oldestOutput = Math.min(oldestOutput, st.mtimeMs);
   }
+  const indexHtml = readFileSync(join(repoRoot, "dist/ui/index.html"), "utf8");
+  for (const match of indexHtml.matchAll(/\b(?:src|href)="\.?\/(assets\/[^"]+)"/g)) {
+    const asset = match[1];
+    if (asset !== undefined && !existsSync(join(repoRoot, "dist/ui", asset))) {
+      return false;
+    }
+  }
+  const rootViteFiles = readdirSync(repoRoot).filter((name) => /^vite.*\.ts$/.test(name));
   let newestInput = newestMtime(join(repoRoot, "src"));
-  for (const file of BUILD_INPUT_FILES) {
+  for (const file of [...BUILD_INPUT_FILES, ...rootViteFiles]) {
     newestInput = Math.max(newestInput, newestMtime(join(repoRoot, file)));
   }
-  return newestInput <= oldestOutput;
+  return newestInput < oldestOutput;
+}
+
+/** Wait for every sibling promise to settle before rethrowing the first failure, so cleanup never races active children. */
+async function settleAll<const T extends readonly Promise<unknown>[]>(
+  promises: T,
+): Promise<{ [K in keyof T]: Awaited<T[K]> }> {
+  const results = await Promise.allSettled(promises);
+  const firstRejection = results.find(
+    (result): result is PromiseRejectedResult => result.status === "rejected",
+  );
+  if (firstRejection !== undefined) {
+    throw firstRejection.reason;
+  }
+  return results.map((result) => (result as PromiseFulfilledResult<unknown>).value) as {
+    [K in keyof T]: Awaited<T[K]>;
+  };
+}
+
+async function execOrThrow(
+  cmd: string,
+  args: readonly string[],
+  cwd?: string,
+): Promise<{ stdout: string; stderr: string }> {
+  try {
+    return await execFileAsync(cmd, args, {
+      cwd,
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+    });
+  } catch (error) {
+    if (error instanceof Error) {
+      const stdout = "stdout" in error && typeof error.stdout === "string" ? error.stdout : "";
+      const stderr = "stderr" in error && typeof error.stderr === "string" ? error.stderr : "";
+      if (stdout.trim() !== "") {
+        process.stderr.write(`${cmd} ${args.join(" ")} stdout:\n${stdout}\n`);
+      }
+      if (stderr.trim() !== "") {
+        process.stderr.write(`${cmd} ${args.join(" ")} stderr:\n${stderr}\n`);
+      }
+    }
+    throw error;
+  }
+}
+
+function spawnInherit(cmd: string, args: readonly string[], cwd: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { cwd, stdio: "inherit" });
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code === 0) {
+        resolve();
+      } else {
+        reject(new Error(`${cmd} ${args.join(" ")} exited ${code ?? "null"}`));
+      }
+    });
+  });
 }
 
 async function execCapture(
@@ -98,81 +165,83 @@ async function run(): Promise<void> {
   ]);
   roots.push(packDir, installDir, work);
 
-  const packArgs = buildIsFresh()
-    ? [
-        "--config.ignore-scripts=true",
-        "pack",
-        "--pack-gzip-level",
-        "1",
-        "--pack-destination",
-        packDir,
-      ]
-    : ["pack", "--pack-gzip-level", "1", "--pack-destination", packDir];
+  const fresh = buildIsFresh();
+  const packArgs = [
+    ...(fresh ? ["--config.ignore-scripts=true"] : []),
+    "pack",
+    "--pack-gzip-level",
+    "1",
+    "--pack-destination",
+    packDir,
+  ];
+
+  const packAndInstall = async (): Promise<string> => {
+    await settleAll([
+      fresh ? execOrThrow("pnpm", packArgs, repoRoot) : spawnInherit("pnpm", packArgs, repoRoot),
+      writeFile(
+        join(installDir, "package.json"),
+        `${JSON.stringify({ name: "pack-smoke-consumer", private: true }, null, 2)}\n`,
+      ),
+    ]);
+
+    const tarball = join(packDir, `comprehende-${version}.tgz`);
+    assert.equal(existsSync(tarball), true, `expected ${tarball}`);
+
+    const [listingRes, pkgRes] = await settleAll([
+      execOrThrow("tar", ["-tzf", tarball]),
+      execOrThrow("tar", ["-xOf", tarball, "package/package.json"]),
+      execOrThrow(
+        "npm",
+        ["install", tarball, "--omit=dev", "--no-audit", "--no-fund", "--prefer-offline"],
+        installDir,
+      ),
+    ]);
+
+    const listing = listingRes.stdout.split("\n");
+    for (const required of [
+      "package/dist/cli/main.js",
+      "package/dist/ui/index.html",
+      "package/skills/comprehende/SKILL.md",
+    ]) {
+      assert.equal(listing.includes(required), true, `tarball missing ${required}`);
+    }
+    assert.equal(
+      listing.some((path) => path.includes("skills-next")),
+      false,
+      "tarball must not include skills-next",
+    );
+
+    const packedPkg: unknown = JSON.parse(pkgRes.stdout);
+    const packedDependencies: unknown = isRecord(packedPkg) ? packedPkg.dependencies : undefined;
+    assert.deepEqual(
+      Object.keys(packedDependencies ?? {}).sort(),
+      ["culori", "zod"],
+      "packed tarball may depend on culori and zod only",
+    );
+
+    const bin = join(installDir, "node_modules/.bin/comprehende");
+    assert.equal(existsSync(bin), true, "installed package must expose the comprehende bin");
+    assert.equal(
+      existsSync(join(installDir, "node_modules/comprehende/node_modules/@pierre")),
+      false,
+      "npx install must not pull @pierre/diffs",
+    );
+    return bin;
+  };
 
   // Build the example fixture repo concurrently with packing and installing the tarball.
-  const repoPromise = createExampleRepo(work);
-  await Promise.all([
-    execFileAsync("pnpm", packArgs, { cwd: repoRoot, maxBuffer: 16 * 1024 * 1024 }),
-    writeFile(
-      join(installDir, "package.json"),
-      `${JSON.stringify({ name: "pack-smoke-consumer", private: true }, null, 2)}\n`,
-    ),
-  ]);
-
-  const tarball = join(packDir, `comprehende-${version}.tgz`);
-  assert.equal(existsSync(tarball), true, `expected ${tarball}`);
-
-  const [listingRes, pkgRes] = await Promise.all([
-    execFileAsync("tar", ["-tzf", tarball], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }),
-    execFileAsync("tar", ["-xOf", tarball, "package/package.json"], { encoding: "utf8" }),
-    execFileAsync(
-      "npm",
-      ["install", tarball, "--omit=dev", "--no-audit", "--no-fund", "--prefer-offline"],
-      { cwd: installDir, maxBuffer: 16 * 1024 * 1024 },
-    ),
-  ]);
-
-  const listing = listingRes.stdout.split("\n");
-  for (const required of [
-    "package/dist/cli/main.js",
-    "package/dist/ui/index.html",
-    "package/skills/comprehende/SKILL.md",
-  ]) {
-    assert.equal(listing.includes(required), true, `tarball missing ${required}`);
-  }
-  assert.equal(
-    listing.some((path) => path.includes("skills-next")),
-    false,
-    "tarball must not include skills-next",
-  );
-
-  const packedPkg: unknown = JSON.parse(pkgRes.stdout);
-  const packedDependencies: unknown = isRecord(packedPkg) ? packedPkg.dependencies : undefined;
-  assert.deepEqual(
-    Object.keys(packedDependencies ?? {}).sort(),
-    ["culori", "zod"],
-    "packed tarball may depend on culori and zod only",
-  );
-
-  const bin = join(installDir, "node_modules/.bin/comprehende");
-  assert.equal(existsSync(bin), true, "installed package must expose the comprehende bin");
-  assert.equal(
-    existsSync(join(installDir, "node_modules/comprehende/node_modules/@pierre")),
-    false,
-    "npx install must not pull @pierre/diffs",
-  );
-
-  const repo = await repoPromise;
+  const [repo, bin] = await settleAll([createExampleRepo(work), packAndInstall()]);
   const dataPath = join(work, "review.json");
 
-  const [versionRes, helpRes, indexOut, reviewRes] = await Promise.all([
-    execFileAsync(bin, ["--version"], { encoding: "utf8" }),
-    execFileAsync(bin, ["--help"], { encoding: "utf8" }),
+  const [versionRes, helpRes, indexOut, reviewRes] = await settleAll([
+    execOrThrow(bin, ["--version"]),
+    execOrThrow(bin, ["--help"]),
     execCapture(bin, ["index", "--base", repo.base, "--head", repo.head], repo.root),
-    execFileAsync(bin, ["review", "--base", repo.base, "--head", repo.head, "--data", dataPath], {
-      cwd: repo.root,
-      encoding: "utf8",
-    }),
+    execOrThrow(
+      bin,
+      ["review", "--base", repo.base, "--head", repo.head, "--data", dataPath],
+      repo.root,
+    ),
   ]);
 
   assert.equal(
@@ -246,14 +315,11 @@ async function run(): Promise<void> {
     }
   };
 
-  const [draftValidate, validateRes, , exportRes] = await Promise.all([
+  const [draftValidate, validateRes, , exportRes] = await settleAll([
     execCapture(bin, ["validate", "--data", dataPath], repo.root),
-    execFileAsync(bin, ["validate", "--data", filledPath], { cwd: repo.root, encoding: "utf8" }),
+    execOrThrow(bin, ["validate", "--data", filledPath], repo.root),
     runServeCheck(),
-    execFileAsync(bin, ["export", "--data", dataPath, "--out", outDir], {
-      cwd: repo.root,
-      encoding: "utf8",
-    }),
+    execOrThrow(bin, ["export", "--data", dataPath, "--out", outDir], repo.root),
   ]);
 
   assert.equal(draftValidate.status, 1, "validate must reject an unfilled skeleton draft");
