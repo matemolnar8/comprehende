@@ -30,7 +30,7 @@ function newestMtime(path: string): number {
   if (!st.isDirectory()) {
     return st.mtimeMs;
   }
-  let max = 0;
+  let max = st.mtimeMs;
   for (const entry of readdirSync(path, { withFileTypes: true })) {
     const child = join(path, entry.name);
     if (entry.isDirectory()) {
