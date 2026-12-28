@@ -1,0 +1,1 @@
+{"path":"src/ui/lib/no-oniguruma.ts","ref":"d6374b2f558c5cd7f6074c2dab619f5ffc4f41d9","side":"new","content":"/** Stands in for `shiki/wasm` (see `vite.config.ts`), so builds leave out the 622 KB Oniguruma engine. */\nexport default function noOniguruma(): never {\n  throw new Error('The build leaves out the Oniguruma engine. Use the \"shiki-js\" highlighter.');\n}\n"}
