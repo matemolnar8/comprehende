@@ -7,6 +7,7 @@ import { join } from "node:path";
 import {
   openReview,
   pinReviewSource,
+  renderResource,
   reviewProblems,
   type FullReviewContext,
 } from "../api/live.ts";
@@ -153,6 +154,10 @@ export async function run(argv: string[], options?: RunOptions): Promise<number>
           console.error(`theme ${themeEntry.source}  ${themeEntry.path}`);
         }
         if (request.open) openUrl(url);
+
+        // Starts the previous diff before the page asks; the page's request shares this read.
+        // The page repeats the call and reports any error, so this one stays silent.
+        if (ctx.previous) void renderResource(ctx, { kind: "review" }).catch(() => {});
 
         await waitForShutdown(running.server);
         return 0;

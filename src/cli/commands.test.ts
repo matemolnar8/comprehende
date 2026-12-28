@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import { access, chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -15,6 +16,7 @@ import {
   cmdValidate,
 } from "./commands.ts";
 import { run } from "./main.ts";
+import type { ApiReview } from "../api/types.ts";
 import { git } from "../git/exec.ts";
 import { coverReview } from "../review/coverage.ts";
 import { skeletonPaths } from "../review/draft.ts";
@@ -850,6 +852,38 @@ describe("cmdReview git work", { concurrent: false }, () => {
     await rm(join(root, refreshed.document.previous));
     const missingPreviousUrl = await readServeUrl(repo.root, dataPath);
     assert.match(missingPreviousUrl, /^http:\/\/127\.0\.0\.1:\d+$/);
+  });
+
+  it("serve stays up and shows text changes when the previous commit is gone", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-serve-gone-"));
+    roots.push(root);
+    const repo = await createExampleRepo(join(root, "repo"));
+    const dataPath = join(root, "review.json");
+    const { document } = await cmdPregroup(repo.root, dataPath, repo.base, "HEAD");
+    const goneSha = "1".repeat(40);
+    await writeFile(
+      join(root, "review.gone.json"),
+      reviewFileBody({ ...document, source: { ...document.source, headSha: goneSha } }),
+    );
+    await writeFile(dataPath, reviewFileBody({ ...document, previous: "review.gone.json" }));
+
+    const mainPath = fileURLToPath(new URL("./main.ts", import.meta.url));
+    const child = spawn(process.execPath, [mainPath, "serve", "--data", dataPath, "--port", "0"], {
+      cwd: repo.root,
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    const exited = once(child, "exit");
+    try {
+      const [chunk] = await once(child.stdout, "data", { signal: AbortSignal.timeout(10_000) });
+      const response = await fetch(new URL("/api/review.json", String(chunk).trim()));
+      const { changes } = (await response.json()) as ApiReview;
+      assert.equal(changes?.since.headSha, goneSha);
+      assert.equal(changes.hunks, undefined);
+      assert.equal(child.exitCode, null);
+    } finally {
+      child.kill("SIGTERM");
+      await exited;
+    }
   });
 });
 
