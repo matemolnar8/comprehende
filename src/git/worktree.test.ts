@@ -22,7 +22,7 @@ describe("linked git worktree", () => {
     const linked = join(root, "t3code-linked");
     await git(repo.root, ["worktree", "add", "--detach", linked, "HEAD"]);
 
-    assert.equal(await workTreeRoot(linked), realpathSync.native(linked));
+    assert.equal(realpathSync(await workTreeRoot(linked)), realpathSync(linked));
     assert.equal(
       realpathSync(await gitCommonDir(linked)),
       realpathSync(await gitCommonDir(repo.root)),
