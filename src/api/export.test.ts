@@ -60,36 +60,47 @@ describe("export static site", () => {
     const resources = listResources(ctx);
     assert.ok(resources.length > 4);
 
-    for (const resource of resources) {
-      const href = new URL(apiHref(resource), `${live.url}/`).href;
-      const liveRes = await fetch(href);
-      const frozenRes = await fetch(new URL(apiHref(resource), `${frozen.url}/`).href);
-      assert.equal(frozenRes.status, liveRes.status, `${apiHref(resource)} status`);
-      if (liveRes.status !== 200) {
-        continue;
-      }
-      if (resource.kind === "image") {
-        assert.deepEqual(
-          Buffer.from(await frozenRes.arrayBuffer()),
-          Buffer.from(await liveRes.arrayBuffer()),
-          apiHref(resource),
-        );
-        continue;
-      }
-      if (resource.kind === "agent-md") {
-        assert.equal(await frozenRes.text(), await liveRes.text(), apiHref(resource));
-        continue;
-      }
-      if (resource.kind === "review") {
-        const liveReview = (await liveRes.json()) as ApiReview;
-        const frozenReview = (await frozenRes.json()) as ApiReview;
-        assert.equal(realpathSync(liveReview.repo.root ?? ""), realpathSync(repo.root));
-        assert.equal(frozenReview.repo.root, null, "an export never names a local folder");
-        assert.deepEqual(frozenReview, { ...liveReview, repo: { ...liveReview.repo, root: null } });
-        continue;
-      }
-      assert.deepEqual(await frozenRes.json(), await liveRes.json(), apiHref(resource));
-    }
+    await Promise.all(
+      resources.map(async (resource) => {
+        const href = new URL(apiHref(resource), `${live.url}/`).href;
+        const [liveRes, frozenRes] = await Promise.all([
+          fetch(href),
+          fetch(new URL(apiHref(resource), `${frozen.url}/`).href),
+        ]);
+        assert.equal(frozenRes.status, liveRes.status, `${apiHref(resource)} status`);
+        if (liveRes.status !== 200) {
+          return;
+        }
+        if (resource.kind === "image") {
+          const [frozenBuf, liveBuf] = await Promise.all([
+            frozenRes.arrayBuffer(),
+            liveRes.arrayBuffer(),
+          ]);
+          assert.deepEqual(Buffer.from(frozenBuf), Buffer.from(liveBuf), apiHref(resource));
+          return;
+        }
+        if (resource.kind === "agent-md") {
+          const [frozenText, liveText] = await Promise.all([frozenRes.text(), liveRes.text()]);
+          assert.equal(frozenText, liveText, apiHref(resource));
+          return;
+        }
+        if (resource.kind === "review") {
+          const [liveReview, frozenReview] = (await Promise.all([
+            liveRes.json(),
+            frozenRes.json(),
+          ])) as [ApiReview, ApiReview];
+          assert.equal(realpathSync(liveReview.repo.root ?? ""), realpathSync(repo.root));
+          assert.equal(frozenReview.repo.root, null, "an export never names a local folder");
+          assert.deepEqual(frozenReview, {
+            ...liveReview,
+            repo: { ...liveReview.repo, root: null },
+          });
+          return;
+        }
+        const [frozenJson, liveJson] = await Promise.all([frozenRes.json(), liveRes.json()]);
+        assert.deepEqual(frozenJson, liveJson, apiHref(resource));
+      }),
+    );
 
     const review = (await (
       await fetch(new URL(apiHref({ kind: "review" }), `${frozen.url}/`))

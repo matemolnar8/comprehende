@@ -71,13 +71,22 @@ describe("clone cache", () => {
     const head = await commit(src, "b.txt", "head");
     const cacheDir = join(root, "cache");
     // Point the GitHub URL at the local repo so the fetch stays offline.
+    const prevGitConfig = {
+      GIT_CONFIG_COUNT: process.env.GIT_CONFIG_COUNT,
+      GIT_CONFIG_KEY_0: process.env.GIT_CONFIG_KEY_0,
+      GIT_CONFIG_VALUE_0: process.env.GIT_CONFIG_VALUE_0,
+    };
     process.env.GIT_CONFIG_COUNT = "1";
     process.env.GIT_CONFIG_KEY_0 = `url.${src}.insteadOf`;
     process.env.GIT_CONFIG_VALUE_0 = "https://github.com/o/r.git";
     onTestFinished(() => {
-      delete process.env.GIT_CONFIG_COUNT;
-      delete process.env.GIT_CONFIG_KEY_0;
-      delete process.env.GIT_CONFIG_VALUE_0;
+      for (const [key, value] of Object.entries(prevGitConfig)) {
+        if (value === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = value;
+        }
+      }
     });
     const dests = [1, 2, 3, 4].map((n) => join(root, `run-${n}.git`));
     await Promise.all(
