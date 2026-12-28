@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,10 +13,9 @@ const packageRoot = join(import.meta.dirname, "..");
 const BUILD_INPUT_FILES = [
   "package.json",
   "pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
+  "node_modules/.modules.yaml",
   "tsconfig.json",
-  "vite.config.ts",
-  "vite-shiki-langs.ts",
-  "vite-ui-assets.ts",
 ] as const;
 
 // The fixture repo's project theme. The UI must paint it from the first frame that shows the review.
@@ -32,12 +31,10 @@ function newestMtime(path: string): number {
   }
   let max = st.mtimeMs;
   for (const entry of readdirSync(path, { withFileTypes: true })) {
-    const child = join(path, entry.name);
-    if (entry.isDirectory()) {
-      max = Math.max(max, newestMtime(child));
-    } else if (entry.isFile()) {
-      max = Math.max(max, statSync(child).mtimeMs);
+    if (entry.name === "node_modules") {
+      continue;
     }
+    max = Math.max(max, newestMtime(join(path, entry.name)));
   }
   return max;
 }
@@ -51,11 +48,19 @@ function needsBuild(): boolean {
     }
     oldestOutput = Math.min(oldestOutput, st.mtimeMs);
   }
+  const indexHtml = readFileSync(join(packageRoot, "dist/ui/index.html"), "utf8");
+  for (const match of indexHtml.matchAll(/\b(?:src|href)="\.?\/(assets\/[^"]+)"/g)) {
+    const asset = match[1];
+    if (asset !== undefined && !existsSync(join(packageRoot, "dist/ui", asset))) {
+      return true;
+    }
+  }
+  const rootViteFiles = readdirSync(packageRoot).filter((name) => /^vite.*\.ts$/.test(name));
   let newestInput = newestMtime(join(packageRoot, "src"));
-  for (const file of BUILD_INPUT_FILES) {
+  for (const file of [...BUILD_INPUT_FILES, ...rootViteFiles]) {
     newestInput = Math.max(newestInput, newestMtime(join(packageRoot, file)));
   }
-  return newestInput > oldestOutput;
+  return newestInput >= oldestOutput;
 }
 
 export default async function globalSetup(): Promise<() => Promise<void>> {

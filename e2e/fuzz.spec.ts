@@ -64,30 +64,34 @@ async function settleAndAssertInvariants(page: Page, label: string): Promise<voi
         hash: string;
         brokenImages: string[];
         leakedTags: string[];
-      }>((resolve) => {
+      }>((resolve, reject) => {
         requestAnimationFrame(() =>
           requestAnimationFrame(() => {
-            const overflow = document.documentElement.scrollWidth - window.innerWidth;
-            const hash = window.location.hash;
-            const brokenImages = [...document.querySelectorAll("img")]
-              .filter((img) => {
-                const style = getComputedStyle(img);
-                return style.display !== "none" && style.visibility !== "hidden" && img.complete;
-              })
-              .filter((img) => img.naturalWidth === 0)
-              .map((img) => img.alt || img.src);
-            const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-            const leakedTags: string[] = [];
-            for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-              const value = node.nodeValue ?? "";
-              if (
-                /<\/?[a-z][\w-]*[\s>]/i.test(value) &&
-                !node.parentElement?.closest("pre, code")
-              ) {
-                leakedTags.push(value.slice(0, 60));
+            try {
+              const overflow = document.documentElement.scrollWidth - window.innerWidth;
+              const hash = window.location.hash;
+              const brokenImages = [...document.querySelectorAll("img")]
+                .filter((img) => {
+                  const style = getComputedStyle(img);
+                  return style.display !== "none" && style.visibility !== "hidden" && img.complete;
+                })
+                .filter((img) => img.naturalWidth === 0)
+                .map((img) => img.alt || img.src);
+              const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+              const leakedTags: string[] = [];
+              for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+                const value = node.nodeValue ?? "";
+                if (
+                  /<\/?[a-z][\w-]*[\s>]/i.test(value) &&
+                  !node.parentElement?.closest("pre, code")
+                ) {
+                  leakedTags.push(value.slice(0, 60));
+                }
               }
+              resolve({ overflow, hash, brokenImages, leakedTags });
+            } catch (error) {
+              reject(error);
             }
-            resolve({ overflow, hash, brokenImages, leakedTags });
           }),
         );
       }),
@@ -221,6 +225,7 @@ test("seeded UI state-machine fuzz on exported static site (no git)", async ({ p
   const outDir = join(work, "site");
   let close: (() => Promise<void>) | undefined;
   try {
+    // Reuses the read-only global fixture (including its .comprehende theme; fuzz invariants are theme-insensitive).
     const fixture = fixtureRepo();
     await exportStaticSite({ cwd: fixture.root, dataPath: fixture.dataPath, outDir });
     const site = await startStaticSite(outDir);

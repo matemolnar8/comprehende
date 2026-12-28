@@ -13,7 +13,7 @@ import { extname, join } from "node:path";
 import { expect, test as baseTest, type Locator, type Page } from "@playwright/test";
 import { buildExampleFixture } from "../scripts/build-fixture.ts";
 import { exportStaticSite } from "../src/api/snapshot.ts";
-import type { ApiReview } from "../src/api/types.ts";
+import type { ApiHunks, ApiReview } from "../src/api/types.ts";
 import { cmdIndex, cmdRefresh } from "../src/cli/commands.ts";
 import { git } from "../src/git/exec.ts";
 import { startServer } from "../src/server/http.ts";
@@ -244,7 +244,8 @@ test("rendered Markdown allows commenting on blocks, table rows, code lines, and
   const composer = page.locator("[data-composer]");
   await expect(composer).toBeVisible();
   await expect(composer).toContainText("Line 7");
-  await composer.locator("textarea").fill("Make word match list item.");
+  // Type through keyboard so this also verifies composer autofocus and `m` shortcut suppression.
+  await page.keyboard.type("Make word match list item.");
   await expect(page.getByRole("button", { name: "Rendered", exact: true })).toHaveAttribute(
     "aria-pressed",
     "true",
@@ -274,6 +275,7 @@ test("rendered Markdown allows commenting on blocks, table rows, code lines, and
   await tableRow12.hover();
   await tableRow12.getByRole("button", { name: "Comment on line 12" }).click();
   await expect(composer).toContainText("Line 12");
+  await expect(composer.locator("textarea")).toBeFocused();
   await composer.locator("textarea").fill("Mention the output flag for export.");
   await page.getByRole("button", { name: "Add comment" }).click();
   const row12Comment = page.locator(
@@ -295,6 +297,7 @@ test("rendered Markdown allows commenting on blocks, table rows, code lines, and
     .first()
     .click();
   await expect(composer).toBeVisible();
+  await expect(composer.locator("textarea")).toBeFocused();
   await composer.locator("textarea").fill("Use a constant for mode.");
   await page.getByRole("button", { name: "Add comment" }).click();
   await expect(page.getByText("Use a constant for mode.")).toBeVisible();
@@ -1126,23 +1129,14 @@ test("files section resize handle drags, persists across reloads, adapts on shor
   });
   await page.route(`**/api/hunks/${MIXED_GROUP_MOVE}.json`, async (route) => {
     const response = await route.fetch();
-    const json = (await response.json()) as {
-      files: {
-        path: string;
-        kind: string;
-        status: string;
-        hunks: { oldStart: number; oldLines: number; newStart: number; newLines: number }[];
-        patch: string;
-        complete: boolean;
-      }[];
-    };
+    const json = (await response.json()) as ApiHunks;
     const template = json.files[0]!;
-    // Keep one real diff and lightweight binary stubs for the rest so FileNav overflows without
-    // spawning 20 Shiki workers for a sidebar resize test.
+    // Keep one real diff and lightweight header-only stubs for the rest so FileNav overflows
+    // without hydrating 20 full diffs for a sidebar resize test.
     json.files = manyPaths.map((path, index) =>
       index === 0
         ? { ...template, path }
-        : { path, kind: "binary", status: "modified", hunks: [], patch: "", complete: true },
+        : { path, kind: "text", status: "modified", hunks: [], patch: "", complete: true },
     );
     await route.fulfill({ response, json });
   });
