@@ -5,7 +5,7 @@ Answer questions about this git change.
 When no question follows this paste, explain this change.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify a2c67cd186d9167e547ba05e8bceb7ead092e9af` and `git rev-parse --verify 33c4b8caf704a756c235f229a1b14a0fffdfa939` in this repository.
+   Run `git rev-parse --verify 2d90517e0ff1c7c71c08c610c6c61d997102027b` and `git rev-parse --verify 3f6e20a415dfec6012e202f3023536854ca32460` in this repository.
    Done when both objects exist.
 
 2. Choose the relevant review concerns.
@@ -22,34 +22,40 @@ When no question follows this paste, explain this change.
 Repository: comprehende
 Origin: git@github.com:matemolnar8/comprehende.git
 
-base (merge-base)  a2c67cd186d9167e547ba05e8bceb7ead092e9af
+base (merge-base)  2d90517e0ff1c7c71c08c610c6c61d997102027b
 
-head               33c4b8caf704a756c235f229a1b14a0fffdfa939
+head               3f6e20a415dfec6012e202f3023536854ca32460
 
-Named refs at pin: a2c67cd1 ... perf/one-iosevka-weight
+Named refs at pin: 2d90517e ... perf/one-iosevka-weight
 
 Read the diff:
 
-git diff --find-renames a2c67cd186d9167e547ba05e8bceb7ead092e9af 33c4b8caf704a756c235f229a1b14a0fffdfa939
+git diff --find-renames 2d90517e0ff1c7c71c08c610c6c61d997102027b 3f6e20a415dfec6012e202f3023536854ca32460
 
 Commits:
+- 3f6e20a4 Merge remote-tracking branch 'origin/main' into perf/one-iosevka-weight
 - 33c4b8ca perf(ui): ship one Iosevka weight and save 1 MB per export
 
 Sources:
+- pr PR #289 Measures the size saved and lists the visible change per browser.
+  https://github.com/matemolnar8/comprehende/pull/289
 - commit 33c4b8ca
   https://github.com/matemolnar8/comprehende/commit/33c4b8caf704a756c235f229a1b14a0fffdfa939
 
 The title:
 
-Ship one Iosevka weight
+Save 1 MB in every export and the npm package by shipping one Iosevka weight
 
 The why:
 
-Each export and the npm package carried a second Iosevka file of about 1 MB that few readers ever load.
+[PR #289](source:s1) says every export and the npm package carried a second Iosevka file of about 1 MB that was almost never used.
 
 The what (trivial):
 
 `main.tsx` no longer imports Iosevka weight 500, so the build ships only weight 400.
+
+Things to check:
+- [33c4b8ca](source:s2) says only headings, bold text, and table headers used the 500 file. `.prose summary` in `MarkdownDiff.module.css` also sets weight 600, and [PR #289](source:s1) lists it.
 
 ## Review concerns
 
@@ -58,6 +64,6 @@ The what (trivial):
 Removes the `@fontsource/iosevka/500.css` import. Weight 400 stays, and IBM Plex Mono keeps both of its weights.
 
 Attention (tradeoff):
-With Iosevka on, `.prose` headings, `strong`, and `th` ask for weight 600, and no Iosevka file has it. Chromium and Firefox took the 500 file before and take 400 now, so inline code there is a little lighter. In Firefox on macOS, code in headings gets no added bold and now looks regular. Decide if that is worth 1 MB per export.
+With "Iosevka for code" on, `.prose` headings, `strong`, `th`, and `summary` ask for weight 600, and no Iosevka file has it. Chromium and Firefox took the 500 file before and take 400 now. [PR #289](source:s1) says code in H1 and H2 looks regular in Firefox. Decide if that is worth 1 MB per export.
 
 [groups/iosevka-weight.md](groups/iosevka-weight.md)
