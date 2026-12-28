@@ -81,7 +81,7 @@ jobs:
             exit 0
           fi
           unset GITHUB_TOKEN GH_TOKEN
-          pnpm eval -- --json --jobs 2 ${auth_args}
+          pnpm eval -- --json --jobs 4 ${auth_args}
       - name: Upload eval run
         if: always()
         uses: actions/upload-artifact@v4
