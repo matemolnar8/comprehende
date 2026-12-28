@@ -2,7 +2,7 @@ import { createReadStream, existsSync, statSync } from "node:fs";
 import { open, readdir } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, relative, sep } from "node:path";
-import { openReview, pinReviewSource, renderResource, snapshotJson } from "../api/live.ts";
+import { pinReviewSource, renderPinned, snapshotJson } from "../api/live.ts";
 import { isSafePath, parseApiPath } from "../api/paths.ts";
 import { ApiError } from "../api/types.ts";
 import { GitError } from "../git/exec.ts";
@@ -227,8 +227,7 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
 
     const resource = parseApiPath(url.pathname);
     if (resource) {
-      const ctx = await openReview(options.cwd, options.dataPath, pin);
-      const snapshot = await renderResource(ctx, resource);
+      const snapshot = await renderPinned(options.cwd, options.dataPath, pin, resource);
       if (snapshot.encoding === "json") {
         sendJson(res, 200, snapshot.body);
       } else {

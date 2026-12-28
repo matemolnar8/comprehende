@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { fileURLToPath } from "node:url";
 import { shikiLangChunks } from "./vite-shiki-langs.ts";
-import { dedupeOnigurumaWasm, shikiThemeChunks, woff2OnlyFonts } from "./vite-ui-assets.ts";
+import { shikiThemeChunks, woff2OnlyFonts } from "./vite-ui-assets.ts";
 
 const uiRoot = fileURLToPath(new URL("./src/ui", import.meta.url));
 // Test files live outside the UI build root, so test globs anchor at the repo root.
@@ -35,7 +35,6 @@ export default defineConfig({
     tailwindcss(),
     shikiLangChunks(),
     shikiThemeChunks(),
-    dedupeOnigurumaWasm(),
   ]),
   test: {
     dir: repoRoot,
@@ -60,6 +59,8 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": uiRoot,
+      // The UI highlights with the JavaScript regex engine, on the page and in the workers.
+      "shiki/wasm": fileURLToPath(new URL("./src/ui/lib/no-oniguruma.ts", import.meta.url)),
       // The browser build of this module reads `document`. The Markdown worker has none.
       "decode-named-character-reference": fileURLToPath(
         import.meta.resolve("decode-named-character-reference"),
