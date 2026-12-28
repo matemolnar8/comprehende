@@ -2,10 +2,11 @@
  * `pnpm check:changed [vp check flags]`: for files changed since the merge-base with origin/main,
  * plus untracked files:
  * 1. `vp check` (format, lint) on those files. Flags such as `--fix` go to this step.
- * 2. A type check of the whole project, because a changed export breaks callers in files that
- *    did not change, and a per-file check does not see them.
- * 3. The tests that import a changed module, plus the tests that reach a changed non-code file
- *    by naming it or its directory (a test that reads SKILL.md imports nothing from it).
+ * 2. A whole-project type check when any TS/JSON/dependency-manifest file changed (or when
+ *    nothing changed), because a changed export or dependency type breaks callers in unchanged files.
+ * 3. The tests that import a changed module, plus tests that name a changed nested non-code file
+ *    and the root-file suites (`docs-claims`, `repo-hygiene`, `skill-structure`) for Markdown,
+ *    CSS, and `package.json` edits.
  */
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -43,20 +44,26 @@ type StepResult = { ok: boolean; chunks: { stream: "stdout" | "stderr"; data: Bu
 
 function runBuffered(args: string[]): Promise<StepResult> {
   const { cmd, argv, shell } = vpArgs(args);
-  return new Promise((done, reject) => {
+  return new Promise((done) => {
     const child = spawn(cmd, argv, { stdio: ["ignore", "pipe", "pipe"], shell });
     const chunks: StepResult["chunks"] = [];
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      done({ ok, chunks });
+    };
     child.stdout.on("data", (data: Buffer) => chunks.push({ stream: "stdout", data }));
     child.stderr.on("data", (data: Buffer) => chunks.push({ stream: "stderr", data }));
-    child.on("error", reject);
-    child.on("close", (code) => done({ ok: code === 0, chunks }));
+    child.on("error", (error) => {
+      chunks.push({ stream: "stderr", data: Buffer.from(`${error.message}\n`) });
+      finish(false);
+    });
+    child.on("close", (code) => finish(code === 0));
   });
 }
 
 async function runParallel(steps: readonly string[][]): Promise<boolean[]> {
-  if (steps.length === 0) {
-    return [];
-  }
   if (steps.length === 1) {
     return [runSync(steps[0]!)];
   }
@@ -80,7 +87,10 @@ const changed = [
 ];
 const files = changed.filter((file) => existsSync(file));
 const isCode = (file: string) => /\.(ts|tsx)$/.test(file);
-const affectsTypecheck = (file: string) => /\.(ts|tsx|mts|cts|json)$/.test(file);
+const affectsTypecheck = (file: string) =>
+  file === "pnpm-lock.yaml" ||
+  file === "pnpm-workspace.yaml" ||
+  /\.(ts|tsx|mts|cts|json)$/.test(file);
 
 // Code can name a changed file by a directory above it, such as `skills-next/comprehende` for
 // SKILL.md. One-word directories (`docs`) and bare root filenames (`README.md`) collide with
@@ -116,10 +126,19 @@ const naming =
       ]);
 
 const extraRootTests = [
-  ...(changed.some((file) => file === "package.json" || /\.(md|css)$/.test(file))
+  ...(changed.some((file) => file === "package.json" || file.endsWith(".md"))
+    ? ["scripts/docs-claims.test.ts"]
+    : []),
+  ...(changed.some(
+    (file) =>
+      file === "package.json" ||
+      file === "docs/glossary.md" ||
+      file.endsWith(".css") ||
+      (!file.includes("/") && file.endsWith(".md")),
+  )
     ? ["scripts/repo-hygiene.test.ts"]
     : []),
-  ...(changed.includes("package.json") ? ["src/schema/skill-sync.test.ts"] : []),
+  ...(changed.includes("package.json") ? ["src/schema/skill-structure.test.ts"] : []),
 ].filter((file) => existsSync(file));
 
 const extraFlags = process.argv.slice(2);
@@ -132,8 +151,8 @@ const fileCheckStep =
   files.length > 0
     ? ["check", "--no-error-on-unmatched-pattern", ...extraFlags, ...files]
     : undefined;
-// Whole-project typecheck (`pnpm typecheck`) only needs to run when a TS/JSON file changed,
-// or when nothing changed (e.g. running `pnpm check:changed` on a clean branch).
+// Whole-project typecheck (`pnpm typecheck`) only needs to run when a TS/JSON/manifest file
+// changed, or when nothing changed (e.g. running `pnpm check:changed` on a clean branch).
 const needsTypecheck = changed.length === 0 || changed.some(affectsTypecheck);
 const typecheckStep = needsTypecheck ? ["check", "--no-fmt", "--no-lint"] : undefined;
 const relatedTestStep =
@@ -146,14 +165,9 @@ const passed: boolean[] = [];
 // Read-only runs overlap all independent checks and flush output in step order.
 if (fileCheckStep !== undefined && mutatesFiles) {
   passed.push(runSync(fileCheckStep));
-  const readOnly = [typecheckStep, relatedTestStep].filter(
-    (step): step is string[] => step !== undefined,
-  );
-  passed.push(...(await runParallel(readOnly)));
-} else {
-  const readOnly = [fileCheckStep, typecheckStep, relatedTestStep].filter(
-    (step): step is string[] => step !== undefined,
-  );
-  passed.push(...(await runParallel(readOnly)));
 }
+const readOnly = [mutatesFiles ? undefined : fileCheckStep, typecheckStep, relatedTestStep].filter(
+  (step): step is string[] => step !== undefined,
+);
+passed.push(...(await runParallel(readOnly)));
 process.exitCode = passed.every(Boolean) ? 0 : 1;
