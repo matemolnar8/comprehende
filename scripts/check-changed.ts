@@ -115,19 +115,17 @@ const naming =
         ":!*.config.ts",
       ]);
 
-const repoHygiene = "scripts/repo-hygiene.test.ts";
-const needsHygiene =
-  existsSync(repoHygiene) &&
-  changed.some((file) => file === "package.json" || /\.(md|css)$/.test(file));
+const extraRootTests = [
+  ...(changed.some((file) => file === "package.json" || /\.(md|css)$/.test(file))
+    ? ["scripts/repo-hygiene.test.ts"]
+    : []),
+  ...(changed.includes("package.json") ? ["src/schema/skill-sync.test.ts"] : []),
+].filter((file) => existsSync(file));
 
 const extraFlags = process.argv.slice(2);
 const mutatesFiles = extraFlags.some((flag) => flag === "--fix" || flag === "--fix-dangerously");
 const relatedTargets = [
-  ...new Set(
-    [...files.filter(isCode), ...naming, ...(needsHygiene ? [repoHygiene] : [])].map((file) =>
-      resolve(file),
-    ),
-  ),
+  ...new Set([...files.filter(isCode), ...naming, ...extraRootTests].map((file) => resolve(file))),
 ];
 
 const fileCheckStep =
