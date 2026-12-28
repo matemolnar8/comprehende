@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 
-import { execFile } from "node:child_process";
-import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { execFile, spawn } from "node:child_process";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
-import { git, gitOk } from "../src/git/exec.ts";
+import { git, gitEnv, gitOk } from "../src/git/exec.ts";
 
 const PAGES_BRANCH = "gh-pages";
 const DEFAULT_TTL_DAYS = 30;
@@ -160,21 +160,50 @@ export async function publishPagesReview(opts: PublishPagesOpts): Promise<Publis
   const now = opts.now ?? new Date();
   const meta: PublishedMeta = { ...dest, publishedAt: now.toISOString() };
   const ctx = { ...opts, createIfMissing: true };
-  return withPagesWorktree(ctx, async (pagesDir, remoteUrl) => {
-    const pages = requirePages(pagesDir);
-    const pushed = await applyAndPush(pages, ctx, publishMessage(dest), async () => {
-      const folder = destDir(pages, dest);
-      await rm(folder, { recursive: true, force: true });
-      await mkdir(folder, { recursive: true });
-      await cp(opts.dir, folder, { recursive: true });
-      await writeFile(join(folder, PUBLISHED_FILE), `${JSON.stringify(meta)}\n`);
-      await writeScaffold(pages);
+  return withPagesIndex(ctx, async (session, remoteUrl) => {
+    const active = requirePagesSession(session);
+    const localFiles = await collectLocalFiles(opts.dir);
+    const { pushed, commit } = await applyAndPush(active, ctx, publishMessage(dest), async () => {
+      const folder = destFolder(dest);
+      const existing = await listPublishedFromIndex(active.repo, active.indexFile);
+      const sites = existing.filter((site) => destFolder(destOf(site)) !== folder);
+      sites.push(meta);
+
+      const oldPaths = await listIndexPaths(active.repo, active.indexFile, [folder]);
+      const publishedPath = join(active.tmp, "published.json");
+      const nojekyllPath = join(active.tmp, ".nojekyll");
+      const indexHtmlPath = join(active.tmp, "index.html");
+      await Promise.all([
+        writeFile(publishedPath, `${JSON.stringify(meta)}\n`),
+        writeFile(nojekyllPath, ""),
+        writeFile(indexHtmlPath, pagesIndexHtml(sites)),
+      ]);
+
+      const stagedEntries: { gitPath: string; diskPath: string }[] = [
+        ...localFiles.map(({ rel, abs }) => ({ gitPath: `${folder}/${rel}`, diskPath: abs })),
+        { gitPath: `${folder}/${PUBLISHED_FILE}`, diskPath: publishedPath },
+        { gitPath: ".nojekyll", diskPath: nojekyllPath },
+        { gitPath: "index.html", diskPath: indexHtmlPath },
+      ];
+      const shas = await hashFiles(
+        active.repo,
+        stagedEntries.map((entry) => entry.diskPath),
+      );
+      const updates: IndexUpdate[] = [
+        ...oldPaths.map((path): IndexUpdate => ({ kind: "remove", path })),
+        ...stagedEntries.map((entry, i): IndexUpdate => ({
+          kind: "put",
+          path: entry.gitPath,
+          sha: shas[i]!,
+        })),
+      ];
+      await updateIndex(active.repo, active.indexFile, updates);
     });
     return {
       url: pagesUrlOrUndefined(remoteUrl, dest),
       removed: [],
       pushed,
-      commit: (await git(pages, ["rev-parse", "HEAD"])).trim(),
+      commit,
       github: parseGithubRepo(remoteUrl),
     };
   });
@@ -252,7 +281,8 @@ export async function waitForPagesDeploy(opts: WaitDeployOpts): Promise<DeploySt
     if (run !== undefined && now() >= deadline) {
       return { state: "running", runUrl: run.html_url };
     }
-    await sleep(opts.pollMs ?? 10_000);
+    const delayMs = opts.pollMs ?? (now() - start < 30_000 ? 2_000 : 5_000);
+    await sleep(delayMs);
   }
 }
 
@@ -285,30 +315,47 @@ export async function prunePagesReviews(opts: PrunePagesOpts): Promise<PagesResu
   }
   const now = opts.now ?? new Date();
   const ctx = { ...opts, createIfMissing: false };
-  return withPagesWorktree(ctx, async (pages) => {
-    if (pages === undefined) {
+  return withPagesIndex(ctx, async (session) => {
+    if (session === undefined) {
       return { removed: [], pushed: false };
     }
     const removed: PagesDest[] = [];
-    const pushed = await applyAndPush(
-      pages,
+    const { pushed } = await applyAndPush(
+      session,
       ctx,
       () => pruneMessage(removed),
       async () => {
         removed.length = 0;
-        const sites = await listPublished(pages);
+        const sites = await listPublishedFromIndex(session.repo, session.indexFile);
+        const kept: PublishedMeta[] = [];
         for (const site of sites) {
           if (matchesPrune(site, opts, now)) {
             removed.push(destOf(site));
+          } else {
+            kept.push(site);
           }
         }
         if (removed.length === 0) {
           return;
         }
-        for (const dest of removed) {
-          await rm(destDir(pages, dest), { recursive: true, force: true });
-        }
-        await writeScaffold(pages);
+        const removeFolders = removed.map(destFolder);
+        const oldPaths = await listIndexPaths(session.repo, session.indexFile, removeFolders);
+        const nojekyllPath = join(session.tmp, ".nojekyll");
+        const indexHtmlPath = join(session.tmp, "index.html");
+        await Promise.all([
+          writeFile(nojekyllPath, ""),
+          writeFile(indexHtmlPath, pagesIndexHtml(kept)),
+        ]);
+        const [nojekyllSha, indexHtmlSha] = await hashFiles(session.repo, [
+          nojekyllPath,
+          indexHtmlPath,
+        ]);
+        const updates: IndexUpdate[] = [
+          ...oldPaths.map((path): IndexUpdate => ({ kind: "remove", path })),
+          { kind: "put", path: ".nojekyll", sha: nojekyllSha! },
+          { kind: "put", path: "index.html", sha: indexHtmlSha! },
+        ];
+        await updateIndex(session.repo, session.indexFile, updates);
       },
     );
     return { removed, pushed };
@@ -335,10 +382,24 @@ async function initPagesBranch(opts: {
   branch?: string;
 }): Promise<PagesResult> {
   const ctx = { ...opts, createIfMissing: true };
-  return withPagesWorktree(ctx, async (pagesDir) => {
-    const pages = requirePages(pagesDir);
-    const pushed = await applyAndPush(pages, ctx, "Initialize GitHub Pages", async () => {
-      await writeScaffold(pages);
+  return withPagesIndex(ctx, async (session) => {
+    const active = requirePagesSession(session);
+    const { pushed } = await applyAndPush(active, ctx, "Initialize GitHub Pages", async () => {
+      const sites = await listPublishedFromIndex(active.repo, active.indexFile);
+      const nojekyllPath = join(active.tmp, ".nojekyll");
+      const indexHtmlPath = join(active.tmp, "index.html");
+      await Promise.all([
+        writeFile(nojekyllPath, ""),
+        writeFile(indexHtmlPath, pagesIndexHtml(sites)),
+      ]);
+      const [nojekyllSha, indexHtmlSha] = await hashFiles(active.repo, [
+        nojekyllPath,
+        indexHtmlPath,
+      ]);
+      await updateIndex(active.repo, active.indexFile, [
+        { kind: "put", path: ".nojekyll", sha: nojekyllSha! },
+        { kind: "put", path: "index.html", sha: indexHtmlSha! },
+      ]);
     });
     return { removed: [], pushed };
   });
@@ -352,80 +413,245 @@ type PagesCtx = {
   beforePush?: () => Promise<void>;
 };
 
-async function withPagesWorktree<T>(
+type PagesSession = {
+  repo: string;
+  tmp: string;
+  indexFile: string;
+  identityEnv: NodeJS.ProcessEnv;
+  parentSha: string | undefined;
+};
+
+type IndexUpdate = { kind: "remove"; path: string } | { kind: "put"; path: string; sha: string };
+
+/**
+ * Operate directly on a temporary Git index file without checking out `gh-pages`.
+ * The Pages branch can hold tens of thousands of exported review assets; plumbing
+ * (`read-tree`, `hash-object`, `update-index`, `write-tree`, `commit-tree`) avoids
+ * writing and removing all of them on every publish or prune.
+ */
+async function withPagesIndex<T>(
   opts: PagesCtx,
-  fn: (pages: string | undefined, remoteUrl: string) => Promise<T>,
+  fn: (session: PagesSession | undefined, remoteUrl: string) => Promise<T>,
 ): Promise<T> {
   const repo = await gitRoot(opts.repo);
   const remote = opts.remote ?? "origin";
   const branch = opts.branch ?? PAGES_BRANCH;
   const remoteUrl = (await git(repo, ["remote", "get-url", remote])).trim();
-  await ensureGitIdentity(repo);
-  await git(repo, ["fetch", remote, `${branch}:refs/remotes/${remote}/${branch}`], {
-    allowFail: true,
-  });
-  await git(repo, ["worktree", "prune"]);
-
-  const hasRemoteBranch = await gitOk(repo, [
-    "rev-parse",
-    "--verify",
-    `refs/remotes/${remote}/${branch}`,
+  const [identityEnv] = await Promise.all([
+    resolveGitIdentityEnv(repo),
+    git(repo, ["fetch", remote, `${branch}:refs/remotes/${remote}/${branch}`], {
+      allowFail: true,
+    }),
   ]);
-  if (!hasRemoteBranch && !opts.createIfMissing) {
+
+  const parentSha = await resolveRef(repo, `refs/remotes/${remote}/${branch}`);
+  if (parentSha === undefined && !opts.createIfMissing) {
     return fn(undefined, remoteUrl);
   }
 
-  const pages = await mkdtemp(join(tmpdir(), "comprehende-pages-"));
+  const tmp = await mkdtemp(join(tmpdir(), "comprehende-pages-"));
+  const indexFile = join(tmp, "index");
   try {
-    if (hasRemoteBranch) {
-      await git(repo, ["worktree", "add", "-B", branch, pages, `refs/remotes/${remote}/${branch}`]);
-    } else {
-      await git(repo, ["worktree", "add", "--orphan", "-b", branch, pages]);
-    }
-    await ensureGitIdentity(pages);
-    await git(pages, ["config", "commit.gpgsign", "false"]);
-    return await fn(pages, remoteUrl);
+    return await fn({ repo, tmp, indexFile, identityEnv, parentSha }, remoteUrl);
   } finally {
-    await git(repo, ["worktree", "remove", "--force", pages], { allowFail: true });
-    await git(repo, ["worktree", "prune"], { allowFail: true });
-    rmSync(pages, { recursive: true, force: true });
+    rmSync(tmp, { recursive: true, force: true });
   }
 }
 
-async function writeScaffold(pages: string): Promise<void> {
-  await writeFile(join(pages, ".nojekyll"), "");
-  const sites = await listPublished(pages);
-  await writeFile(join(pages, "index.html"), pagesIndexHtml(sites));
+async function resolveRef(repo: string, ref: string): Promise<string | undefined> {
+  if (!(await gitOk(repo, ["rev-parse", "--verify", ref]))) {
+    return undefined;
+  }
+  return (await git(repo, ["rev-parse", ref])).trim();
 }
 
-async function listPublished(pages: string): Promise<PublishedMeta[]> {
-  const sites: PublishedMeta[] = [];
-  await collectPublished(sites, join(pages, "pr"), (name) =>
-    PR_FOLDER.test(name) ? { kind: "pr", pr: Number(name) } : undefined,
-  );
-  await collectPublished(sites, join(pages, "site"), (name) =>
-    NAME_FOLDER.test(name) ? { kind: "name", name } : undefined,
-  );
-  return sites;
+function gitWithStdin(
+  cwd: string,
+  args: string[],
+  input: Buffer | string,
+  env?: NodeJS.ProcessEnv,
+): Promise<Buffer> {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const child = spawn("git", ["-c", "core.quotepath=false", ...args], {
+      cwd,
+      env: { ...gitEnv(), ...env, GIT_TERMINAL_PROMPT: "0" },
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
+    child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
+    child.stdin.on("error", () => {});
+    child.on("error", rejectPromise);
+    child.on("close", (code) => {
+      if (code === 0) {
+        resolvePromise(Buffer.concat(out));
+      } else {
+        rejectPromise(
+          new Error(
+            `git ${args.slice(0, 3).join(" ")} failed (${String(code)}): ${Buffer.concat(err).toString("utf8").trim()}`,
+          ),
+        );
+      }
+    });
+    child.stdin.end(input);
+  });
 }
 
-async function collectPublished(
-  sites: PublishedMeta[],
+async function collectLocalFiles(
   root: string,
-  destFromName: (name: string) => PagesDest | undefined,
-): Promise<void> {
-  const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
+  prefix = "",
+): Promise<{ rel: string; abs: string }[]> {
+  const entries = await readdir(root, { withFileTypes: true });
+  const files: { rel: string; abs: string }[] = [];
   for (const entry of entries) {
-    if (!entry.isDirectory()) {
+    if (entry.name === ".git") {
       continue;
     }
-    const dest = destFromName(entry.name);
+    const abs = join(root, entry.name);
+    const rel = prefix === "" ? entry.name : `${prefix}/${entry.name}`;
+    if (entry.isDirectory()) {
+      files.push(...(await collectLocalFiles(abs, rel)));
+    } else if (entry.isFile()) {
+      files.push({ rel, abs });
+    }
+  }
+  return files;
+}
+
+async function hashFiles(repo: string, paths: readonly string[]): Promise<string[]> {
+  if (paths.length === 0) {
+    return [];
+  }
+  const stdout = (
+    await gitWithStdin(repo, ["hash-object", "-w", "--stdin-paths"], `${paths.join("\n")}\n`)
+  ).toString("utf8");
+  const shas = stdout.trim().split("\n").filter(Boolean);
+  if (shas.length !== paths.length) {
+    throw new Error(`git hash-object returned ${shas.length} hashes for ${paths.length} files`);
+  }
+  return shas;
+}
+
+async function listIndexPaths(
+  repo: string,
+  indexFile: string,
+  prefixes: readonly string[],
+): Promise<string[]> {
+  if (prefixes.length === 0) {
+    return [];
+  }
+  const stdout = await git(repo, ["ls-files", "-z", "--", ...prefixes], {
+    env: { GIT_INDEX_FILE: indexFile },
+  });
+  return stdout.split("\0").filter(Boolean);
+}
+
+async function updateIndex(
+  repo: string,
+  indexFile: string,
+  updates: readonly IndexUpdate[],
+): Promise<void> {
+  if (updates.length === 0) {
+    return;
+  }
+  const lines = updates.map((item) =>
+    item.kind === "remove"
+      ? `0 0000000000000000000000000000000000000000\t${item.path}\0`
+      : `100644 ${item.sha}\t${item.path}\0`,
+  );
+  await gitWithStdin(repo, ["update-index", "-z", "--index-info"], lines.join(""), {
+    GIT_INDEX_FILE: indexFile,
+  });
+}
+
+async function listPublishedFromIndex(repo: string, indexFile: string): Promise<PublishedMeta[]> {
+  const stdout = await git(repo, ["ls-files", "-s", "-z", "--", "pr", "site"], {
+    env: { GIT_INDEX_FILE: indexFile },
+  });
+  const folders = new Map<string, { dest: PagesDest; metaSha?: string }>();
+  for (const record of stdout.split("\0")) {
+    if (record === "") {
+      continue;
+    }
+    const tab = record.indexOf("\t");
+    if (tab === -1) {
+      continue;
+    }
+    const meta = record.slice(0, tab).split(" ");
+    const sha = meta[1];
+    const path = record.slice(tab + 1);
+    const parts = path.split("/");
+    const root = parts[0];
+    const name = parts[1];
+    if (name === undefined) {
+      continue;
+    }
+    let dest: PagesDest | undefined;
+    if (root === "pr" && PR_FOLDER.test(name)) {
+      dest = { kind: "pr", pr: Number(name) };
+    } else if (root === "site" && NAME_FOLDER.test(name)) {
+      dest = { kind: "name", name };
+    }
     if (dest === undefined) {
       continue;
     }
-    const raw = await readFile(join(root, entry.name, PUBLISHED_FILE), "utf8").catch(() => "");
-    sites.push(parsePublished(raw, dest));
+    const key = `${root}/${name}`;
+    const entry = folders.get(key) ?? { dest };
+    if (parts.length === 3 && parts[2] === PUBLISHED_FILE && sha !== undefined) {
+      entry.metaSha = sha;
+    }
+    folders.set(key, entry);
   }
+
+  const withMeta = [...folders.values()].filter(
+    (entry): entry is { dest: PagesDest; metaSha: string } => entry.metaSha !== undefined,
+  );
+  const metaBodies = await readBlobsBatch(
+    repo,
+    withMeta.map((entry) => entry.metaSha),
+  );
+  const bodyBySha = new Map<string, string>();
+  withMeta.forEach((entry, i) => {
+    bodyBySha.set(entry.metaSha, metaBodies[i] ?? "");
+  });
+
+  return [...folders.values()].map((entry) =>
+    parsePublished(
+      entry.metaSha === undefined ? "" : (bodyBySha.get(entry.metaSha) ?? ""),
+      entry.dest,
+    ),
+  );
+}
+
+async function readBlobsBatch(repo: string, shas: readonly string[]): Promise<string[]> {
+  if (shas.length === 0) {
+    return [];
+  }
+  const buf = await gitWithStdin(repo, ["cat-file", "--batch"], `${shas.join("\n")}\n`);
+  const bodies: string[] = [];
+  let offset = 0;
+  for (let i = 0; i < shas.length; i++) {
+    const nl = buf.indexOf(0x0a, offset);
+    if (nl === -1) {
+      bodies.push("");
+      continue;
+    }
+    const header = buf.subarray(offset, nl).toString("utf8");
+    offset = nl + 1;
+    if (header.endsWith(" missing")) {
+      bodies.push("");
+      continue;
+    }
+    const size = Number(header.split(" ")[2]);
+    if (!Number.isFinite(size) || size < 0) {
+      bodies.push("");
+      continue;
+    }
+    bodies.push(buf.subarray(offset, offset + size).toString("utf8"));
+    offset += size + 1;
+  }
+  return bodies;
 }
 
 function parsePublished(raw: string, dest: PagesDest): PublishedMeta {
@@ -453,43 +679,57 @@ function matchesPrune(site: PublishedMeta, opts: PrunePagesOpts, now: Date): boo
 }
 
 async function applyAndPush(
-  pages: string,
+  session: PagesSession,
   opts: PagesCtx,
   message: string | (() => string),
   apply: () => Promise<void>,
-): Promise<boolean> {
+): Promise<{ pushed: boolean; commit: string }> {
   const remote = opts.remote ?? "origin";
   const branch = opts.branch ?? PAGES_BRANCH;
   let lastError: unknown;
+  let parentSha = session.parentSha;
   for (let attempt = 0; attempt < 5; attempt++) {
     if (attempt > 0) {
-      await git(pages, ["fetch", remote, `${branch}:refs/remotes/${remote}/${branch}`], {
+      await git(session.repo, ["fetch", remote, `${branch}:refs/remotes/${remote}/${branch}`], {
         allowFail: true,
       });
-      const hasRemote = await gitOk(pages, [
-        "rev-parse",
-        "--verify",
-        `refs/remotes/${remote}/${branch}`,
-      ]);
-      if (!hasRemote) {
+      parentSha = await resolveRef(session.repo, `refs/remotes/${remote}/${branch}`);
+      if (parentSha === undefined) {
         break;
       }
-      await git(pages, ["reset", "--hard", `refs/remotes/${remote}/${branch}`]);
+    }
+    await rm(session.indexFile, { force: true });
+    if (parentSha !== undefined) {
+      await git(session.repo, ["read-tree", parentSha], {
+        env: { GIT_INDEX_FILE: session.indexFile },
+      });
     }
     await apply();
-    await git(pages, ["add", "-A"]);
-    const dirty = (await git(pages, ["status", "--porcelain"])).trim();
-    if (dirty === "") {
-      return attempt > 0;
+    const treeSha = (
+      await git(session.repo, ["write-tree"], { env: { GIT_INDEX_FILE: session.indexFile } })
+    ).trim();
+    const parentTree =
+      parentSha === undefined
+        ? undefined
+        : (await git(session.repo, ["rev-parse", `${parentSha}^{tree}`])).trim();
+    if (parentSha !== undefined && treeSha === parentTree) {
+      return { pushed: attempt > 0, commit: parentSha };
     }
     const commitMessage = typeof message === "function" ? message() : message;
-    await git(pages, ["commit", "-m", commitMessage]);
+    const commitArgs = [
+      "commit-tree",
+      treeSha,
+      ...(parentSha === undefined ? [] : ["-p", parentSha]),
+      "-m",
+      commitMessage,
+    ];
+    const commitSha = (await git(session.repo, commitArgs, { env: session.identityEnv })).trim();
     try {
       if (attempt === 0 && opts.beforePush !== undefined) {
         await opts.beforePush();
       }
-      await git(pages, ["push", remote, `HEAD:${branch}`]);
-      return true;
+      await git(session.repo, ["push", remote, `${commitSha}:refs/heads/${branch}`]);
+      return { pushed: true, commit: commitSha };
     } catch (error) {
       lastError = error;
     }
@@ -501,15 +741,19 @@ async function gitRoot(cwd: string): Promise<string> {
   return (await git(cwd, ["rev-parse", "--show-toplevel"])).trim();
 }
 
-async function ensureGitIdentity(cwd: string): Promise<void> {
-  const name = (await git(cwd, ["config", "--get", "user.name"], { allowFail: true })).trim();
-  const email = (await git(cwd, ["config", "--get", "user.email"], { allowFail: true })).trim();
-  if (name === "") {
-    await git(cwd, ["config", "user.name", "comprehende-pages"]);
-  }
-  if (email === "") {
-    await git(cwd, ["config", "user.email", "pages@comprehende.local"]);
-  }
+async function resolveGitIdentityEnv(cwd: string): Promise<NodeJS.ProcessEnv> {
+  const [name, email] = await Promise.all([
+    git(cwd, ["config", "--get", "user.name"], { allowFail: true }),
+    git(cwd, ["config", "--get", "user.email"], { allowFail: true }),
+  ]);
+  const resolvedName = name.trim() || "comprehende-pages";
+  const resolvedEmail = email.trim() || "pages@comprehende.local";
+  return {
+    GIT_AUTHOR_NAME: resolvedName,
+    GIT_AUTHOR_EMAIL: resolvedEmail,
+    GIT_COMMITTER_NAME: resolvedName,
+    GIT_COMMITTER_EMAIL: resolvedEmail,
+  };
 }
 
 function ageDays(publishedAt: string, now: Date): number {
@@ -546,8 +790,11 @@ function destFolder(dest: PagesDest): string {
   return dest.kind === "pr" ? `pr/${dest.pr}` : `site/${dest.name}`;
 }
 
-function destDir(pages: string, dest: PagesDest): string {
-  return dest.kind === "pr" ? join(pages, "pr", String(dest.pr)) : join(pages, "site", dest.name);
+function requirePagesSession(session: PagesSession | undefined): PagesSession {
+  if (session === undefined) {
+    throw new Error("gh-pages session is missing");
+  }
+  return session;
 }
 
 function destHref(dest: PagesDest): string {
@@ -585,13 +832,6 @@ function escapeHtml(text: string): string {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function requirePages(pages: string | undefined): string {
-  if (pages === undefined) {
-    throw new Error("gh-pages work tree is missing");
-  }
-  return pages;
 }
 
 export async function runPagesReview(argv: string[]): Promise<number> {
