@@ -266,6 +266,26 @@ describe("pages-review publish and prune", () => {
     assert.doesNotMatch(await readFile(join(pages, "index.html"), "utf8"), /PR #1</);
   });
 
+  it("keeps a site that is published again while an expired prune is under way", async () => {
+    const ctx = await setupRemoteRepo();
+    const site = await writeExport(ctx.root, "a", "a");
+    const old = new Date("2026-08-01T00:00:00.000Z");
+    const now = new Date("2026-09-20T00:00:00.000Z");
+    await publishPagesReview({ repo: ctx.repo, dir: site, dest: pr(1), now: old });
+    const result = await prunePagesReviews({
+      repo: ctx.repo,
+      ttlDays: 30,
+      now,
+      beforePush: async () => {
+        await publishPagesReview({ repo: ctx.repo, dir: site, dest: pr(1), now });
+      },
+    });
+    assert.deepEqual(result.removed, []);
+    const pages = await checkoutPages(ctx);
+    assert.equal(existsSync(join(pages, "pr/1/index.html")), true);
+    assert.match(await readFile(join(pages, "index.html"), "utf8"), /PR #1</);
+  });
+
   it("publishes and prunes through the CLI", async () => {
     const ctx = await setupRemoteRepo();
     const site = await writeExport(ctx.root, "cli", "cli");

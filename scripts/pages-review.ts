@@ -40,6 +40,8 @@ type PrunePagesOpts = {
   remote?: string;
   branch?: string;
   now?: Date;
+  /** Runs before the first push. Tests use it to lose the push. */
+  beforePush?: () => Promise<void>;
 };
 
 type PagesResult = {
@@ -391,7 +393,6 @@ async function withPagesWorktree<T>(
       await git(repo, ["worktree", "add", "--orphan", "-b", branch, pages]);
     }
     await ensureGitIdentity(pages);
-    await git(pages, ["config", "commit.gpgsign", "false"]);
     return await fn(pages, remoteUrl);
   } finally {
     await git(repo, ["worktree", "remove", "--force", pages], { allowFail: true });
@@ -401,14 +402,16 @@ async function withPagesWorktree<T>(
 }
 
 /**
- * Point the index at `ref` and write only each site's `published.json`, which the listing reads.
+ * Point the index at `ref` and leave only each site's `published.json` on disk, for the listing.
  * The other files stay in the index alone, so `stage` must name what changed: `git add -A` would
  * delete the rest.
  */
 async function loadListing(pages: string, ref: string): Promise<void> {
-  // A lost push leaves the sites of the last try, and the new `ref` may not have them.
+  // A lost push leaves the sites and the listing of the last try, and the new `ref` may differ.
   await Promise.all(
-    ["pr", "site"].map((dir) => rm(join(pages, dir), { recursive: true, force: true })),
+    ["pr", "site", ...SCAFFOLD_FILES].map((path) =>
+      rm(join(pages, path), { recursive: true, force: true }),
+    ),
   );
   await git(pages, ["reset", "--quiet", ref]);
   const listed = await git(pages, ["ls-files", "-z", "--", `:(glob)*/*/${PUBLISHED_FILE}`]);
@@ -418,7 +421,7 @@ async function loadListing(pages: string, ref: string): Promise<void> {
   }
 }
 
-/** Stage the scaffold and the sites that changed. A site with no folder left is removed. */
+/** Stage the sites that changed, and the scaffold if it was written. A site with no folder is removed. */
 async function stage(pages: string, changed: readonly PagesDest[]): Promise<void> {
   for (const dest of changed) {
     await git(pages, ["rm", "-r", "--cached", "--quiet", "--ignore-unmatch", destFolder(dest)]);
@@ -462,7 +465,7 @@ async function collectPublished(
     if (dest === undefined) {
       continue;
     }
-    const raw = await readFile(join(root, entry.name, PUBLISHED_FILE), "utf8").catch(() => "");
+    const raw = await readFile(join(root, entry.name, PUBLISHED_FILE), "utf8");
     sites.push(parsePublished(raw, dest));
   }
 }
@@ -522,7 +525,8 @@ async function applyAndPush(
       return attempt > 0;
     }
     const commitMessage = typeof message === "function" ? message() : message;
-    await git(pages, ["commit", "-m", commitMessage]);
+    // Not `git config`: a worktree shares the config of its repo, and publishes can run at once.
+    await git(pages, ["-c", "commit.gpgsign=false", "commit", "-m", commitMessage]);
     try {
       if (attempt === 0 && opts.beforePush !== undefined) {
         await opts.beforePush();
