@@ -109,8 +109,7 @@ describe("serve API", () => {
       blame.content.split("\n").length + 1,
       "runs cover every line once, in order",
     );
-    const headRun = blame.runs.find((run) => run.lineNumber === 1);
-    assert.deepEqual(headRun, {
+    assert.deepEqual(blame.runs[0], {
       sha: repo.head,
       author: "Comprehende Fixture",
       timestamp: Date.parse("2026-01-16T12:00:00Z") / 1000,
