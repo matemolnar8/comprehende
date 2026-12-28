@@ -56,12 +56,11 @@ export default defineConfig({
     fixedExtension: false,
     dts: false,
     deps: { onlyBundle: bundledPackages },
-    // Their MIT notices must ship with the bundle. culori keeps a second one in src/okhsl.
-    copy: {
-      from: bundledPackages.map((name) => `node_modules/${name}/**/LICENSE`),
-      to: `${repoRoot}dist/licenses`,
-      flatten: false,
-    },
+    // Their license notices must ship with the bundle. The first path has no wildcard, so the build
+    // fails for a package without it. The second finds nested notices, like culori's src/okhsl.
+    copy: bundledPackages
+      .flatMap((name) => [`node_modules/${name}/LICENSE`, `node_modules/${name}/*/**/LICENSE*`])
+      .map((from) => ({ from, to: `${repoRoot}dist/licenses`, flatten: false })),
   },
   root: uiRoot,
   base: "./",
