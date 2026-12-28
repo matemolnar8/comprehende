@@ -442,7 +442,7 @@ export async function cmdRefresh(
   }
 
   const [previousFiles, nextFiles] = await Promise.all([
-    readDiff(cwd, previous.baseSha, previous.headSha),
+    readDiff(cwd, previous.baseSha, previous.headSha, { moved: false, generated: false }),
     readDiff(cwd, baseSha, headSha),
   ]);
   const result = refreshDocument(document, previousFiles, nextFiles, source);

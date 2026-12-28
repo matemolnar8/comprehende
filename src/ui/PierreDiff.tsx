@@ -363,6 +363,8 @@ export function PierreDiffPool({ children }: { children: ReactNode }) {
     tokenizeMaxLineLength: 1000,
     useTokenTransformer: true,
     lineDiffType: "none" as const,
+    // Builds leave out the other engine. A new library default must not switch to it.
+    preferredHighlighter: "shiki-js" as const,
   };
   return (
     <WorkerPoolContextProvider poolOptions={poolOptions} highlighterOptions={highlighterOptions}>
