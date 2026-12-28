@@ -5,7 +5,7 @@ Answer questions about this git change.
 When no question follows this paste, explain this change.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify c0743b98623e30977ca9594aaffc918a803c2206` and `git rev-parse --verify 4a1d59d64650aa7d501b9881ea6002da4655fa37` in this repository.
+   Run `git rev-parse --verify 2d90517e0ff1c7c71c08c610c6c61d997102027b` and `git rev-parse --verify 1a7db52827c77b0aef60c2b02d2bd7342bc524c0` in this repository.
    Done when both objects exist.
 
 2. Choose the relevant review concerns.
@@ -22,21 +22,25 @@ When no question follows this paste, explain this change.
 Repository: comprehende
 Origin: git@github.com:matemolnar8/comprehende.git
 
-base (merge-base)  c0743b98623e30977ca9594aaffc918a803c2206
+base (merge-base)  2d90517e0ff1c7c71c08c610c6c61d997102027b
 
-head               4a1d59d64650aa7d501b9881ea6002da4655fa37
+head               1a7db52827c77b0aef60c2b02d2bd7342bc524c0
 
 Named refs at pin: origin/main ... perf/blame-runs
 
 Read the diff:
 
-git diff --find-renames c0743b98623e30977ca9594aaffc918a803c2206 4a1d59d64650aa7d501b9881ea6002da4655fa37
+git diff --find-renames 2d90517e0ff1c7c71c08c610c6c61d997102027b 1a7db52827c77b0aef60c2b02d2bd7342bc524c0
 
 Commits:
+- 1a7db528 test(server): read the first blame run directly
+- 87b2b30a Merge remote-tracking branch 'origin/main' into perf/blame-runs
 - 4a1d59d6 perf(export): send blame text once and commit details once per run
 
 Sources:
 - transcript Task Shrink the blame JSON; keep the screen the same and `src/schema` untouched.
+- pr PR #285
+  https://github.com/matemolnar8/comprehende/pull/285
 
 The title:
 
@@ -51,7 +55,7 @@ The what (small):
 `ApiBlame` holds one entry per run of lines from the same commit, plus the file text once.
 
 Things to check:
-- [The task says to state what happens when an old tab reads the new JSON](source:s1). This change has no fallback: when the UI and the blame JSON come from different versions, opening Blame throws and the page goes blank until a reload.
+- [The task says to state what happens when an old tab reads the new JSON](source:s1). There is no fallback: when the UI and the blame JSON come from different versions, opening Blame throws and the page goes blank until a reload. [The PR](source:s2) lists this as a downside.
 
 ## Review concerns
 
