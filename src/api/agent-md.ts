@@ -59,7 +59,7 @@ function coverageWarningBlock(review: ApiReview): string | null {
 }
 
 function stepsBlock(review: ApiReview, kind: "overview" | "group"): string {
-  const { baseSha, headSha } = review.resolved;
+  const { mergeBaseSha, headSha } = review.resolved;
   const isOverview = kind === "overview";
 
   const step2 = isOverview
@@ -72,7 +72,7 @@ function stepsBlock(review: ApiReview, kind: "overview" | "group"): string {
         "2. Load the hunks.",
         "   A hunk ref is a pointer into the live git diff at the pinned SHAs.",
         "   `<path>` and `<dir>/` name every change there. `<path>@<old>+<new>` names the hunk that starts at those base and head lines.",
-        `   For each hunk ref, run \`git diff --find-renames ${baseSha} ${headSha} -- <path>\`. For a renamed file, pass the old path too.`,
+        `   For each hunk ref, run \`git diff --find-renames ${mergeBaseSha} ${headSha} -- <path>\`. For a renamed file, pass the old path too.`,
         "   Done when every hunk ref has a matching live hunk.",
       ];
 
@@ -85,7 +85,7 @@ function stepsBlock(review: ApiReview, kind: "overview" | "group"): string {
     `When no question follows this paste, explain this ${subject}.`,
     "",
     "1. Resolve the pinned SHAs.",
-    `   Run \`git rev-parse --verify ${baseSha}\` and \`git rev-parse --verify ${headSha}\` in this repository.`,
+    `   Run \`git rev-parse --verify ${mergeBaseSha}\` and \`git rev-parse --verify ${headSha}\` in this repository.`,
     "   Done when both objects exist.",
     "",
     ...step2,
@@ -164,7 +164,7 @@ export function pinBlock(
   review: Pick<ApiReview, "repo" | "resolved" | "commits">,
   options: { commits: boolean },
 ): string {
-  const { baseSha, headSha, baseRef, headRef } = review.resolved;
+  const { mergeBaseSha, headSha, baseRef, headRef } = review.resolved;
   const originLine = review.repo.origin !== null ? `\nOrigin: ${review.repo.origin}` : "";
   const commitsBlock = options.commits
     ? listBlock(
@@ -176,11 +176,11 @@ export function pinBlock(
   return joinBlocks([
     "## Pin",
     `Repository: ${review.repo.name}${originLine}`,
-    `base (merge-base)  ${baseSha}`,
+    `base (merge-base)  ${mergeBaseSha}`,
     `head               ${headSha}`,
     `Named refs at pin: ${baseRef} ... ${headRef}`,
     "Read the diff:",
-    `git diff --find-renames ${baseSha} ${headSha}`,
+    `git diff --find-renames ${mergeBaseSha} ${headSha}`,
     commitsBlock,
   ]);
 }

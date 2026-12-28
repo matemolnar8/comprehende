@@ -1,11 +1,22 @@
 import assert from "node:assert/strict";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it } from "vite-plus/test";
+import { cmdIndex } from "../cli/commands.ts";
+import { git } from "../git/exec.ts";
 import { hunkKey } from "../schema/identity.ts";
+import { coveringDocument } from "../test/covering-document.ts";
+import { commitRepo, initEmptyRepo, writeRepoFiles } from "../test/init-repo.ts";
+import { tempRoots } from "../test/temp-roots.ts";
 import { agentClipboardPrompt, agentMd } from "./agent-md.ts";
+import { openReview, reviewPayload } from "./live.ts";
 import type { ApiReview } from "./types.ts";
 
 const baseSha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const headSha = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+const mergeBaseSha = "cccccccccccccccccccccccccccccccccccccccc";
+const roots = tempRoots();
 
 describe("agentClipboardPrompt", () => {
   it("ends on the URL when there is no question", () => {
@@ -24,10 +35,43 @@ describe("agentClipboardPrompt", () => {
 });
 
 describe("agentMd", () => {
+  it("gives the agent only the change under review when the base has moved on", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-agent-md-"));
+    roots.push(root);
+    await initEmptyRepo(root);
+    await writeRepoFiles(root, { "README.md": "# shop\n" });
+    const fork = await commitRepo(root, "Fork point");
+
+    await git(root, ["switch", "-c", "feat"]);
+    await writeRepoFiles(root, { "feat.txt": "feat\n" });
+    await commitRepo(root, "Work on the branch");
+
+    await git(root, ["switch", "main"]);
+    await writeRepoFiles(root, { "base.txt": "base\n" });
+    const baseTip = await commitRepo(root, "Newer work on main");
+
+    const document = coveringDocument(await cmdIndex(root, "main", "feat"));
+    const review = reviewPayload(await openReview(root, document));
+    assert.equal(review.resolved.baseSha, baseTip);
+
+    const overview = agentMd(review, { kind: "agent-md", target: "overview" });
+    const group = agentMd(review, { kind: "agent-md", target: "group", group: "all" });
+    assert.ok(overview !== null && group !== null);
+
+    const diffCommand = /^git (diff .+)$/m.exec(overview)?.[1];
+    assert.ok(diffCommand !== undefined);
+    assert.equal(await git(root, [...diffCommand.split(" "), "--name-only"]), "feat.txt\n");
+    assert.match(overview, new RegExp(`^base \\(merge-base\\) +${fork}$`, "m"));
+    assert.match(overview, /^Commits:\n- [0-9a-f]+ Work on the branch$/m);
+    assert.ok(!overview.includes("Newer work on main"));
+
+    for (const prompt of [overview, group]) assert.ok(!prompt.includes(baseTip));
+  });
+
   it("pins SHAs, orders Steps before Pin, and links groups without patch text", () => {
     const prompt = agentMd(sampleReview(), { kind: "agent-md", target: "overview" });
     assert.ok(prompt !== null);
-    assert.ok(prompt.includes(baseSha));
+    assert.ok(prompt.includes(mergeBaseSha));
     assert.ok(prompt.includes(headSha));
     assert.ok(prompt.includes("git diff"));
     assert.ok(prompt.includes("## Steps"));
@@ -47,7 +91,7 @@ describe("agentMd", () => {
   it("scopes a group prompt to that concern's hunks", () => {
     const prompt = agentMd(sampleReview(), { kind: "agent-md", target: "group", group: "cookie" });
     assert.ok(prompt !== null);
-    assert.ok(prompt.includes(baseSha));
+    assert.ok(prompt.includes(mergeBaseSha));
     assert.ok(prompt.includes(headSha));
     assert.ok(prompt.includes("## Steps"));
     assert.ok(prompt.includes("## Pin"));
@@ -153,6 +197,7 @@ function sampleReview(): ApiReview {
       headRef: "HEAD",
       baseSha,
       headSha,
+      mergeBaseSha,
     },
     coverage: {
       unassignedCount: 2,

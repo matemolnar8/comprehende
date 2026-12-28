@@ -13,12 +13,14 @@ import {
 
 const baseSha = "a".repeat(40);
 const headSha = "b".repeat(40);
+const mergeBaseSha = "c".repeat(40);
 
 const review = {
   repo: { name: "shop", origin: "git@github.com:acme/shop.git", root: "/work/shop" },
   resolved: {
     baseSha,
     headSha,
+    mergeBaseSha,
     baseRef: "main",
     headRef: "feature/cart",
   },
@@ -61,7 +63,7 @@ describe("commentsPrompt", () => {
     assert.equal(prompt, commentsPrompt(review, comments, "full"));
     assert.match(prompt, /If this change is mine, fix each comment in the code\./);
     assert.match(prompt, /post each comment where the change is under review/);
-    assert.ok(prompt.includes(`git diff --find-renames ${baseSha} ${headSha}`));
+    assert.ok(prompt.includes(`git diff --find-renames ${mergeBaseSha} ${headSha}`));
     assert.ok(prompt.includes("Origin: git@github.com:acme/shop.git"));
     assert.ok(prompt.includes("### 1. `src/cart.ts:10-12`\n\nRename `total` to `subtotal`."));
     assert.ok(prompt.includes("### 2. `src/old.ts:4 (base)`\n\nWhy remove this guard?"));
