@@ -9,7 +9,6 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
-import { buildExampleFixture } from "../scripts/build-fixture.ts";
 import { exportStaticSite } from "../src/api/snapshot.ts";
 import { startStaticSite } from "../src/server/http.ts";
 import {
@@ -21,7 +20,7 @@ import {
   MIXED_GROUP_MOVE,
   MIXED_GROUP_RELOCATIONS,
 } from "../src/test/covering-document.ts";
-import { PHONE, frames, group, serverUrl, test } from "./helpers.ts";
+import { PHONE, fixtureRepo, group, serverUrl, test } from "./helpers.ts";
 
 const FUZZ_SEED = Number(process.env.FUZZ_SEED ?? 42);
 const STEPS_DESKTOP = 24;
@@ -57,39 +56,50 @@ function pick<T>(rng: () => number, items: readonly T[]): T {
 async function settleAndAssertInvariants(page: Page, label: string): Promise<void> {
   await page.locator('[aria-busy="false"]').first().waitFor();
   await expect(page.locator('[aria-busy="true"]'), `${label}: stuck aria-busy`).toHaveCount(0);
-  await frames(page, 2);
 
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - window.innerWidth,
+  const snapshot = await page.evaluate(
+    () =>
+      new Promise<{
+        overflow: number;
+        hash: string;
+        brokenImages: string[];
+        leakedTags: string[];
+      }>((resolve) => {
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            const overflow = document.documentElement.scrollWidth - window.innerWidth;
+            const hash = window.location.hash;
+            const brokenImages = [...document.querySelectorAll("img")]
+              .filter((img) => {
+                const style = getComputedStyle(img);
+                return style.display !== "none" && style.visibility !== "hidden" && img.complete;
+              })
+              .filter((img) => img.naturalWidth === 0)
+              .map((img) => img.alt || img.src);
+            const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+            const leakedTags: string[] = [];
+            for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+              const value = node.nodeValue ?? "";
+              if (
+                /<\/?[a-z][\w-]*[\s>]/i.test(value) &&
+                !node.parentElement?.closest("pre, code")
+              ) {
+                leakedTags.push(value.slice(0, 60));
+              }
+            }
+            resolve({ overflow, hash, brokenImages, leakedTags });
+          }),
+        );
+      }),
   );
-  expect(overflow, `${label}: horizontal overflow ${overflow}px`).toBeLessThanOrEqual(1);
 
-  const hash = await page.evaluate(() => window.location.hash);
-  expect(hash.startsWith("#"), `${label}: missing hash (${hash})`).toBe(true);
-
-  const brokenImages = await page.evaluate(() =>
-    [...document.querySelectorAll("img")]
-      .filter((img) => {
-        const style = getComputedStyle(img);
-        return style.display !== "none" && style.visibility !== "hidden" && img.complete;
-      })
-      .filter((img) => img.naturalWidth === 0)
-      .map((img) => img.alt || img.src),
-  );
-  expect(brokenImages, `${label}: broken images`).toEqual([]);
-
-  const leakedTags = await page.evaluate(() => {
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    const found: string[] = [];
-    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-      const value = node.nodeValue ?? "";
-      if (/<\/?[a-z][\w-]*[\s>]/i.test(value) && !node.parentElement?.closest("pre, code")) {
-        found.push(value.slice(0, 60));
-      }
-    }
-    return found;
-  });
-  expect(leakedTags, `${label}: leaked HTML tags`).toEqual([]);
+  expect(
+    snapshot.overflow,
+    `${label}: horizontal overflow ${snapshot.overflow}px`,
+  ).toBeLessThanOrEqual(1);
+  expect(snapshot.hash.startsWith("#"), `${label}: missing hash (${snapshot.hash})`).toBe(true);
+  expect(snapshot.brokenImages, `${label}: broken images`).toEqual([]);
+  expect(snapshot.leakedTags, `${label}: leaked HTML tags`).toEqual([]);
 }
 
 async function runFuzzWalk(opts: {
@@ -211,8 +221,8 @@ test("seeded UI state-machine fuzz on exported static site (no git)", async ({ p
   const outDir = join(work, "site");
   let close: (() => Promise<void>) | undefined;
   try {
-    const built = await buildExampleFixture(work);
-    await exportStaticSite({ cwd: built.repo.root, dataPath: built.dataPath, outDir });
+    const fixture = fixtureRepo();
+    await exportStaticSite({ cwd: fixture.root, dataPath: fixture.dataPath, outDir });
     const site = await startStaticSite(outDir);
     close = () =>
       new Promise<void>((resolve, reject) => {

@@ -244,7 +244,7 @@ test("rendered Markdown allows commenting on blocks, table rows, code lines, and
   const composer = page.locator("[data-composer]");
   await expect(composer).toBeVisible();
   await expect(composer).toContainText("Line 7");
-  await page.keyboard.type("Make word match list item.");
+  await composer.locator("textarea").fill("Make word match list item.");
   await expect(page.getByRole("button", { name: "Rendered", exact: true })).toHaveAttribute(
     "aria-pressed",
     "true",
@@ -258,7 +258,7 @@ test("rendered Markdown allows commenting on blocks, table rows, code lines, and
   await paraCell.hover();
   await paraCell.getByRole("button", { name: "Comment on lines 3–4" }).click();
   await expect(composer).toContainText("Lines 3–4");
-  await page.keyboard.type("Shorten this intro paragraph.");
+  await composer.locator("textarea").fill("Shorten this intro paragraph.");
   await page.getByRole("button", { name: "Add comment" }).click();
   await expect(paraCell.getByText("Shorten this intro paragraph.")).toBeVisible();
 
@@ -266,7 +266,7 @@ test("rendered Markdown allows commenting on blocks, table rows, code lines, and
   await oldParaCell.hover();
   await oldParaCell.getByRole("button", { name: "Comment on base lines 3–4" }).click();
   await expect(composer).toContainText("Base lines 3–4");
-  await page.keyboard.type("Keep one detail from the old intro.");
+  await composer.locator("textarea").fill("Keep one detail from the old intro.");
   await page.getByRole("button", { name: "Add comment" }).click();
   await expect(oldParaCell.getByText("Keep one detail from the old intro.")).toBeVisible();
 
@@ -274,7 +274,7 @@ test("rendered Markdown allows commenting on blocks, table rows, code lines, and
   await tableRow12.hover();
   await tableRow12.getByRole("button", { name: "Comment on line 12" }).click();
   await expect(composer).toContainText("Line 12");
-  await page.keyboard.type("Mention the output flag for export.");
+  await composer.locator("textarea").fill("Mention the output flag for export.");
   await page.getByRole("button", { name: "Add comment" }).click();
   const row12Comment = page.locator(
     '[data-md-tone="add"] tr[data-md-row-lines="12"] + tr[data-md-comment-row]',
@@ -295,7 +295,7 @@ test("rendered Markdown allows commenting on blocks, table rows, code lines, and
     .first()
     .click();
   await expect(composer).toBeVisible();
-  await page.keyboard.type("Use a constant for mode.");
+  await composer.locator("textarea").fill("Use a constant for mode.");
   await page.getByRole("button", { name: "Add comment" }).click();
   await expect(page.getByText("Use a constant for mode.")).toBeVisible();
 
@@ -309,7 +309,7 @@ test("rendered Markdown allows commenting on blocks, table rows, code lines, and
     .first()
     .click();
   await expect(composer).toBeVisible();
-  await page.keyboard.type("Run check:changed here too.");
+  await composer.locator("textarea").fill("Run check:changed here too.");
   await page.getByRole("button", { name: "Add comment" }).click();
   await expect(page.getByText("Run check:changed here too.")).toBeVisible();
 
@@ -318,7 +318,7 @@ test("rendered Markdown allows commenting on blocks, table rows, code lines, and
   await item6.hover();
   await item6.getByRole("button", { name: "Comment on line 6" }).click();
   await expect(composer).toContainText("Line 6");
-  await page.keyboard.type("Keep both list items aligned.");
+  await composer.locator("textarea").fill("Keep both list items aligned.");
   await listCell.hover();
   await listCell.getByRole("button", { name: "Comment on line 7" }).click({ modifiers: ["Shift"] });
   await expect(composer).toContainText("Lines 6–7");
@@ -1137,7 +1137,13 @@ test("files section resize handle drags, persists across reloads, adapts on shor
       }[];
     };
     const template = json.files[0]!;
-    json.files = manyPaths.map((path) => ({ ...template, path }));
+    // Keep one real diff and lightweight binary stubs for the rest so FileNav overflows without
+    // spawning 20 Shiki workers for a sidebar resize test.
+    json.files = manyPaths.map((path, index) =>
+      index === 0
+        ? { ...template, path }
+        : { path, kind: "binary", status: "modified", hunks: [], patch: "", complete: true },
+    );
     await route.fulfill({ response, json });
   });
 

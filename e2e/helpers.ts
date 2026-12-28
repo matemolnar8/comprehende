@@ -2,6 +2,8 @@ import { expect, test as base, type Page } from "@playwright/test";
 import { collectRuntimeErrors } from "../src/test/runtime-errors.ts";
 
 export const UI_TEST_URL_ENV = "UI_TEST_URL";
+export const UI_TEST_REPO_ENV = "UI_TEST_REPO";
+export const UI_TEST_DATA_ENV = "UI_TEST_DATA";
 
 // Matches `THEME` in `global-setup.ts`.
 export const THEME_BACKGROUND = "rgb(253, 246, 227)";
@@ -28,6 +30,17 @@ export function serverUrl(): string {
     throw new Error(`${UI_TEST_URL_ENV} is not set; expected globalSetup to start the server`);
   }
   return url;
+}
+
+export function fixtureRepo(): { root: string; dataPath: string } {
+  const root = process.env[UI_TEST_REPO_ENV];
+  const dataPath = process.env[UI_TEST_DATA_ENV];
+  if (root === undefined || root === "" || dataPath === undefined || dataPath === "") {
+    throw new Error(
+      `${UI_TEST_REPO_ENV}/${UI_TEST_DATA_ENV} not set; expected globalSetup to build the fixture`,
+    );
+  }
+  return { root, dataPath };
 }
 
 export function group(id: string): string {
