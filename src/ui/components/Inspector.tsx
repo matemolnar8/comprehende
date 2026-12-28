@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ArrowLeftIcon } from "lucide-react";
 import { isMarkdownPath } from "../../api/markdown.ts";
-import type { ApiBlameLine } from "../../api/types.ts";
-import { groupBlameRuns } from "../../schema/hunk-meta.ts";
+import type { ApiBlame } from "../../api/types.ts";
 import { isImagePath } from "../../schema/image.ts";
 import { ApiFetchError, fetchBlame, fetchFile, resourceHref, type FileStatus } from "../api.ts";
 import {
@@ -33,7 +32,7 @@ export function Inspector() {
   const [content, setContent] = useState("");
   // The path on the side shown. A renamed file has another path at base.
   const [contentPath, setContentPath] = useState(inspector?.path ?? "");
-  const [blame, setBlame] = useState<ApiBlameLine[] | null>(null);
+  const [blame, setBlame] = useState<ApiBlame | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [gutterWidth, setGutterWidth] = useState(0);
@@ -63,15 +62,11 @@ export function Inspector() {
     markdown && markdownView === "rendered" && shown ? content : undefined,
   );
   const rendered = markdown && markdownView === "rendered" && markdownRows !== null;
-  const blameContents = useMemo(
-    () => (blame === null ? "" : blame.map((line) => line.text).join("\n")),
-    [blame],
-  );
   // Each stamp heads the run below it: it sits after the last line of the run before.
   // The first run has no line above it, so its stamp sits over the file.
   const blameStamps = useMemo(() => {
     if (blame === null) return undefined;
-    const runs: FileAnnotation[] = groupBlameRuns(blame).map((run) => ({
+    const runs: FileAnnotation[] = blame.runs.map((run) => ({
       lineNumber: run.lineNumber - 1,
       metadata: {
         sha: run.sha,
@@ -114,7 +109,7 @@ export function Inspector() {
             }
           })
         : fetchBlame(inspector.path, inspector.side).then((payload) => {
-            if (!cancelled) setBlame(payload.lines);
+            if (!cancelled) setBlame(payload);
           });
     void req
       .catch((cause: unknown) => {
@@ -246,7 +241,7 @@ export function Inspector() {
             ) : null}
             <PierreFile
               path={inspector.path}
-              contents={blameContents}
+              contents={blame.content}
               wrap={wrap}
               annotations={blameStamps?.rest}
               extraCss={blameStamps?.gutterCss}

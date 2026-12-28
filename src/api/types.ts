@@ -66,14 +66,17 @@ export type ApiCommit = {
   body: string;
 };
 
-export type ApiBlameLine = {
+/** Consecutive lines last changed by the same commit. */
+export type ApiBlameRun = {
   sha: string;
   author: string;
   timestamp: number;
   /** First line of the commit message. */
   summary: string;
-  line: number;
-  text: string;
+  /** First line of the run, from 1. */
+  lineNumber: number;
+  /** How many lines the run has. */
+  lines: number;
 };
 
 export type ApiTextChange = {
@@ -146,7 +149,8 @@ export type ApiFile = {
 };
 
 export type ApiBlame = {
-  lines: ApiBlameLine[];
+  runs: ApiBlameRun[];
+  content: string;
 };
 
 export type ApiReview = {

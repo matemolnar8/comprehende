@@ -10,6 +10,7 @@ import { startServer } from "./http.ts";
 import { apiHref } from "../api/paths.ts";
 import type { ApiBlame } from "../api/types.ts";
 import { createExampleRepo, SECRET_ADD, SECRET_DEL } from "../test/example-repo.ts";
+import { commitRepo, initEmptyRepo, writeRepoFiles } from "../test/init-repo.ts";
 import { git } from "../git/exec.ts";
 import { showFile } from "../git/blob.ts";
 import { trackServeFixture } from "../test/serve-fixture.ts";
@@ -102,10 +103,20 @@ describe("serve API", () => {
     );
     assert.equal(blameRes.status, 200);
     const blame = (await blameRes.json()) as ApiBlame;
-    assert.ok(blame.lines.length > 0);
-    assert.ok(
-      blame.lines.some((line) => line.summary === "Split app hunks, rename util, widen Id"),
+    assert.equal(`${blame.content}\n`, file.content);
+    assert.equal(
+      blame.runs.reduce((next, run) => (run.lineNumber === next ? next + run.lines : NaN), 1),
+      blame.content.split("\n").length + 1,
+      "runs cover every line once, in order",
     );
+    assert.deepEqual(blame.runs[0], {
+      sha: repo.head,
+      author: "Comprehende Fixture",
+      timestamp: Date.parse("2026-01-16T12:00:00Z") / 1000,
+      summary: "Split app hunks, rename util, widen Id",
+      lineNumber: 1,
+      lines: 1,
+    });
 
     const overviewMd = await fetch(
       new URL(apiHref({ kind: "agent-md", target: "overview" }), `${running.url}/`),
@@ -172,6 +183,26 @@ describe("serve API", () => {
     assert.ok(appPatch);
     assert.equal(appPatch.includes("hijacked"), false);
     assert.equal(appPatch.includes(SECRET_ADD), true);
+  });
+
+  it("sends no blame runs for an empty file", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-serve-empty-"));
+    roots.push(root);
+    await initEmptyRepo(root);
+    await writeRepoFiles(root, { "notes.txt": "one\n" });
+    const base = await commitRepo(root, "Add notes");
+    await writeRepoFiles(root, { "notes.txt": "" });
+    const head = await commitRepo(root, "Empty notes");
+    const dataPath = join(root, "review.json");
+    await writeCoveringDocument(dataPath, await cmdIndex(root, base, head));
+    const running = await startServer({ cwd: root, dataPath, port: 0 });
+    servers.push(running.server);
+
+    const response = await fetch(
+      new URL(apiHref({ kind: "blame", path: "notes.txt", side: "new" }), `${running.url}/`),
+    );
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { runs: [], content: "" });
   });
 
   it("marks a file incomplete when a group holds only some of its hunks", async () => {

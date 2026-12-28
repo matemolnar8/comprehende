@@ -22,7 +22,7 @@ import {
 } from "../review/digest.ts";
 import { loadDocument, storedDocument } from "../review/load.ts";
 import { matchHunks, type HunkDelta } from "../review/refresh.ts";
-import { lineDelta } from "../schema/hunk-meta.ts";
+import { groupBlameRuns, lineDelta } from "../schema/hunk-meta.ts";
 import { groupsHoldingPath, hunkKey, isDirHunkRef } from "../schema/identity.ts";
 import { isImagePath } from "../schema/image.ts";
 import { isLockfilePath } from "../schema/lockfile.ts";
@@ -487,8 +487,19 @@ async function filePayload(
 async function blamePayload(ctx: ReviewContext, path: string, side: FileSide): Promise<ApiBlame> {
   const { ref, path: resolvedPath } = resolveSide(ctx, path, side, true);
   try {
-    const lines = await blameFile(ctx.cwd, ref, resolvedPath);
-    return { lines };
+    const blame = await blameFile(ctx.cwd, ref, resolvedPath);
+    // A run built from full blame lines also holds the text of its first line. Name the fields to send.
+    const runs = groupBlameRuns(blame).map(
+      ({ sha, author, timestamp, summary, lineNumber, lines }) => ({
+        sha,
+        author,
+        timestamp,
+        summary,
+        lineNumber,
+        lines,
+      }),
+    );
+    return { runs, content: blame.map((line) => line.text).join("\n") };
   } catch (error) {
     throw new ApiError(404, error instanceof Error ? error.message : "blame not available");
   }
