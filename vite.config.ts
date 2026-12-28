@@ -42,8 +42,9 @@ export default defineConfig({
     // Fixture-heavy tests (example repos, static export) outlast the default 5s timeout.
     // Windows spawns each git process about 20 times slower, and these tests spawn hundreds.
     testTimeout: process.platform === "win32" ? 180000 : 30000,
-    // Reuse each worker for many test files. One process per file took about twice the CPU. A test
-    // that changes process state (env, cwd, a mock) must put it back.
+    // Reuse each worker for many test files. One process per file took about twice the CPU. The files
+    // in a worker share loaded modules and globals, so a test must restore env, cwd, and globals, and
+    // pass a fake in instead of using vi.mock, which leaks into other files or is ignored.
     isolate: false,
   },
   staged: {

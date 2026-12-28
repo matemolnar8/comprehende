@@ -27,7 +27,7 @@ import {
 import { exitOnStopSignals, isStopping } from "./children.ts";
 import { claimBullets, runRubricGrader } from "./graders.ts";
 import { classifyInfraError, formatInfraStop, type InfraStop } from "./infra.ts";
-import { checkMuseAllowance, contributorModel } from "./musecode.ts";
+import { checkMuseAllowance, contributorModel, runMuseCodeAgent } from "./musecode.ts";
 import { parseGithubRepo } from "../pages-review.ts";
 import { writeGradingPacket } from "./packet.ts";
 import { producerModelId, producerPrompt, runProducer, type Producer } from "./producer.ts";
@@ -424,6 +424,7 @@ async function evalOneCase(opts: {
                 rubric: opts.rubric,
                 bullets,
                 packet,
+                runAgent: runMuseCodeAgent,
               });
               result.rubric = rubric;
               if (rubric.run.status !== "finished") {

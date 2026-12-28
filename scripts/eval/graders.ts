@@ -3,7 +3,7 @@ import { focusAnchor, formatAnchor, noteAnchor, noteLetter } from "../../src/sch
 import type { ReviewDocument } from "../../src/schema/types.ts";
 import type { Rubric } from "./case.ts";
 import { GRADER_TIMEOUT_MS } from "./constants.ts";
-import { runMuseCodeAgent, type AgentRunResult } from "./musecode.ts";
+import type { AgentRunResult, runMuseCodeAgent } from "./musecode.ts";
 
 const itemVerdictSchema = z.object({
   yes: z.boolean(),
@@ -216,29 +216,30 @@ export async function runRubricGrader(opts: {
   rubric: Rubric;
   bullets: ClaimBullet[];
   packet: string;
-  /** Tests pass their own, so no test run can start a paid agent. */
-  runAgent?: typeof runMuseCodeAgent;
+  /** Required, so no test can start a paid agent by leaving it out. */
+  runAgent: typeof runMuseCodeAgent;
 }): Promise<RubricResult> {
-  const { runAgent = runMuseCodeAgent } = opts;
   const prompt = rubricPrompt(opts);
   // A timeout throws. Turn it into an error status so the trial counts as lost.
   const runOnce = (text: string): Promise<AgentRunResult> =>
-    runAgent({
-      cwd: opts.repoCwd,
-      model: opts.model,
-      prompt: text,
-      apiKey: opts.apiKey,
-      readOnly: true,
-      timeoutMs: GRADER_TIMEOUT_MS,
-    }).catch((error: unknown): AgentRunResult => ({
-      text: "",
-      status: "error",
-      durationMs: 0,
-      tokens: 0,
-      steps: 0,
-      toolCalls: [],
-      error: error instanceof Error ? error.message : String(error),
-    }));
+    opts
+      .runAgent({
+        cwd: opts.repoCwd,
+        model: opts.model,
+        prompt: text,
+        apiKey: opts.apiKey,
+        readOnly: true,
+        timeoutMs: GRADER_TIMEOUT_MS,
+      })
+      .catch((error: unknown): AgentRunResult => ({
+        text: "",
+        status: "error",
+        durationMs: 0,
+        tokens: 0,
+        steps: 0,
+        toolCalls: [],
+        error: error instanceof Error ? error.message : String(error),
+      }));
   const parse = (run: AgentRunResult): RubricOutput =>
     parseRubricReply(run.text, opts.rubric, opts.bullets);
   const first = await runOnce(prompt);
