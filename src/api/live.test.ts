@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
 import { hunkKey } from "../schema/identity.ts";
 import type { DiffFile, LiveHunk, ReviewDocument } from "../schema/types.ts";
-import { hunksPayload, listResources, reviewPayload, type ReviewContext } from "./live.ts";
+import { hunksPayload, listResources, reviewPayload, type FullReviewContext } from "./live.ts";
 
 /** A review of `files`. `hunksByGroup` holds the live hunks of each document group, in order. */
 function reviewContext(
@@ -10,7 +10,7 @@ function reviewContext(
   files: DiffFile[],
   hunksByGroup: LiveHunk[][] = [],
   unassigned: LiveHunk[] = [],
-): ReviewContext {
+): FullReviewContext {
   return {
     cwd: "/tmp/repo",
     document,
