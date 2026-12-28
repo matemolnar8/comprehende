@@ -5,13 +5,13 @@ Answer questions about this review concern.
 When no question follows this paste, explain this review concern.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify c0743b98623e30977ca9594aaffc918a803c2206` and `git rev-parse --verify a5d34adf11078a69b27cb055445f2a0e5ed0d700` in this repository.
+   Run `git rev-parse --verify 2d90517e0ff1c7c71c08c610c6c61d997102027b` and `git rev-parse --verify 3c1090501d2c3a9b05fe344bb25fe10fc044b337` in this repository.
    Done when both objects exist.
 
 2. Load the hunks.
    A hunk ref is a pointer into the live git diff at the pinned SHAs.
    `<path>` and `<dir>/` name every change there. `<path>@<old>+<new>` names the hunk that starts at those base and head lines.
-   For each hunk ref, run `git diff --find-renames c0743b98623e30977ca9594aaffc918a803c2206 a5d34adf11078a69b27cb055445f2a0e5ed0d700 -- <path>`. For a renamed file, pass the old path too.
+   For each hunk ref, run `git diff --find-renames 2d90517e0ff1c7c71c08c610c6c61d997102027b 3c1090501d2c3a9b05fe344bb25fe10fc044b337 -- <path>`. For a renamed file, pass the old path too.
    Done when every hunk ref has a matching live hunk.
 
 3. Answer from live git.
@@ -24,21 +24,21 @@ When no question follows this paste, explain this review concern.
 Repository: comprehende
 Origin: git@github.com:matemolnar8/comprehende.git
 
-base (merge-base)  c0743b98623e30977ca9594aaffc918a803c2206
+base (merge-base)  2d90517e0ff1c7c71c08c610c6c61d997102027b
 
-head               a5d34adf11078a69b27cb055445f2a0e5ed0d700
+head               3c1090501d2c3a9b05fe344bb25fe10fc044b337
 
 Named refs at pin: origin/main ... t3/ci-headless-shell-only
 
 Read the diff:
 
-git diff --find-renames c0743b98623e30977ca9594aaffc918a803c2206 a5d34adf11078a69b27cb055445f2a0e5ed0d700
+git diff --find-renames 2d90517e0ff1c7c71c08c610c6c61d997102027b 3c1090501d2c3a9b05fe344bb25fe10fc044b337
 
 Review concern 01 of 01: Headless shell only (`headless`)
 
 The what:
 
-`--only-shell` drops the full Chromium download, which no test starts. A headed run, such as `--headed`, now needs a separate `playwright install chromium`.
+`--only-shell` drops the full Chromium download, which no test starts. A headed run, such as `--headed`, needs the install without that flag.
 
 Hunk refs for this concern:
 - CONTRIBUTING.md

@@ -5,7 +5,7 @@ Answer questions about this git change.
 When no question follows this paste, explain this change.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify c0743b98623e30977ca9594aaffc918a803c2206` and `git rev-parse --verify a5d34adf11078a69b27cb055445f2a0e5ed0d700` in this repository.
+   Run `git rev-parse --verify 2d90517e0ff1c7c71c08c610c6c61d997102027b` and `git rev-parse --verify 3c1090501d2c3a9b05fe344bb25fe10fc044b337` in this repository.
    Done when both objects exist.
 
 2. Choose the relevant review concerns.
@@ -22,18 +22,24 @@ When no question follows this paste, explain this change.
 Repository: comprehende
 Origin: git@github.com:matemolnar8/comprehende.git
 
-base (merge-base)  c0743b98623e30977ca9594aaffc918a803c2206
+base (merge-base)  2d90517e0ff1c7c71c08c610c6c61d997102027b
 
-head               a5d34adf11078a69b27cb055445f2a0e5ed0d700
+head               3c1090501d2c3a9b05fe344bb25fe10fc044b337
 
 Named refs at pin: origin/main ... t3/ci-headless-shell-only
 
 Read the diff:
 
-git diff --find-renames c0743b98623e30977ca9594aaffc918a803c2206 a5d34adf11078a69b27cb055445f2a0e5ed0d700
+git diff --find-renames 2d90517e0ff1c7c71c08c610c6c61d997102027b 3c1090501d2c3a9b05fe344bb25fe10fc044b337
 
 Commits:
+- 3c109050 docs: say how to install the browser for headed UI tests
+- 1c454d24 Merge remote-tracking branch 'origin/main' into t3/ci-headless-shell-only
 - a5d34adf ci: install only the headless browser the UI tests use
+
+Sources:
+- pr PR #282
+  https://github.com/matemolnar8/comprehende/pull/282
 
 The title:
 
@@ -47,6 +53,6 @@ CI and the setup docs install only the Chromium headless shell.
 
 ### 01 Headless shell only (`headless`)
 
-`--only-shell` drops the full Chromium download, which no test starts. A headed run, such as `--headed`, now needs a separate `playwright install chromium`.
+`--only-shell` drops the full Chromium download, which no test starts. A headed run, such as `--headed`, needs the install without that flag.
 
 [groups/headless.md](groups/headless.md)
