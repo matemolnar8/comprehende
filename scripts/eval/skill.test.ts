@@ -130,10 +130,12 @@ describe("shareUiFiles", () => {
       await writeFile(join(site, "api/review.json"), site);
       await shareUiFiles(ui, site);
     }
-    const inodes = await Promise.all(
-      sites.map(async (site) => (await stat(join(site, "assets/app.js"))).ino),
-    );
-    assert.equal(inodes[0], inodes[1]);
+    for (const file of ["index.html", "assets/app.js"]) {
+      const inodes = await Promise.all(
+        sites.map(async (site) => (await stat(join(site, file))).ino),
+      );
+      assert.equal(inodes[0], inodes[1], file);
+    }
     await rm(ui, { recursive: true });
     for (const site of sites) {
       assert.equal(await readFile(join(site, "assets/app.js"), "utf8"), "app");

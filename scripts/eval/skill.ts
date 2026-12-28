@@ -1,5 +1,15 @@
 import { existsSync } from "node:fs";
-import { cp, link, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  cp,
+  link,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { git } from "../../src/git/exec.ts";
@@ -73,8 +83,10 @@ export async function shareUiFiles(uiRoot: string, site: string): Promise<void> 
         const copy = join(site, relative(uiRoot, source));
         // The export leaves out the highlighter chunks a review does not need.
         if (!existsSync(copy)) return;
-        await rm(copy);
-        await link(source, copy);
+        // Link first, so a file system without hard links leaves the site whole.
+        const linked = `${copy}.link`;
+        await link(source, linked);
+        await rename(linked, copy);
       }),
   );
 }
