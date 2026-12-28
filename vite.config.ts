@@ -43,9 +43,12 @@ export default defineConfig({
     // Windows spawns each git process about 20 times slower, and these tests spawn hundreds.
     testTimeout: process.platform === "win32" ? 180000 : 30000,
     // Reuse each worker for many test files. One process per file took about twice the CPU. The files
-    // in a worker share loaded modules and globals, so a test must restore env, cwd, and globals, and
-    // pass a fake in instead of using vi.mock, which leaks into other files or is ignored.
+    // in a worker share loaded modules and globals. Vitest undoes vi stubs and spies; a test must
+    // restore anything else, and pass a fake in instead of vi.mock, which leaks or is ignored.
     isolate: false,
+    restoreMocks: true,
+    unstubEnvs: true,
+    unstubGlobals: true,
   },
   staged: {
     "*": "vp check --fix",
