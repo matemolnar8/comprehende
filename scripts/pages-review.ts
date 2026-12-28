@@ -2,7 +2,7 @@
 
 import { execFile } from "node:child_process";
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -12,6 +12,7 @@ import { git, gitOk } from "../src/git/exec.ts";
 const PAGES_BRANCH = "gh-pages";
 const DEFAULT_TTL_DAYS = 30;
 const PUBLISHED_FILE = "published.json";
+const SCAFFOLD_FILES = [".nojekyll", "index.html"];
 
 const PR_FOLDER = /^[1-9][0-9]*$/;
 const NAME_FOLDER = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -169,6 +170,7 @@ export async function publishPagesReview(opts: PublishPagesOpts): Promise<Publis
       await cp(opts.dir, folder, { recursive: true });
       await writeFile(join(folder, PUBLISHED_FILE), `${JSON.stringify(meta)}\n`);
       await writeScaffold(pages);
+      return [dest];
     });
     return {
       url: pagesUrlOrUndefined(remoteUrl, dest),
@@ -303,12 +305,13 @@ export async function prunePagesReviews(opts: PrunePagesOpts): Promise<PagesResu
           }
         }
         if (removed.length === 0) {
-          return;
+          return [];
         }
         for (const dest of removed) {
           await rm(destDir(pages, dest), { recursive: true, force: true });
         }
         await writeScaffold(pages);
+        return removed;
       },
     );
     return { removed, pushed };
@@ -339,6 +342,7 @@ async function initPagesBranch(opts: {
     const pages = requirePages(pagesDir);
     const pushed = await applyAndPush(pages, ctx, "Initialize GitHub Pages", async () => {
       await writeScaffold(pages);
+      return [];
     });
     return { removed: [], pushed };
   });
@@ -378,7 +382,11 @@ async function withPagesWorktree<T>(
   const pages = await mkdtemp(join(tmpdir(), "comprehende-pages-"));
   try {
     if (hasRemoteBranch) {
-      await git(repo, ["worktree", "add", "-B", branch, pages, `refs/remotes/${remote}/${branch}`]);
+      // Detached, because git lets only one worktree hold a branch and publishes can run at once.
+      // No checkout, because the branch holds every published site: hundreds of MB.
+      const ref = `refs/remotes/${remote}/${branch}`;
+      await git(repo, ["worktree", "add", "--detach", "--no-checkout", pages, ref]);
+      await loadListing(pages, ref);
     } else {
       await git(repo, ["worktree", "add", "--orphan", "-b", branch, pages]);
     }
@@ -389,6 +397,37 @@ async function withPagesWorktree<T>(
     await git(repo, ["worktree", "remove", "--force", pages], { allowFail: true });
     await git(repo, ["worktree", "prune"], { allowFail: true });
     rmSync(pages, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Point the index at `ref` and write only each site's `published.json`, which the listing reads.
+ * The other files stay in the index alone, so `stage` must name what changed: `git add -A` would
+ * delete the rest.
+ */
+async function loadListing(pages: string, ref: string): Promise<void> {
+  // A lost push leaves the sites of the last try, and the new `ref` may not have them.
+  await Promise.all(
+    ["pr", "site"].map((dir) => rm(join(pages, dir), { recursive: true, force: true })),
+  );
+  await git(pages, ["reset", "--quiet", ref]);
+  const listed = await git(pages, ["ls-files", "-z", "--", `:(glob)*/*/${PUBLISHED_FILE}`]);
+  const files = listed.split("\0").filter(Boolean);
+  if (files.length > 0) {
+    await git(pages, ["checkout-index", "--force", "--", ...files]);
+  }
+}
+
+/** Stage the scaffold and the sites that changed. A site with no folder left is removed. */
+async function stage(pages: string, changed: readonly PagesDest[]): Promise<void> {
+  for (const dest of changed) {
+    await git(pages, ["rm", "-r", "--cached", "--quiet", "--ignore-unmatch", destFolder(dest)]);
+  }
+  const written = [...changed.map(destFolder), ...SCAFFOLD_FILES].filter((path) =>
+    existsSync(join(pages, path)),
+  );
+  if (written.length > 0) {
+    await git(pages, ["add", "--", ...written]);
   }
 }
 
@@ -452,11 +491,12 @@ function matchesPrune(site: PublishedMeta, opts: PrunePagesOpts, now: Date): boo
   return opts.ttlDays !== undefined && ageDays(site.publishedAt, now) >= opts.ttlDays;
 }
 
+/** `apply` edits the work tree and returns the sites it changed. It runs again after a lost push. */
 async function applyAndPush(
   pages: string,
   opts: PagesCtx,
   message: string | (() => string),
-  apply: () => Promise<void>,
+  apply: () => Promise<readonly PagesDest[]>,
 ): Promise<boolean> {
   const remote = opts.remote ?? "origin";
   const branch = opts.branch ?? PAGES_BRANCH;
@@ -474,12 +514,11 @@ async function applyAndPush(
       if (!hasRemote) {
         break;
       }
-      await git(pages, ["reset", "--hard", `refs/remotes/${remote}/${branch}`]);
+      await loadListing(pages, `refs/remotes/${remote}/${branch}`);
     }
-    await apply();
-    await git(pages, ["add", "-A"]);
-    const dirty = (await git(pages, ["status", "--porcelain"])).trim();
-    if (dirty === "") {
+    await stage(pages, await apply());
+    const staged = (await git(pages, ["diff", "--cached", "--name-only"])).trim();
+    if (staged === "") {
       return attempt > 0;
     }
     const commitMessage = typeof message === "function" ? message() : message;

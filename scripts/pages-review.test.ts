@@ -230,6 +230,42 @@ describe("pages-review publish and prune", () => {
     assert.match(listing, /PR #99/);
   });
 
+  it("lets worktrees of one checkout publish at the same time", async () => {
+    const ctx = await setupRemoteRepo();
+    const site = await writeExport(ctx.root, "a", "a");
+    await publishPagesReview({ repo: ctx.repo, dir: site, dest: pr(1) });
+    // The second publish starts while the first still holds its gh-pages work tree.
+    await publishPagesReview({
+      repo: ctx.repo,
+      dir: site,
+      dest: pr(2),
+      beforePush: async () => {
+        await publishPagesReview({ repo: ctx.repo, dir: site, dest: pr(3) });
+      },
+    });
+    const pages = await checkoutPages(ctx);
+    for (const n of [1, 2, 3]) {
+      assert.equal(existsSync(join(pages, `pr/${n}/api/review.json`)), true, `pr/${n}`);
+    }
+  });
+
+  it("drops a site from the listing when another prune wins the push", async () => {
+    const ctx = await setupRemoteRepo();
+    const site = await writeExport(ctx.root, "a", "a");
+    await publishPagesReview({ repo: ctx.repo, dir: site, dest: pr(1) });
+    await publishPagesReview({
+      repo: ctx.repo,
+      dir: site,
+      dest: pr(2),
+      beforePush: async () => {
+        await prunePagesReviews({ repo: ctx.repo, pr: 1 });
+      },
+    });
+    const pages = await checkoutPages(ctx);
+    assert.equal(existsSync(join(pages, "pr/1")), false);
+    assert.doesNotMatch(await readFile(join(pages, "index.html"), "utf8"), /PR #1</);
+  });
+
   it("publishes and prunes through the CLI", async () => {
     const ctx = await setupRemoteRepo();
     const site = await writeExport(ctx.root, "cli", "cli");
