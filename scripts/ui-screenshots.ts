@@ -269,18 +269,18 @@ async function shootGroup(opts: {
   const page = await context.newPage();
   const runtimeErrors = collectRuntimeErrors(page);
   let lastHash: string | undefined;
-  let dirtyComments = false;
+  let dirtyState = false;
   try {
     for (const { index, scene } of opts.entries) {
       const errorsBefore = runtimeErrors.length;
-      if (dirtyComments) {
+      if (dirtyState) {
         await page.evaluate(
           `(() => { localStorage.clear(); localStorage.setItem(${JSON.stringify(THEME_STORAGE_KEY)}, ${JSON.stringify(scene.theme)}); })()`,
         );
       }
       if (lastHash === undefined) {
         await page.goto(`${opts.baseUrl}/${scene.hash}`);
-      } else if (dirtyComments || lastHash === scene.hash) {
+      } else if (dirtyState || lastHash === scene.hash) {
         await page.goto(`${opts.baseUrl}/${scene.hash}`);
         await page.reload();
       } else {
@@ -290,9 +290,9 @@ async function shootGroup(opts: {
       if (scene.act !== undefined) {
         await scene.act(page);
         await settle(page);
-        dirtyComments = true;
+        dirtyState = true;
       } else {
-        dirtyComments = false;
+        dirtyState = false;
       }
       if (runtimeErrors.length > errorsBefore) {
         throw new Error(
@@ -310,7 +310,6 @@ async function shootGroup(opts: {
 }
 
 function newestMtime(path: string): number {
-  let max = 0;
   const st = statSync(path, { throwIfNoEntry: false });
   if (st === undefined) {
     return 0;
@@ -318,6 +317,7 @@ function newestMtime(path: string): number {
   if (!st.isDirectory()) {
     return st.mtimeMs;
   }
+  let max = st.mtimeMs;
   for (const entry of readdirSync(path, { withFileTypes: true })) {
     const child = join(path, entry.name);
     if (entry.isDirectory()) {
