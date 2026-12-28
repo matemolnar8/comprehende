@@ -7,6 +7,8 @@
     <base href="./" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <script>
+      // Asks for the review before the bundle loads. fetchReview in src/ui/api.ts takes the response. The path mirrors src/api/paths.ts.
+      window.reviewResponse = fetch("./api/review.json", { cache: "no-cache" });
       // Mirrors THEME_STORAGE_KEY in src/ui/lib/theme.ts. Runs before the bundle loads, so it cannot import it.
       (() => {
         let stored = null;

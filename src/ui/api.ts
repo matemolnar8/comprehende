@@ -32,9 +32,16 @@ export class ApiFetchError extends Error {
 export const resourceHref = (resource: ApiResource) =>
   new URL(apiHref(resource), new URL("./", document.baseURI)).href;
 
-async function getJson<T>(resource: ApiResource): Promise<T> {
+declare global {
+  interface Window {
+    /** Set by index.html. A body reads once, so the first `fetchReview` takes it and clears it. */
+    reviewResponse?: Promise<Response>;
+  }
+}
+
+async function getJson<T>(resource: ApiResource, started?: Promise<Response>): Promise<T> {
   // Revalidate with the host (If-None-Match / 304) so static hosts with max-age serve updated exports.
-  const response = await fetch(resourceHref(resource), { cache: "no-cache" });
+  const response = await (started ?? fetch(resourceHref(resource), { cache: "no-cache" }));
   const text = await response.text();
   if (!response.ok) {
     try {
@@ -56,7 +63,9 @@ async function getJson<T>(resource: ApiResource): Promise<T> {
 }
 
 export async function fetchReview(): Promise<ReviewMeta> {
-  const review = await getJson<ApiReview>({ kind: "review" });
+  const started = window.reviewResponse;
+  window.reviewResponse = undefined;
+  const review = await getJson<ApiReview>({ kind: "review" }, started);
   const parsed = parseReviewDocument(review.document);
   if (!parsed.ok) {
     throw new Error(`Invalid review document from API: ${parsed.errors[0] ?? "unknown error"}`);
