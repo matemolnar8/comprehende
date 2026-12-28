@@ -5,13 +5,13 @@ Answer questions about this review concern.
 When no question follows this paste, explain this review concern.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify c0743b98623e30977ca9594aaffc918a803c2206` and `git rev-parse --verify d0cef232dfaffd4e867fef7a962b3a4aed2194bb` in this repository.
+   Run `git rev-parse --verify 2d90517e0ff1c7c71c08c610c6c61d997102027b` and `git rev-parse --verify b1ab6b7173c53b4b01bdaf9f66b904b1243b454c` in this repository.
    Done when both objects exist.
 
 2. Load the hunks.
    A hunk ref is a pointer into the live git diff at the pinned SHAs.
    `<path>` and `<dir>/` name every change there. `<path>@<old>+<new>` names the hunk that starts at those base and head lines.
-   For each hunk ref, run `git diff --find-renames c0743b98623e30977ca9594aaffc918a803c2206 d0cef232dfaffd4e867fef7a962b3a4aed2194bb -- <path>`. For a renamed file, pass the old path too.
+   For each hunk ref, run `git diff --find-renames 2d90517e0ff1c7c71c08c610c6c61d997102027b b1ab6b7173c53b4b01bdaf9f66b904b1243b454c -- <path>`. For a renamed file, pass the old path too.
    Done when every hunk ref has a matching live hunk.
 
 3. Answer from live git.
@@ -24,15 +24,15 @@ When no question follows this paste, explain this review concern.
 Repository: comprehende
 Origin: git@github.com:matemolnar8/comprehende.git
 
-base (merge-base)  c0743b98623e30977ca9594aaffc918a803c2206
+base (merge-base)  2d90517e0ff1c7c71c08c610c6c61d997102027b
 
-head               d0cef232dfaffd4e867fef7a962b3a4aed2194bb
+head               b1ab6b7173c53b4b01bdaf9f66b904b1243b454c
 
 Named refs at pin: origin/main ... t3/eval-clones-off-tmpfs
 
 Read the diff:
 
-git diff --find-renames c0743b98623e30977ca9594aaffc918a803c2206 d0cef232dfaffd4e867fef7a962b3a4aed2194bb
+git diff --find-renames 2d90517e0ff1c7c71c08c610c6c61d997102027b b1ab6b7173c53b4b01bdaf9f66b904b1243b454c
 
 Review concern 01 of 01: Case clones in /var/tmp (`case-root`)
 
