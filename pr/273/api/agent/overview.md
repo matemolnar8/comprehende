@@ -5,7 +5,7 @@ Answer questions about this git change.
 When no question follows this paste, explain this change.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify c0743b98623e30977ca9594aaffc918a803c2206` and `git rev-parse --verify c4190aeffe16d2df5768e59a25f692c61562cb60` in this repository.
+   Run `git rev-parse --verify 2d90517e0ff1c7c71c08c610c6c61d997102027b` and `git rev-parse --verify 5a6403c6e0084a7db032d70e8e63ab1ef156375c` in this repository.
    Done when both objects exist.
 
 2. Choose the relevant review concerns.
@@ -22,17 +22,20 @@ When no question follows this paste, explain this change.
 Repository: comprehende
 Origin: git@github.com:matemolnar8/comprehende.git
 
-base (merge-base)  c0743b98623e30977ca9594aaffc918a803c2206
+base (merge-base)  2d90517e0ff1c7c71c08c610c6c61d997102027b
 
-head               c4190aeffe16d2df5768e59a25f692c61562cb60
+head               5a6403c6e0084a7db032d70e8e63ab1ef156375c
 
 Named refs at pin: origin/main ... perf/fast-pack-smoke
 
 Read the diff:
 
-git diff --find-renames c0743b98623e30977ca9594aaffc918a803c2206 c4190aeffe16d2df5768e59a25f692c61562cb60
+git diff --find-renames 2d90517e0ff1c7c71c08c610c6c61d997102027b 5a6403c6e0084a7db032d70e8e63ab1ef156375c
 
 Commits:
+- 5a6403c6 fix(pack-smoke): settle concurrent tasks before cleanup and skip src/node_modules mtime
+- 2a92b753 refactor(pack): include directory mtimes in build freshness check
+- 33998067 Merge remote-tracking branch 'origin/main' into perf/fast-pack-smoke
 - c4190aef perf(pack): skip fresh prepack build and parallelize pack:smoke checks
 
 The title:
@@ -41,16 +44,16 @@ Skip fresh prepack rebuilds and parallelize pack:smoke checks
 
 The why:
 
-pnpm pack:smoke ran in every release/verification chain and CI check job, repeating builds and sequential CLI invocations.
+pnpm pack:smoke ran in release/verification chains and CI check jobs, repeating full builds and sequential CLI invocations.
 
 The what (small):
 
-Cuts pnpm pack:smoke from 6.4s warm (13.7s cold) to 2.4s by skipping redundant prepack builds, using fast gzip and offline-preferring npm install, and running CLI checks in parallel.
+Cuts pnpm pack:smoke from 5.68s to 2.34s by skipping redundant prepack builds when dist/ is fresh, using gzip level 1, and overlapping independent pack/install/smoke steps safely.
 
 ## Review concerns
 
-### 01 Fresh-build pack skip and parallel CLI assertions (`pack-smoke-perf`)
+### 01 Fresh-build pack skip and settled parallel CLI assertions (`pack-smoke-perf`)
 
-Passes --config.ignore-scripts=true and --pack-gzip-level 1 when dist/ is newer than inputs, passes --no-audit --no-fund --prefer-offline to npm install, builds the example repo concurrently with packing/installing, and runs independent CLI assertions with Promise.all.
+Verifies dist/ sentinels, HTML asset refs, src/ (skipping node_modules), and root build inputs before skipping prepack (streaming build output when stale), packs at gzip level 1, and wraps every parallel check group in settleAll so comprehende serve always exits before temp-dir cleanup.
 
 [groups/pack-smoke-perf.md](groups/pack-smoke-perf.md)
