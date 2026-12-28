@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { describe, it } from "vite-plus/test";
@@ -10,6 +10,7 @@ import {
   nameFromRemoteUrl,
   readRepoIdentity,
   stripRemoteCredentials,
+  workTreeRoot,
 } from "./repo.ts";
 import { tempRoots } from "../test/temp-roots.ts";
 
@@ -69,6 +70,30 @@ describe("readRepoIdentity", () => {
     const identity = await readRepoIdentity(repo.root);
     assert.equal(identity.origin, null);
     assert.equal(identity.name, basename(repo.root));
+  });
+});
+
+describe("workTreeRoot", () => {
+  // Windows drops a trailing space from a folder name.
+  it.skipIf(process.platform === "win32")("keeps a trailing space in the folder name", async () => {
+    const temp = await realpath(await mkdtemp(join(tmpdir(), "comprehende-root-")));
+    roots.push(temp);
+    const root = join(temp, "repo ");
+    const subfolder = join(root, "src");
+    await mkdir(subfolder, { recursive: true });
+    await git(root, ["init"]);
+    assert.equal(await workTreeRoot(subfolder), root);
+  });
+
+  it("rejects a git dir outside its work tree, as a submodule has", async () => {
+    const temp = await mkdtemp(join(tmpdir(), "comprehende-git-dir-"));
+    roots.push(temp);
+    const root = join(temp, "repo");
+    const gitDir = join(temp, "git-dir");
+    await git(temp, ["init", "--separate-git-dir", gitDir, root]);
+    await git(root, ["config", "core.worktree", root]);
+    assert.notEqual(await git(gitDir, ["rev-parse", "--show-toplevel"]), "");
+    await assert.rejects(() => workTreeRoot(gitDir), /not a git work tree/);
   });
 });
 

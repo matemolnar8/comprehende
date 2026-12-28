@@ -12,7 +12,7 @@ import {
 } from "../api/live.ts";
 import { exportStaticSite } from "../api/snapshot.ts";
 import { loadThemes, THEME_FILE } from "../api/theme.ts";
-import { assertWorkTree, readRepoIdentity } from "../git/repo.ts";
+import { workTreeRoot } from "../git/repo.ts";
 import { readPackageVersion } from "../package-root.ts";
 import { resolveDataPath } from "../review/load.ts";
 import {
@@ -61,9 +61,8 @@ function waitForShutdown(server: Server): Promise<void> {
   });
 }
 
-async function runThemeCheck(cwd: string): Promise<void> {
+async function runThemeCheck(root: string): Promise<void> {
   const home = homedir();
-  const { root } = await readRepoIdentity(cwd);
   const loaded = await loadThemes(root, home);
 
   if (loaded.length === 0) {
@@ -101,12 +100,12 @@ export async function run(argv: string[], options?: RunOptions): Promise<number>
   }
 
   try {
-    await assertWorkTree(request.cwd);
+    const root = await workTreeRoot(request.cwd);
 
     switch (request.command) {
       case "review": {
         const dataPath = resolveDataPath(request.data, request.cwd);
-        const { index } = await cmdReview(request.cwd, dataPath, request.base, request.head);
+        const { index } = await cmdReview(root, dataPath, request.base, request.head);
         const pathCount = new Set(index.hunks.map((hunk) => hunk.path)).size;
 
         console.log(dataPath);
@@ -122,7 +121,7 @@ export async function run(argv: string[], options?: RunOptions): Promise<number>
 
       case "validate": {
         const dataPath = resolveDataPath(request.data, request.cwd);
-        const { document, assignedHunks } = await cmdValidate(request.cwd, dataPath);
+        const { document, assignedHunks } = await cmdValidate(root, dataPath);
         console.log(
           `ok  ${document.groups.length} groups  ${assignedHunks} hunk refs  ${dataPath}`,
         );
@@ -131,8 +130,8 @@ export async function run(argv: string[], options?: RunOptions): Promise<number>
 
       case "serve": {
         const dataPath = resolveDataPath(request.data, request.cwd);
-        const pin = await pinReviewSource(request.cwd, dataPath);
-        const ctx = await openReview(request.cwd, dataPath, pin);
+        const pin = await pinReviewSource(root, dataPath);
+        const ctx = await openReview(root, dataPath, pin);
 
         reportReviewWarnings(
           ctx,
@@ -141,14 +140,14 @@ export async function run(argv: string[], options?: RunOptions): Promise<number>
           "serve continues; git wins, unassigned/stale are visible",
         );
 
-        const running = await startServer({ cwd: request.cwd, dataPath, port: request.port, pin });
+        const running = await startServer({ cwd: root, dataPath, port: request.port, pin });
         const url = ctx.previous ? `${running.url}/#changes` : running.url;
 
         console.log(url);
         if (request.port !== 0 && running.port !== request.port) {
           console.error(`port ${request.port} is in use; serving on ${running.port}`);
         }
-        console.error(`serving ${dataPath}  cwd=${request.cwd}  localhost only`);
+        console.error(`serving ${dataPath}  cwd=${root}  localhost only`);
         for (const themeEntry of ctx.themes) {
           console.error(`theme ${themeEntry.source}  ${themeEntry.path}`);
         }
@@ -161,7 +160,7 @@ export async function run(argv: string[], options?: RunOptions): Promise<number>
       case "export": {
         const dataPath = resolveDataPath(request.data, request.cwd);
         const result = await exportStaticSite({
-          cwd: request.cwd,
+          cwd: root,
           dataPath,
           outDir: resolveOutPath(request.out, request.cwd),
         });
@@ -184,19 +183,19 @@ export async function run(argv: string[], options?: RunOptions): Promise<number>
       }
 
       case "digest": {
-        console.log(await cmdDigest(request.cwd, request.base, request.head));
+        console.log(await cmdDigest(root, request.base, request.head));
         return 0;
       }
 
       case "show": {
-        console.log(await cmdShow(request.cwd, request.base, request.head, request.show));
+        console.log(await cmdShow(root, request.base, request.head, request.show));
         return 0;
       }
 
       case "refresh": {
         const dataPath = resolveDataPath(request.data, request.cwd);
         const { document, report, changed } = await cmdRefresh(
-          request.cwd,
+          root,
           dataPath,
           request.base,
           request.head,
@@ -211,19 +210,15 @@ export async function run(argv: string[], options?: RunOptions): Promise<number>
       }
 
       case "theme": {
-        await runThemeCheck(request.cwd);
+        await runThemeCheck(root);
         return 0;
       }
 
       case "pregroup": {
         const dataPath = resolveDataPath(request.data, request.cwd);
-        const { document, digest } = await cmdPregroup(
-          request.cwd,
-          dataPath,
-          request.base,
-          request.head,
-          { digest: request.digest },
-        );
+        const { document, digest } = await cmdPregroup(root, dataPath, request.base, request.head, {
+          digest: request.digest,
+        });
         console.log(digest ?? dataPath);
         const pathPrefix = digest !== undefined ? `${dataPath}  ` : "";
         console.error(
