@@ -13,7 +13,7 @@ import { extname, join } from "node:path";
 import { expect, test as baseTest, type Locator, type Page } from "@playwright/test";
 import { buildExampleFixture } from "../scripts/build-fixture.ts";
 import { exportStaticSite } from "../src/api/snapshot.ts";
-import type { ApiReview } from "../src/api/types.ts";
+import type { ApiBlame, ApiReview } from "../src/api/types.ts";
 import { cmdIndex, cmdRefresh } from "../src/cli/commands.ts";
 import { git } from "../src/git/exec.ts";
 import { startServer } from "../src/server/http.ts";
@@ -1406,6 +1406,25 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     });
   });
 }
+
+test("blame of an empty file shows no stamps and no error", async ({ page }) => {
+  await page.route("**/api/blame/new/src/app.ts.json", (route) =>
+    route.fulfill({ json: { runs: [], content: "" } satisfies ApiBlame }),
+  );
+  await open(page, group(MIXED_GROUP_APP));
+  await page
+    .getByRole("button", { name: /open file/i })
+    .first()
+    .click();
+  const inspector = page.locator(".review-inspector");
+  await waitForCode(page, ".review-inspector diffs-container");
+  await inspector.getByRole("button", { name: "Blame", exact: true }).click();
+  await expect(inspector).toHaveAttribute("aria-busy", "false");
+  await expect(inspector.locator("diffs-container")).toHaveCount(1);
+  await expect(inspector.getByText(/^Lines? \d/)).toHaveCount(0);
+  // Pierre draws one blank line for empty text.
+  await expect(inspector.locator("[data-line]")).toHaveText([/^\s*$/]);
+});
 
 baseTest("inspector blame degrades cleanly when a static export omits blame", async ({ page }) => {
   const pageErrors: string[] = [];
