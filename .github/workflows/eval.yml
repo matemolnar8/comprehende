@@ -21,10 +21,6 @@ on:
       - ".github/workflows/eval.yml"
   workflow_dispatch:
 
-concurrency:
-  group: eval-suite
-  cancel-in-progress: true
-
 permissions:
   contents: read
 
@@ -62,6 +58,10 @@ jobs:
   eval:
     needs: inputs
     if: needs.inputs.outputs.green != 'true' || github.event_name == 'workflow_dispatch'
+    # On this job, not the workflow, so a push that skips the suite does not cancel a running one.
+    concurrency:
+      group: eval-suite
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:

@@ -22,7 +22,7 @@ const INPUTS = [
   "pnpm-lock.yaml",
   "pnpm-workspace.yaml",
   "tsconfig.json",
-  "vite.config.ts",
+  "vite*.ts",
   // The graded review is JSON. No case opens the UI.
   ":(exclude)src/ui",
   ":(exclude)src/test",

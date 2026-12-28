@@ -115,7 +115,7 @@ Releases happen manually. Do not change `package.json` version unless the user a
 - Never make a PR unless the developer explicitly asks you to.
 - When opening a pull request, run `pnpm build`, then follow `skills-next/comprehende/SKILL.md` (not a globally installed comprehende skill, which may lag behind it), running `node <repo>/dist/cli/main.js` where it says `npx comprehende@<version>`. Its `pregroup` writes the draft; do not paste hunk refs by hand. Export the review, put any screenshots in the export folder, and host that folder once with the pages skill. Put the printed URL in the PR body.
 
-After a change under `skills-next/comprehende/`, `src/schema/`, or `src/review/`, run `pnpm eval -- --tag smoke --no-graders` and paste the summary lines in the PR body. A merge to `main` touching those paths (or `scripts/eval/`, `eval/cases/`) runs the full graded suite (`.github/workflows/eval.yml`). Eval commands, exit codes, Muse setup, run times, and debriefing: [docs/eval.md](./docs/eval.md). Read it before you run `pnpm eval`.
+After a change under `skills-next/comprehende/`, `src/schema/`, or `src/review/`, run `pnpm eval -- --tag smoke --no-graders` and paste the summary lines in the PR body. A merge to `main` touching those paths (or `scripts/eval/`, `eval/cases/`) runs the full graded suite (`.github/workflows/eval.yml`), unless its inputs already had a green run. Eval commands, exit codes, Muse setup, run times, and debriefing: [docs/eval.md](./docs/eval.md). Read it before you run `pnpm eval`.
 
 Judgement rules for review: [.cursor/BUGBOT.md](./.cursor/BUGBOT.md).
 
