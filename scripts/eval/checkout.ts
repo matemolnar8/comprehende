@@ -22,8 +22,8 @@ export async function evalCacheDir(packageRoot: string): Promise<string> {
 
 /**
  * Where each case run makes its clone. On many Linux machines /tmp is a RAM disk, and a clone there
- * copies the whole history of the case repo into memory. /var/tmp is on disk, so git can hardlink
- * the history from the cache instead. A TMPDIR you set wins.
+ * copies the whole history of the case repo into memory. /var/tmp is on disk, and git hardlinks
+ * the history when the cache is on the same file system. A TMPDIR you set wins.
  */
 export function caseTmpRoot(): string {
   const useVarTmp = process.platform === "linux" && !process.env.TMPDIR && existsSync("/var/tmp");
