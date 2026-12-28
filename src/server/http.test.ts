@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "vite-plus/test";
@@ -223,6 +223,32 @@ describe("serve API", () => {
     assert.equal(restRes.status, 200);
     const restPayload = (await restRes.json()) as { files: { path: string; complete: boolean }[] };
     assert.equal(restPayload.files.find((file) => file.path === "src/app.ts")?.complete, false);
+  });
+
+  it("serves hunks from the loaded diff without another git read", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-serve-no-git-"));
+    roots.push(root);
+    const repo = await createExampleRepo(root);
+    const dataPath = join(root, "review.json");
+    const index = await cmdIndex(repo.root, repo.base, repo.head);
+    const document = await writeCoveringDocument(dataPath, index);
+    const running = await startServer({ cwd: repo.root, dataPath, port: 0 });
+    servers.push(running.server);
+
+    const hunksUrl = new URL(
+      apiHref({ kind: "hunks", group: document.groups[0]!.id }),
+      `${running.url}/`,
+    );
+    const first = await fetch(hunksUrl);
+    assert.equal(first.status, 200);
+    const loaded = await first.text();
+
+    // Every git read fails from here on.
+    await rename(join(repo.root, ".git"), join(repo.root, "git-gone"));
+
+    const second = await fetch(hunksUrl);
+    assert.equal(second.status, 200);
+    assert.equal(await second.text(), loaded);
   });
 
   it("takes the next free port when the requested one is in use", async () => {
