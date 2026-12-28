@@ -1,8 +1,17 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  lstat,
+  mkdtemp,
+  mkdir,
+  readFile,
+  readlink,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { describe, it } from "vite-plus/test";
 import { git } from "../src/git/exec.ts";
 import { initEmptyRepo } from "../src/test/init-repo.ts";
@@ -183,9 +192,10 @@ describe("pages-review publish and prune", () => {
     assert.equal(existsSync(join(pages, "site/pinned/index.html")), true);
   });
 
-  it("replaces an existing folder on republish", async () => {
+  it("replaces an existing folder on republish and removes stale v1 files", async () => {
     const ctx = await setupRemoteRepo();
     const first = await writeExport(ctx.root, "v1", "one");
+    await writeFile(join(first, "stale.txt"), "remove me\n");
     const second = await writeExport(ctx.root, "v2", "two");
     await publishPagesReview({ repo: ctx.repo, dir: first, dest: pr(4) });
     await publishPagesReview({ repo: ctx.repo, dir: second, dest: pr(4) });
@@ -193,7 +203,51 @@ describe("pages-review publish and prune", () => {
     await publishPagesReview({ repo: ctx.repo, dir: second, dest: named("demo") });
     const pages = await checkoutPages(ctx);
     assert.equal(await readFile(join(pages, "pr/4/index.html"), "utf8"), "<p>two</p>\n");
+    assert.equal(existsSync(join(pages, "pr/4/stale.txt")), false);
     assert.equal(await readFile(join(pages, "site/demo/index.html"), "utf8"), "<p>two</p>\n");
+    assert.equal(existsSync(join(pages, "site/demo/stale.txt")), false);
+  });
+
+  it("resolves a relative --dir from cwd, skips source .gitattributes filters, handles special paths/modes/symlinks, and coexists with a gh-pages worktree", async () => {
+    // Place the repo deeper than process.cwd() so `relative(process.cwd(), site)` cannot
+    // accidentally climb to `/` and resolve to the same path when run with cwd = repo.
+    const ctx = await setupRemoteRepo("a/b/c/d/e/f/g/h/repo");
+    // Simulate a repo with `* text=auto eol=lf`.
+    await writeFile(join(ctx.repo, ".gitattributes"), "* text=auto eol=lf\n");
+
+    const site = await writeExport(ctx.root, "out", "real");
+    await writeFile(join(site, "index.html"), "<p>crlf</p>\r\n");
+    await mkdir(join(site, "sp ace"), { recursive: true });
+    await writeFile(join(site, "sp ace/é.txt"), "accented\n");
+    if (process.platform !== "win32") {
+      await writeFile(join(site, "run.sh"), "#!/bin/sh\necho hi\n");
+      await chmod(join(site, "run.sh"), 0o755);
+      await symlink("index.html", join(site, "link.html"));
+    }
+
+    // Publish using a relative path from process.cwd() (which differs from ctx.repo).
+    const relSite = relative(process.cwd(), site);
+    await publishPagesReview({ repo: ctx.repo, dir: relSite, dest: pr(21) });
+
+    // Check out gh-pages in a linked worktree on the same repo, then publish again (no collision).
+    await git(ctx.repo, ["fetch", "origin", "gh-pages:refs/heads/gh-pages"]);
+    const existingWorktree = join(ctx.root, "gh-pages-wt");
+    await git(ctx.repo, ["worktree", "add", existingWorktree, "gh-pages"]);
+    try {
+      await publishPagesReview({ repo: ctx.repo, dir: relSite, dest: pr(22) });
+    } finally {
+      await git(ctx.repo, ["worktree", "remove", "--force", existingWorktree]);
+    }
+
+    const pages = await checkoutPages(ctx);
+    assert.equal(await readFile(join(pages, "pr/21/index.html"), "utf8"), "<p>crlf</p>\r\n");
+    assert.equal(await readFile(join(pages, "pr/21/sp ace/é.txt"), "utf8"), "accented\n");
+    assert.equal(await readFile(join(pages, "pr/22/index.html"), "utf8"), "<p>crlf</p>\r\n");
+    if (process.platform !== "win32") {
+      assert.equal(((await lstat(join(pages, "pr/21/run.sh"))).mode & 0o111) !== 0, true);
+      assert.equal((await lstat(join(pages, "pr/21/link.html"))).isSymbolicLink(), true);
+      assert.equal(await readlink(join(pages, "pr/21/link.html")), "index.html");
+    }
   });
 
   it("prunes nothing when gh-pages is missing", async () => {
@@ -364,10 +418,11 @@ type RemoteRepo = {
   bare: string;
 };
 
-async function setupRemoteRepo(): Promise<RemoteRepo> {
+async function setupRemoteRepo(repoSubdir = "repo"): Promise<RemoteRepo> {
   const root = await mkdtemp(join(tmpdir(), "comprehende-pages-test-"));
   roots.push(root);
-  const repo = join(root, "repo");
+  const repo = join(root, repoSubdir);
+  await mkdir(repo, { recursive: true });
   const bare = join(root, "remote.git");
   await initEmptyRepo(repo);
   await writeFile(join(repo, "README.md"), "# test\n");

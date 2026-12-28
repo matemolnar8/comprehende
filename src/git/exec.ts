@@ -95,11 +95,16 @@ export async function gitBuffer(cwd: string, args: string[]): Promise<Buffer> {
   }
 }
 
-export function gitBufferWithInput(cwd: string, args: string[], input: Buffer): Promise<Buffer> {
+export function gitBufferWithInput(
+  cwd: string,
+  args: string[],
+  input: Buffer,
+  options?: { env?: NodeJS.ProcessEnv },
+): Promise<Buffer> {
   return new Promise((resolvePromise, rejectPromise) => {
     const child = spawn("git", ["-c", "core.quotepath=false", ...args], {
       cwd,
-      env: gitEnv(),
+      env: { ...gitEnv(), ...options?.env, GIT_TERMINAL_PROMPT: "0" },
       stdio: ["pipe", "pipe", "pipe"],
     });
 

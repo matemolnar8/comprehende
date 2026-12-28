@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 
-import { execFile, spawn } from "node:child_process";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { mkdtemp, readdir, readFile, readlink, rm, stat, writeFile } from "node:fs/promises";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
-import { git, gitEnv, gitOk } from "../src/git/exec.ts";
+import { readBlobs } from "../src/git/blob.ts";
+import { git, gitBufferWithInput } from "../src/git/exec.ts";
 
 const PAGES_BRANCH = "gh-pages";
 const DEFAULT_TTL_DAYS = 30;
@@ -144,7 +145,8 @@ function pagesIndexHtml(sites: PublishedMeta[]): string {
 
 export async function publishPagesReview(opts: PublishPagesOpts): Promise<PublishResult> {
   const dest = requireDest(opts.dest);
-  const indexPath = join(opts.dir, "index.html");
+  const dir = resolve(opts.dir);
+  const indexPath = join(dir, "index.html");
   let index: string;
   try {
     index = await readFile(indexPath, "utf8");
@@ -162,43 +164,39 @@ export async function publishPagesReview(opts: PublishPagesOpts): Promise<Publis
   const ctx = { ...opts, createIfMissing: true };
   return withPagesIndex(ctx, async (session, remoteUrl) => {
     const active = requirePagesSession(session);
-    const localFiles = await collectLocalFiles(opts.dir);
-    const { pushed, commit } = await applyAndPush(active, ctx, publishMessage(dest), async () => {
-      const folder = destFolder(dest);
-      const existing = await listPublishedFromIndex(active.repo, active.indexFile);
-      const sites = existing.filter((site) => destFolder(destOf(site)) !== folder);
-      sites.push(meta);
+    const localFiles = await collectLocalFiles(dir);
+    const { pushed, commit } = await applyAndPush(
+      active,
+      ctx,
+      publishMessage(dest),
+      async (parentSha) => {
+        const folder = destFolder(dest);
+        const existing = await listPublishedFromIndex(active.repo, active.indexFile, parentSha);
+        const sites = existing.filter((site) => destFolder(destOf(site)) !== folder);
+        sites.push(meta);
 
-      const oldPaths = await listIndexPaths(active.repo, active.indexFile, [folder]);
-      const publishedPath = join(active.tmp, "published.json");
-      const nojekyllPath = join(active.tmp, ".nojekyll");
-      const indexHtmlPath = join(active.tmp, "index.html");
-      await Promise.all([
-        writeFile(publishedPath, `${JSON.stringify(meta)}\n`),
-        writeFile(nojekyllPath, ""),
-        writeFile(indexHtmlPath, pagesIndexHtml(sites)),
-      ]);
+        const oldPaths = await listIndexPaths(active.repo, active.indexFile, [folder]);
+        const publishedPath = join(active.tmp, "published.json");
+        await writeFile(publishedPath, `${JSON.stringify(meta)}\n`);
 
-      const stagedEntries: { gitPath: string; diskPath: string }[] = [
-        ...localFiles.map(({ rel, abs }) => ({ gitPath: `${folder}/${rel}`, diskPath: abs })),
-        { gitPath: `${folder}/${PUBLISHED_FILE}`, diskPath: publishedPath },
-        { gitPath: ".nojekyll", diskPath: nojekyllPath },
-        { gitPath: "index.html", diskPath: indexHtmlPath },
-      ];
-      const shas = await hashFiles(
-        active.repo,
-        stagedEntries.map((entry) => entry.diskPath),
-      );
-      const updates: IndexUpdate[] = [
-        ...oldPaths.map((path): IndexUpdate => ({ kind: "remove", path })),
-        ...stagedEntries.map((entry, i): IndexUpdate => ({
-          kind: "put",
-          path: entry.gitPath,
-          sha: shas[i]!,
-        })),
-      ];
-      await updateIndex(active.repo, active.indexFile, updates);
-    });
+        const [fileUpdates, publishedShas, scaffold] = await Promise.all([
+          stageLocalFiles(active.repo, folder, localFiles),
+          hashFiles(active.repo, [publishedPath]),
+          scaffoldUpdates(active, sites),
+        ]);
+        const publishedSha = publishedShas[0];
+        if (publishedSha === undefined) {
+          throw new Error("git hash-object returned no hash for published.json");
+        }
+        const updates: IndexUpdate[] = [
+          ...oldPaths.map((path): IndexUpdate => ({ kind: "remove", path })),
+          ...fileUpdates,
+          { kind: "put", path: `${folder}/${PUBLISHED_FILE}`, sha: publishedSha, mode: "100644" },
+          ...scaffold,
+        ];
+        await updateIndex(active.repo, active.indexFile, updates);
+      },
+    );
     return {
       url: pagesUrlOrUndefined(remoteUrl, dest),
       removed: [],
@@ -281,8 +279,7 @@ export async function waitForPagesDeploy(opts: WaitDeployOpts): Promise<DeploySt
     if (run !== undefined && now() >= deadline) {
       return { state: "running", runUrl: run.html_url };
     }
-    const delayMs = opts.pollMs ?? (now() - start < 30_000 ? 2_000 : 5_000);
-    await sleep(delayMs);
+    await sleep(opts.pollMs ?? 10_000);
   }
 }
 
@@ -324,9 +321,9 @@ export async function prunePagesReviews(opts: PrunePagesOpts): Promise<PagesResu
       session,
       ctx,
       () => pruneMessage(removed),
-      async () => {
+      async (parentSha) => {
         removed.length = 0;
-        const sites = await listPublishedFromIndex(session.repo, session.indexFile);
+        const sites = await listPublishedFromIndex(session.repo, session.indexFile, parentSha);
         const kept: PublishedMeta[] = [];
         for (const site of sites) {
           if (matchesPrune(site, opts, now)) {
@@ -339,21 +336,13 @@ export async function prunePagesReviews(opts: PrunePagesOpts): Promise<PagesResu
           return;
         }
         const removeFolders = removed.map(destFolder);
-        const oldPaths = await listIndexPaths(session.repo, session.indexFile, removeFolders);
-        const nojekyllPath = join(session.tmp, ".nojekyll");
-        const indexHtmlPath = join(session.tmp, "index.html");
-        await Promise.all([
-          writeFile(nojekyllPath, ""),
-          writeFile(indexHtmlPath, pagesIndexHtml(kept)),
-        ]);
-        const [nojekyllSha, indexHtmlSha] = await hashFiles(session.repo, [
-          nojekyllPath,
-          indexHtmlPath,
+        const [oldPaths, scaffold] = await Promise.all([
+          listIndexPaths(session.repo, session.indexFile, removeFolders),
+          scaffoldUpdates(session, kept),
         ]);
         const updates: IndexUpdate[] = [
           ...oldPaths.map((path): IndexUpdate => ({ kind: "remove", path })),
-          { kind: "put", path: ".nojekyll", sha: nojekyllSha! },
-          { kind: "put", path: "index.html", sha: indexHtmlSha! },
+          ...scaffold,
         ];
         await updateIndex(session.repo, session.indexFile, updates);
       },
@@ -384,23 +373,15 @@ async function initPagesBranch(opts: {
   const ctx = { ...opts, createIfMissing: true };
   return withPagesIndex(ctx, async (session) => {
     const active = requirePagesSession(session);
-    const { pushed } = await applyAndPush(active, ctx, "Initialize GitHub Pages", async () => {
-      const sites = await listPublishedFromIndex(active.repo, active.indexFile);
-      const nojekyllPath = join(active.tmp, ".nojekyll");
-      const indexHtmlPath = join(active.tmp, "index.html");
-      await Promise.all([
-        writeFile(nojekyllPath, ""),
-        writeFile(indexHtmlPath, pagesIndexHtml(sites)),
-      ]);
-      const [nojekyllSha, indexHtmlSha] = await hashFiles(active.repo, [
-        nojekyllPath,
-        indexHtmlPath,
-      ]);
-      await updateIndex(active.repo, active.indexFile, [
-        { kind: "put", path: ".nojekyll", sha: nojekyllSha! },
-        { kind: "put", path: "index.html", sha: indexHtmlSha! },
-      ]);
-    });
+    const { pushed } = await applyAndPush(
+      active,
+      ctx,
+      "Initialize GitHub Pages",
+      async (parentSha) => {
+        const sites = await listPublishedFromIndex(active.repo, active.indexFile, parentSha);
+        await updateIndex(active.repo, active.indexFile, await scaffoldUpdates(active, sites));
+      },
+    );
     return { removed: [], pushed };
   });
 }
@@ -421,7 +402,15 @@ type PagesSession = {
   parentSha: string | undefined;
 };
 
-type IndexUpdate = { kind: "remove"; path: string } | { kind: "put"; path: string; sha: string };
+type GitFileMode = "100644" | "100755" | "120000";
+
+type IndexUpdate =
+  | { kind: "remove"; path: string }
+  | { kind: "put"; path: string; sha: string; mode: GitFileMode };
+
+type LocalEntry =
+  | { kind: "file"; rel: string; abs: string; mode: "100644" | "100755" }
+  | { kind: "symlink"; rel: string; target: string };
 
 /**
  * Operate directly on a temporary Git index file without checking out `gh-pages`.
@@ -459,51 +448,32 @@ async function withPagesIndex<T>(
 }
 
 async function resolveRef(repo: string, ref: string): Promise<string | undefined> {
-  if (!(await gitOk(repo, ["rev-parse", "--verify", ref]))) {
-    return undefined;
+  const out = (
+    await git(repo, ["rev-parse", "--verify", "--quiet", ref], { allowFail: true })
+  ).trim();
+  return out === "" ? undefined : out;
+}
+
+async function scaffoldUpdates(
+  session: PagesSession,
+  sites: PublishedMeta[],
+): Promise<IndexUpdate[]> {
+  const nojekyllPath = join(session.tmp, ".nojekyll");
+  const indexHtmlPath = join(session.tmp, "index.html");
+  await Promise.all([writeFile(nojekyllPath, ""), writeFile(indexHtmlPath, pagesIndexHtml(sites))]);
+  const [nojekyllSha, indexHtmlSha] = await hashFiles(session.repo, [nojekyllPath, indexHtmlPath]);
+  if (nojekyllSha === undefined || indexHtmlSha === undefined) {
+    throw new Error("git hash-object returned incomplete hashes for Pages scaffold");
   }
-  return (await git(repo, ["rev-parse", ref])).trim();
+  return [
+    { kind: "put", path: ".nojekyll", sha: nojekyllSha, mode: "100644" },
+    { kind: "put", path: "index.html", sha: indexHtmlSha, mode: "100644" },
+  ];
 }
 
-function gitWithStdin(
-  cwd: string,
-  args: string[],
-  input: Buffer | string,
-  env?: NodeJS.ProcessEnv,
-): Promise<Buffer> {
-  return new Promise((resolvePromise, rejectPromise) => {
-    const child = spawn("git", ["-c", "core.quotepath=false", ...args], {
-      cwd,
-      env: { ...gitEnv(), ...env, GIT_TERMINAL_PROMPT: "0" },
-      stdio: ["pipe", "pipe", "pipe"],
-    });
-    const out: Buffer[] = [];
-    const err: Buffer[] = [];
-    child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
-    child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
-    child.stdin.on("error", () => {});
-    child.on("error", rejectPromise);
-    child.on("close", (code) => {
-      if (code === 0) {
-        resolvePromise(Buffer.concat(out));
-      } else {
-        rejectPromise(
-          new Error(
-            `git ${args.slice(0, 3).join(" ")} failed (${String(code)}): ${Buffer.concat(err).toString("utf8").trim()}`,
-          ),
-        );
-      }
-    });
-    child.stdin.end(input);
-  });
-}
-
-async function collectLocalFiles(
-  root: string,
-  prefix = "",
-): Promise<{ rel: string; abs: string }[]> {
+async function collectLocalFiles(root: string, prefix = ""): Promise<LocalEntry[]> {
   const entries = await readdir(root, { withFileTypes: true });
-  const files: { rel: string; abs: string }[] = [];
+  const files: LocalEntry[] = [];
   for (const entry of entries) {
     if (entry.name === ".git") {
       continue;
@@ -512,25 +482,79 @@ async function collectLocalFiles(
     const rel = prefix === "" ? entry.name : `${prefix}/${entry.name}`;
     if (entry.isDirectory()) {
       files.push(...(await collectLocalFiles(abs, rel)));
+    } else if (entry.isSymbolicLink()) {
+      files.push({ kind: "symlink", rel, target: await readlink(abs) });
     } else if (entry.isFile()) {
-      files.push({ rel, abs });
+      const info = await stat(abs);
+      const mode = (info.mode & 0o111) !== 0 ? "100755" : "100644";
+      files.push({ kind: "file", rel, abs, mode });
     }
   }
   return files;
+}
+
+async function hashBuffer(repo: string, content: Buffer): Promise<string> {
+  return (await gitBufferWithInput(repo, ["hash-object", "-w", "--stdin"], content))
+    .toString("utf8")
+    .trim();
 }
 
 async function hashFiles(repo: string, paths: readonly string[]): Promise<string[]> {
   if (paths.length === 0) {
     return [];
   }
+  // `--stdin-paths` splits on newlines; fall back to hashing bytes directly for any path containing one.
+  if (paths.some((path) => /[\r\n]/.test(path))) {
+    return Promise.all(paths.map(async (path) => hashBuffer(repo, await readFile(path))));
+  }
   const stdout = (
-    await gitWithStdin(repo, ["hash-object", "-w", "--stdin-paths"], `${paths.join("\n")}\n`)
+    await gitBufferWithInput(
+      repo,
+      ["hash-object", "-w", "--no-filters", "--stdin-paths"],
+      Buffer.from(`${paths.join("\n")}\n`, "utf8"),
+    )
   ).toString("utf8");
   const shas = stdout.trim().split("\n").filter(Boolean);
   if (shas.length !== paths.length) {
     throw new Error(`git hash-object returned ${shas.length} hashes for ${paths.length} files`);
   }
   return shas;
+}
+
+async function stageLocalFiles(
+  repo: string,
+  folder: string,
+  entries: readonly LocalEntry[],
+): Promise<IndexUpdate[]> {
+  const regular = entries.filter(
+    (entry): entry is Extract<LocalEntry, { kind: "file" }> => entry.kind === "file",
+  );
+  const symlinks = entries.filter(
+    (entry): entry is Extract<LocalEntry, { kind: "symlink" }> => entry.kind === "symlink",
+  );
+  const [fileShas, linkShas] = await Promise.all([
+    hashFiles(
+      repo,
+      regular.map((entry) => entry.abs),
+    ),
+    Promise.all(symlinks.map((entry) => hashBuffer(repo, Buffer.from(entry.target, "utf8")))),
+  ]);
+  const updates: IndexUpdate[] = [];
+  regular.forEach((entry, i) => {
+    const sha = fileShas[i];
+    if (sha === undefined) {
+      throw new Error(`missing hash for ${entry.abs}`);
+    }
+    updates.push({ kind: "put", path: `${folder}/${entry.rel}`, sha, mode: entry.mode });
+  });
+  symlinks.forEach((entry, i) => {
+    const sha = linkShas[i];
+    if (sha === undefined) {
+      throw new Error(`missing hash for symlink ${entry.rel}`);
+    }
+    updates.push({ kind: "put", path: `${folder}/${entry.rel}`, sha, mode: "120000" });
+  });
+  return updates;
 }
 
 async function listIndexPaths(
@@ -558,30 +582,36 @@ async function updateIndex(
   const lines = updates.map((item) =>
     item.kind === "remove"
       ? `0 0000000000000000000000000000000000000000\t${item.path}\0`
-      : `100644 ${item.sha}\t${item.path}\0`,
+      : `${item.mode} ${item.sha}\t${item.path}\0`,
   );
-  await gitWithStdin(repo, ["update-index", "-z", "--index-info"], lines.join(""), {
-    GIT_INDEX_FILE: indexFile,
-  });
+  await gitBufferWithInput(
+    repo,
+    ["update-index", "-z", "--index-info"],
+    Buffer.from(lines.join(""), "utf8"),
+    { env: { GIT_INDEX_FILE: indexFile } },
+  );
 }
 
-async function listPublishedFromIndex(repo: string, indexFile: string): Promise<PublishedMeta[]> {
-  const stdout = await git(repo, ["ls-files", "-s", "-z", "--", "pr", "site"], {
+async function listPublishedFromIndex(
+  repo: string,
+  indexFile: string,
+  parentSha: string | undefined,
+): Promise<PublishedMeta[]> {
+  if (parentSha === undefined) {
+    return [];
+  }
+  const stdout = await git(repo, ["ls-files", "-z", "--", "pr", "site"], {
     env: { GIT_INDEX_FILE: indexFile },
   });
-  const folders = new Map<string, { dest: PagesDest; metaSha?: string }>();
-  for (const record of stdout.split("\0")) {
-    if (record === "") {
+  const folders = new Map<string, { dest: PagesDest; hasMeta: boolean }>();
+  for (const path of stdout.split("\0")) {
+    if (path === "") {
       continue;
     }
-    const tab = record.indexOf("\t");
-    if (tab === -1) {
-      continue;
-    }
-    const meta = record.slice(0, tab).split(" ");
-    const sha = meta[1];
-    const path = record.slice(tab + 1);
     const parts = path.split("/");
+    if (parts.length < 3) {
+      continue;
+    }
     const root = parts[0];
     const name = parts[1];
     if (name === undefined) {
@@ -597,61 +627,26 @@ async function listPublishedFromIndex(repo: string, indexFile: string): Promise<
       continue;
     }
     const key = `${root}/${name}`;
-    const entry = folders.get(key) ?? { dest };
-    if (parts.length === 3 && parts[2] === PUBLISHED_FILE && sha !== undefined) {
-      entry.metaSha = sha;
+    const entry = folders.get(key) ?? { dest, hasMeta: false };
+    if (parts.length === 3 && parts[2] === PUBLISHED_FILE) {
+      entry.hasMeta = true;
     }
     folders.set(key, entry);
   }
 
-  const withMeta = [...folders.values()].filter(
-    (entry): entry is { dest: PagesDest; metaSha: string } => entry.metaSha !== undefined,
-  );
-  const metaBodies = await readBlobsBatch(
+  const withMeta = [...folders.entries()].filter(([, entry]) => entry.hasMeta);
+  const metaBlobs = await readBlobs(
     repo,
-    withMeta.map((entry) => entry.metaSha),
+    withMeta.map(([key]) => ({ ref: parentSha, path: `${key}/${PUBLISHED_FILE}` })),
   );
-  const bodyBySha = new Map<string, string>();
-  withMeta.forEach((entry, i) => {
-    bodyBySha.set(entry.metaSha, metaBodies[i] ?? "");
+  const bodyByKey = new Map<string, string>();
+  withMeta.forEach(([key], i) => {
+    bodyByKey.set(key, metaBlobs[i]?.toString("utf8") ?? "");
   });
 
-  return [...folders.values()].map((entry) =>
-    parsePublished(
-      entry.metaSha === undefined ? "" : (bodyBySha.get(entry.metaSha) ?? ""),
-      entry.dest,
-    ),
+  return [...folders.entries()].map(([key, entry]) =>
+    parsePublished(entry.hasMeta ? (bodyByKey.get(key) ?? "") : "", entry.dest),
   );
-}
-
-async function readBlobsBatch(repo: string, shas: readonly string[]): Promise<string[]> {
-  if (shas.length === 0) {
-    return [];
-  }
-  const buf = await gitWithStdin(repo, ["cat-file", "--batch"], `${shas.join("\n")}\n`);
-  const bodies: string[] = [];
-  let offset = 0;
-  for (let i = 0; i < shas.length; i++) {
-    const nl = buf.indexOf(0x0a, offset);
-    if (nl === -1) {
-      bodies.push("");
-      continue;
-    }
-    const header = buf.subarray(offset, nl).toString("utf8");
-    offset = nl + 1;
-    if (header.endsWith(" missing")) {
-      bodies.push("");
-      continue;
-    }
-    const size = Number(header.split(" ")[2]);
-    if (!Number.isFinite(size) || size < 0) {
-      bodies.push("");
-      continue;
-    }
-    bodies.push(buf.subarray(offset, offset + size).toString("utf8"));
-    offset += size + 1;
-  }
-  return bodies;
 }
 
 function parsePublished(raw: string, dest: PagesDest): PublishedMeta {
@@ -682,7 +677,7 @@ async function applyAndPush(
   session: PagesSession,
   opts: PagesCtx,
   message: string | (() => string),
-  apply: () => Promise<void>,
+  apply: (parentSha: string | undefined) => Promise<void>,
 ): Promise<{ pushed: boolean; commit: string }> {
   const remote = opts.remote ?? "origin";
   const branch = opts.branch ?? PAGES_BRANCH;
@@ -704,7 +699,7 @@ async function applyAndPush(
         env: { GIT_INDEX_FILE: session.indexFile },
       });
     }
-    await apply();
+    await apply(parentSha);
     const treeSha = (
       await git(session.repo, ["write-tree"], { env: { GIT_INDEX_FILE: session.indexFile } })
     ).trim();
@@ -749,10 +744,10 @@ async function resolveGitIdentityEnv(cwd: string): Promise<NodeJS.ProcessEnv> {
   const resolvedName = name.trim() || "comprehende-pages";
   const resolvedEmail = email.trim() || "pages@comprehende.local";
   return {
-    GIT_AUTHOR_NAME: resolvedName,
-    GIT_AUTHOR_EMAIL: resolvedEmail,
-    GIT_COMMITTER_NAME: resolvedName,
-    GIT_COMMITTER_EMAIL: resolvedEmail,
+    GIT_AUTHOR_NAME: process.env.GIT_AUTHOR_NAME ?? resolvedName,
+    GIT_AUTHOR_EMAIL: process.env.GIT_AUTHOR_EMAIL ?? resolvedEmail,
+    GIT_COMMITTER_NAME: process.env.GIT_COMMITTER_NAME ?? resolvedName,
+    GIT_COMMITTER_EMAIL: process.env.GIT_COMMITTER_EMAIL ?? resolvedEmail,
   };
 }
 
