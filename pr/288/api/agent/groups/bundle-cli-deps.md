@@ -5,13 +5,13 @@ Answer questions about this review concern.
 When no question follows this paste, explain this review concern.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify a2c67cd186d9167e547ba05e8bceb7ead092e9af` and `git rev-parse --verify 1810d06c84cdc78ba0864ba25455d7c3738ff871` in this repository.
+   Run `git rev-parse --verify 2d90517e0ff1c7c71c08c610c6c61d997102027b` and `git rev-parse --verify 2d54a93ffd732643a954e39fe0a0f04b0745b8c5` in this repository.
    Done when both objects exist.
 
 2. Load the hunks.
    A hunk ref is a pointer into the live git diff at the pinned SHAs.
    `<path>` and `<dir>/` name every change there. `<path>@<old>+<new>` names the hunk that starts at those base and head lines.
-   For each hunk ref, run `git diff --find-renames a2c67cd186d9167e547ba05e8bceb7ead092e9af 1810d06c84cdc78ba0864ba25455d7c3738ff871 -- <path>`. For a renamed file, pass the old path too.
+   For each hunk ref, run `git diff --find-renames 2d90517e0ff1c7c71c08c610c6c61d997102027b 2d54a93ffd732643a954e39fe0a0f04b0745b8c5 -- <path>`. For a renamed file, pass the old path too.
    Done when every hunk ref has a matching live hunk.
 
 3. Answer from live git.
@@ -24,15 +24,15 @@ When no question follows this paste, explain this review concern.
 Repository: comprehende
 Origin: git@github.com:matemolnar8/comprehende.git
 
-base (merge-base)  a2c67cd186d9167e547ba05e8bceb7ead092e9af
+base (merge-base)  2d90517e0ff1c7c71c08c610c6c61d997102027b
 
-head               1810d06c84cdc78ba0864ba25455d7c3738ff871
+head               2d54a93ffd732643a954e39fe0a0f04b0745b8c5
 
-Named refs at pin: a2c67cd1 ... perf/bundle-cli-deps
+Named refs at pin: origin/main ... perf/bundle-cli-deps
 
 Read the diff:
 
-git diff --find-renames a2c67cd186d9167e547ba05e8bceb7ead092e9af 1810d06c84cdc78ba0864ba25455d7c3738ff871
+git diff --find-renames 2d90517e0ff1c7c71c08c610c6c61d997102027b 2d54a93ffd732643a954e39fe0a0f04b0745b8c5
 
 Review concern 01 of 01: Bundle the two runtime packages (`bundle-cli-deps`)
 
@@ -41,7 +41,7 @@ The what:
 `culori` and `zod` move to `devDependencies`, which makes `vp pack` compile them into the CLI file. The build also copies their license notices to `dist/licenses`, and `pack:smoke` checks both results.
 
 Attention (tradeoff):
-An installed `comprehende` no longer lists `zod` or `culori`, so `npm audit` on a user's machine does not report a security problem in them. A user also cannot get a patched version through the old `^` ranges. Each fix needs a new `comprehende` release. Decide if the faster start is worth that duty.
+The bundle holds the `zod` and `culori` versions from `pnpm-lock.yaml`. `npm audit` on a user's machine does not see them, and the old `^` ranges no longer give users a patched version. Each security fix needs a new `comprehende` release. Decide if the faster start is worth that duty.
 
 Hunk refs for this concern:
 - package.json

@@ -5,7 +5,7 @@ Answer questions about this git change.
 When no question follows this paste, explain this change.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify a2c67cd186d9167e547ba05e8bceb7ead092e9af` and `git rev-parse --verify 1810d06c84cdc78ba0864ba25455d7c3738ff871` in this repository.
+   Run `git rev-parse --verify 2d90517e0ff1c7c71c08c610c6c61d997102027b` and `git rev-parse --verify 2d54a93ffd732643a954e39fe0a0f04b0745b8c5` in this repository.
    Done when both objects exist.
 
 2. Choose the relevant review concerns.
@@ -22,26 +22,33 @@ When no question follows this paste, explain this change.
 Repository: comprehende
 Origin: git@github.com:matemolnar8/comprehende.git
 
-base (merge-base)  a2c67cd186d9167e547ba05e8bceb7ead092e9af
+base (merge-base)  2d90517e0ff1c7c71c08c610c6c61d997102027b
 
-head               1810d06c84cdc78ba0864ba25455d7c3738ff871
+head               2d54a93ffd732643a954e39fe0a0f04b0745b8c5
 
-Named refs at pin: a2c67cd1 ... perf/bundle-cli-deps
+Named refs at pin: origin/main ... perf/bundle-cli-deps
 
 Read the diff:
 
-git diff --find-renames a2c67cd186d9167e547ba05e8bceb7ead092e9af 1810d06c84cdc78ba0864ba25455d7c3738ff871
+git diff --find-renames 2d90517e0ff1c7c71c08c610c6c61d997102027b 2d54a93ffd732643a954e39fe0a0f04b0745b8c5
 
 Commits:
+- 2d54a93f fix(pack): fail the build when a bundled package has no license file
+- ef55989a fix(deps): bundle zod 4.6.7, which fixes a known advisory
+- 5939f5d5 Merge remote-tracking branch 'origin/main' into perf/bundle-cli-deps
 - 1810d06c perf(cli): start about 120 ms faster by bundling zod and culori
+
+Sources:
+- pr PR #288
+  https://github.com/matemolnar8/comprehende/pull/288
 
 The title:
 
-Start the CLI faster by bundling zod and culori
+Start every command about 120 ms faster by bundling zod and culori
 
 The why:
 
-Every CLI command loaded 246 separate `zod` and `culori` module files at startup.
+Every CLI command loaded 246 separate `zod` and `culori` module files before it did any work, as [PR #288](source:s1) states.
 
 The what (small):
 
@@ -54,6 +61,6 @@ The build compiles `zod` and `culori` into `dist/cli/main.js`, so the npm packag
 `culori` and `zod` move to `devDependencies`, which makes `vp pack` compile them into the CLI file. The build also copies their license notices to `dist/licenses`, and `pack:smoke` checks both results.
 
 Attention (tradeoff):
-An installed `comprehende` no longer lists `zod` or `culori`, so `npm audit` on a user's machine does not report a security problem in them. A user also cannot get a patched version through the old `^` ranges. Each fix needs a new `comprehende` release. Decide if the faster start is worth that duty.
+The bundle holds the `zod` and `culori` versions from `pnpm-lock.yaml`. `npm audit` on a user's machine does not see them, and the old `^` ranges no longer give users a patched version. Each security fix needs a new `comprehende` release. Decide if the faster start is worth that duty.
 
 [groups/bundle-cli-deps.md](groups/bundle-cli-deps.md)
