@@ -551,6 +551,7 @@ async function renderReviewResource(
         ctx.cwd,
         ctx.previous.source.baseSha,
         ctx.previous.source.headSha,
+        { moved: false, generated: false },
       );
       codeChanges = {
         delta: matchHunks(previousFiles, ctx.files),
