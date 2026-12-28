@@ -1,4 +1,4 @@
-import { sourceUrl } from "../schema/source.ts";
+import { SOURCE_HREF_PREFIX, sourceUrl } from "../schema/source.ts";
 import { padIndex, sizeLabel, type Attention, type Source } from "../schema/types.ts";
 import { agentMdGroupHref, type ApiResource } from "./paths.ts";
 import type { ApiReview } from "./types.ts";
@@ -12,8 +12,24 @@ export function agentClipboardPrompt(url: string, question?: string): string {
 }
 
 export function agentMd(review: ApiReview, resource: AgentMdResource): string | null {
-  if (resource.target === "overview") return overviewAgentMd(review);
-  return groupAgentMd(review, resource.group);
+  const text =
+    resource.target === "overview" ? overviewAgentMd(review) : groupAgentMd(review, resource.group);
+  return text === null ? null : resolveCitations(text, review.document.sources ?? []);
+}
+
+const CITATION = new RegExp(
+  `\\[([^\\]]*)\\]\\(\\s*${SOURCE_HREF_PREFIX}([^)\\s]+)(?:\\s+"[^"]*")?\\s*\\)`,
+  "g",
+);
+
+/** A `[text](source:id)` link works only in this UI. The agent gets the source URL, or the text alone. */
+export function resolveCitations(text: string, sources: readonly Source[]): string {
+  return text.replaceAll(CITATION, (match, label: string, id: string) => {
+    const found = sources.find((source) => source.id === id);
+    if (found === undefined) return match;
+    const url = sourceUrl(found);
+    return url === undefined ? label : `[${label}](${url})`;
+  });
 }
 
 function listBlock(heading: string, items: readonly string[]): string | null {
@@ -72,7 +88,7 @@ function stepsBlock(review: ApiReview, kind: "overview" | "group"): string {
         "2. Load the hunks.",
         "   A hunk ref is a pointer into the live git diff at the pinned SHAs.",
         "   `<path>` and `<dir>/` name every change there. `<path>@<old>+<new>` names the hunk that starts at those base and head lines.",
-        `   For each hunk ref, run \`git diff --find-renames ${mergeBaseSha} ${headSha} -- <path>\`. For a renamed file, pass the old path too.`,
+        `   At the root of the repository, run \`git diff --find-renames --find-copies ${mergeBaseSha} ${headSha} -- <paths>\` once, with the path of every hunk ref and the old path of every renamed or copied file.`,
         "   Done when every hunk ref has a matching live hunk.",
       ];
 
@@ -85,8 +101,8 @@ function stepsBlock(review: ApiReview, kind: "overview" | "group"): string {
     `When no question follows this paste, explain this ${subject}.`,
     "",
     "1. Resolve the pinned SHAs.",
-    `   Run \`git rev-parse --verify ${mergeBaseSha}\` and \`git rev-parse --verify ${headSha}\` in this repository.`,
-    "   Done when both objects exist.",
+    `   Run \`git cat-file -t ${mergeBaseSha}\` and \`git cat-file -t ${headSha}\` in this repository.`,
+    "   Done when both print `commit`.",
     "",
     ...step2,
     "",
@@ -137,6 +153,10 @@ function groupAgentMd(review: ApiReview, groupId: string): string | null {
       ? "Hunk refs for this concern:\n(none)"
       : listBlock("Hunk refs for this concern:", docGroup.hunkRefs);
 
+  const renames = review.files.flatMap(({ oldPath, path }) =>
+    oldPath !== undefined && group.files.includes(path) ? [`${oldPath} -> ${path}`] : [],
+  );
+
   const staleWarning =
     group.staleCount > 0
       ? `Stale hunk refs in this concern: ${group.staleCount}. Live git wins. The pointer is flagged, not replaced.`
@@ -155,6 +175,7 @@ function groupAgentMd(review: ApiReview, groupId: string): string | null {
     listBlock("Questions:", group.questions),
     dependsOnBlock(review, group.dependsOn),
     hunkRefsBlock,
+    listBlock("Renamed or copied files:", renames),
     staleWarning,
   ]);
 }
@@ -179,8 +200,8 @@ export function pinBlock(
     `base (merge-base)  ${mergeBaseSha}`,
     `head               ${headSha}`,
     `Named refs at pin: ${baseRef} ... ${headRef}`,
-    "Read the diff:",
-    `git diff --find-renames ${mergeBaseSha} ${headSha}`,
+    "The whole diff:",
+    `git diff --find-renames --find-copies ${mergeBaseSha} ${headSha}`,
     commitsBlock,
   ]);
 }

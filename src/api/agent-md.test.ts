@@ -109,6 +109,18 @@ describe("agentMd", () => {
     assert.equal(prompt.includes("+++"), false);
   });
 
+  it("names both paths of each renamed file in the group, and of no other", () => {
+    const review = sampleReview();
+    review.files.push(
+      { path: "src/helpers.ts", oldPath: "src/util.ts", status: "renamed" },
+      { path: "src/b.ts", oldPath: "src/a.ts", status: "renamed" },
+    );
+    const prompt = agentMd(review, { kind: "agent-md", target: "group", group: "cookie" });
+    assert.ok(prompt !== null);
+    assert.match(prompt, /^Renamed or copied files:\n- src\/util\.ts -> src\/helpers\.ts$/m);
+    assert.ok(!prompt.includes("src/a.ts"));
+  });
+
   it("returns null for an unknown group", () => {
     assert.equal(
       agentMd(sampleReview(), { kind: "agent-md", target: "group", group: "missing" }),
@@ -141,6 +153,15 @@ describe("agentMd", () => {
     assert.match(prompt, /Repository: example/);
     assert.doesNotMatch(prompt, /^Origin:/m);
     assert.doesNotMatch(prompt, / {3}Origin:/);
+  });
+
+  it("gives the agent the URL of a cited source, and keeps a code example of a citation", () => {
+    const review = sampleReview();
+    review.document.summary = "Reads `[text](source:id)` links.";
+    const prompt = agentMd(review, { kind: "agent-md", target: "overview" });
+    assert.ok(prompt !== null);
+    assert.ok(prompt.includes("[#24](https://github.com/matemolnar8/comprehende/issues/24)"));
+    assert.ok(prompt.includes("`[text](source:id)`"));
   });
 });
 
