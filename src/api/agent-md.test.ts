@@ -109,6 +109,18 @@ describe("agentMd", () => {
     assert.equal(prompt.includes("+++"), false);
   });
 
+  it("names both paths of each renamed file in the group, and of no other", () => {
+    const review = sampleReview();
+    review.files.push(
+      { path: "src/helpers.ts", oldPath: "src/util.ts", status: "renamed" },
+      { path: "src/b.ts", oldPath: "src/a.ts", status: "renamed" },
+    );
+    const prompt = agentMd(review, { kind: "agent-md", target: "group", group: "cookie" });
+    assert.ok(prompt !== null);
+    assert.match(prompt, /^Renamed or copied files:\n- src\/util\.ts -> src\/helpers\.ts$/m);
+    assert.ok(!prompt.includes("src/a.ts"));
+  });
+
   it("returns null for an unknown group", () => {
     assert.equal(
       agentMd(sampleReview(), { kind: "agent-md", target: "group", group: "missing" }),

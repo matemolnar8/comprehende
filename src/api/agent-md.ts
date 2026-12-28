@@ -72,7 +72,7 @@ function stepsBlock(review: ApiReview, kind: "overview" | "group"): string {
         "2. Load the hunks.",
         "   A hunk ref is a pointer into the live git diff at the pinned SHAs.",
         "   `<path>` and `<dir>/` name every change there. `<path>@<old>+<new>` names the hunk that starts at those base and head lines.",
-        `   For each hunk ref, run \`git diff --find-renames ${mergeBaseSha} ${headSha} -- <path>\`. For a renamed file, pass the old path too.`,
+        `   At the root of the repository, run \`git diff --find-renames --find-copies ${mergeBaseSha} ${headSha} -- <paths>\` once, with the path of every hunk ref and the old path of every renamed or copied file.`,
         "   Done when every hunk ref has a matching live hunk.",
       ];
 
@@ -85,8 +85,8 @@ function stepsBlock(review: ApiReview, kind: "overview" | "group"): string {
     `When no question follows this paste, explain this ${subject}.`,
     "",
     "1. Resolve the pinned SHAs.",
-    `   Run \`git rev-parse --verify ${mergeBaseSha}\` and \`git rev-parse --verify ${headSha}\` in this repository.`,
-    "   Done when both objects exist.",
+    `   Run \`git cat-file -t ${mergeBaseSha}\` and \`git cat-file -t ${headSha}\` in this repository.`,
+    "   Done when both print `commit`.",
     "",
     ...step2,
     "",
@@ -137,6 +137,10 @@ function groupAgentMd(review: ApiReview, groupId: string): string | null {
       ? "Hunk refs for this concern:\n(none)"
       : listBlock("Hunk refs for this concern:", docGroup.hunkRefs);
 
+  const renames = review.files.flatMap(({ oldPath, path }) =>
+    oldPath !== undefined && group.files.includes(path) ? [`${oldPath} -> ${path}`] : [],
+  );
+
   const staleWarning =
     group.staleCount > 0
       ? `Stale hunk refs in this concern: ${group.staleCount}. Live git wins. The pointer is flagged, not replaced.`
@@ -155,6 +159,7 @@ function groupAgentMd(review: ApiReview, groupId: string): string | null {
     listBlock("Questions:", group.questions),
     dependsOnBlock(review, group.dependsOn),
     hunkRefsBlock,
+    listBlock("Renamed or copied files:", renames),
     staleWarning,
   ]);
 }
@@ -179,8 +184,8 @@ export function pinBlock(
     `base (merge-base)  ${mergeBaseSha}`,
     `head               ${headSha}`,
     `Named refs at pin: ${baseRef} ... ${headRef}`,
-    "Read the diff:",
-    `git diff --find-renames ${mergeBaseSha} ${headSha}`,
+    "The whole diff:",
+    `git diff --find-renames --find-copies ${mergeBaseSha} ${headSha}`,
     commitsBlock,
   ]);
 }
