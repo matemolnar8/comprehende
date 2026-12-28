@@ -297,8 +297,8 @@ async function run(): Promise<void> {
   );
   assert.equal(
     packedAssets.filter((file) => /^wasm-[A-Za-z0-9_-]+\.js$/.test(file)).length,
-    1,
-    "prebuilt UI must deduplicate the Oniguruma wasm chunk to a single file",
+    0,
+    "prebuilt UI must leave out the Oniguruma wasm chunk",
   );
   const packedChunks = await readChunks(join(packedUi, "shiki-langs.json"));
   assert.ok(packedChunks.length > 20, "prebuilt UI must keep every highlighter chunk");
