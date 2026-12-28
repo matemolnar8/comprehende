@@ -12,6 +12,7 @@ import {
   renderResource,
   resourceBlobSpec,
   snapshotJson,
+  type FullReviewContext,
   type RenderCache,
   type ReviewContext,
   type Snapshot,
@@ -21,7 +22,7 @@ import { highlightPathsFromFiles, unusedHighlighterChunkPaths } from "./shiki-la
 import { unusedShikiThemeChunkPaths } from "./shiki-themes.ts";
 
 type ExportOptions = { cwd: string; dataPath: string; outDir: string; uiRoot?: string };
-type ExportResult = { outDir: string; apiFiles: string[]; ctx: ReviewContext };
+type ExportResult = { outDir: string; apiFiles: string[]; ctx: FullReviewContext };
 
 type ResourceEntry = { resource: ApiResource; rel: string };
 
@@ -97,7 +98,7 @@ export async function exportStaticSite(options: ExportOptions): Promise<ExportRe
     throw new Error(`refusing to write export inside the git work tree: ${outDir}`);
   }
 
-  const ctx: ReviewContext = { ...opened, repo: { ...opened.repo, root: null } };
+  const ctx: FullReviewContext = { ...opened, repo: { ...opened.repo, root: null } };
   const baseResources = listResources(ctx);
   const blobs = new Map<string, Buffer | undefined>();
   const cache: RenderCache = { blobs };
@@ -127,7 +128,7 @@ export async function exportStaticSite(options: ExportOptions): Promise<ExportRe
 }
 
 async function writeResources(
-  ctx: ReviewContext,
+  ctx: FullReviewContext,
   outDir: string,
   resources: readonly ResourceEntry[],
   cache: RenderCache,
