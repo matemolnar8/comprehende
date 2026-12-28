@@ -1,16 +1,85 @@
 #!/usr/bin/env node
 
 import assert from "node:assert/strict";
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
 import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
-import { existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { readPackageVersionFromDir } from "../src/package-root.ts";
 import { createExampleRepo } from "../src/test/example-repo.ts";
 
+const execFileAsync = promisify(execFile);
 const repoRoot = join(import.meta.dirname, "..");
 const roots: string[] = [];
+
+const BUILD_INPUT_FILES = [
+  "package.json",
+  "pnpm-lock.yaml",
+  "tsconfig.json",
+  "vite.config.ts",
+  "vite-shiki-langs.ts",
+  "vite-ui-assets.ts",
+] as const;
+
+function newestMtime(path: string): number {
+  const st = statSync(path, { throwIfNoEntry: false });
+  if (st === undefined) {
+    return 0;
+  }
+  if (!st.isDirectory()) {
+    return st.mtimeMs;
+  }
+  let max = 0;
+  for (const entry of readdirSync(path, { withFileTypes: true })) {
+    const child = join(path, entry.name);
+    if (entry.isDirectory()) {
+      max = Math.max(max, newestMtime(child));
+    } else if (entry.isFile()) {
+      max = Math.max(max, statSync(child).mtimeMs);
+    }
+  }
+  return max;
+}
+
+function buildIsFresh(): boolean {
+  let oldestOutput = Number.POSITIVE_INFINITY;
+  for (const rel of ["dist/ui/index.html", "dist/cli/main.js"]) {
+    const st = statSync(join(repoRoot, rel), { throwIfNoEntry: false });
+    if (st === undefined) {
+      return false;
+    }
+    oldestOutput = Math.min(oldestOutput, st.mtimeMs);
+  }
+  let newestInput = newestMtime(join(repoRoot, "src"));
+  for (const file of BUILD_INPUT_FILES) {
+    newestInput = Math.max(newestInput, newestMtime(join(repoRoot, file)));
+  }
+  return newestInput <= oldestOutput;
+}
+
+async function execCapture(
+  cmd: string,
+  args: readonly string[],
+  cwd?: string,
+): Promise<{ status: number; stdout: string; stderr: string }> {
+  try {
+    const { stdout, stderr } = await execFileAsync(cmd, args, {
+      cwd,
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+    });
+    return { status: 0, stdout, stderr };
+  } catch (error) {
+    if (error instanceof Error && "code" in error && typeof error.code === "number") {
+      const stdout = "stdout" in error && typeof error.stdout === "string" ? error.stdout : "";
+      const stderr = "stderr" in error && typeof error.stderr === "string" ? error.stderr : "";
+      return { status: error.code, stdout, stderr };
+    }
+    throw error;
+  }
+}
 
 try {
   await run();
@@ -21,18 +90,49 @@ try {
 }
 
 async function run(): Promise<void> {
-  const packDir = await mkdtemp(join(tmpdir(), "comprehende-pack-"));
-  roots.push(packDir);
-  execFileSync("pnpm", ["pack", "--pack-destination", packDir], {
-    cwd: repoRoot,
-    stdio: "inherit",
-  });
+  const [packDir, installDir, work, version] = await Promise.all([
+    mkdtemp(join(tmpdir(), "comprehende-pack-")),
+    mkdtemp(join(tmpdir(), "comprehende-install-")),
+    mkdtemp(join(tmpdir(), "comprehende-cwd-")),
+    readPackageVersionFromDir(repoRoot),
+  ]);
+  roots.push(packDir, installDir, work);
 
-  const version = await readPackageVersionFromDir(repoRoot);
+  const packArgs = buildIsFresh()
+    ? [
+        "--config.ignore-scripts=true",
+        "pack",
+        "--pack-gzip-level",
+        "1",
+        "--pack-destination",
+        packDir,
+      ]
+    : ["pack", "--pack-gzip-level", "1", "--pack-destination", packDir];
+
+  // Build the example fixture repo concurrently with packing and installing the tarball.
+  const repoPromise = createExampleRepo(work);
+  await Promise.all([
+    execFileAsync("pnpm", packArgs, { cwd: repoRoot, maxBuffer: 16 * 1024 * 1024 }),
+    writeFile(
+      join(installDir, "package.json"),
+      `${JSON.stringify({ name: "pack-smoke-consumer", private: true }, null, 2)}\n`,
+    ),
+  ]);
+
   const tarball = join(packDir, `comprehende-${version}.tgz`);
   assert.equal(existsSync(tarball), true, `expected ${tarball}`);
 
-  const listing = execFileSync("tar", ["-tzf", tarball], { encoding: "utf8" }).split("\n");
+  const [listingRes, pkgRes] = await Promise.all([
+    execFileAsync("tar", ["-tzf", tarball], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }),
+    execFileAsync("tar", ["-xOf", tarball, "package/package.json"], { encoding: "utf8" }),
+    execFileAsync(
+      "npm",
+      ["install", tarball, "--omit=dev", "--no-audit", "--no-fund", "--prefer-offline"],
+      { cwd: installDir, maxBuffer: 16 * 1024 * 1024 },
+    ),
+  ]);
+
+  const listing = listingRes.stdout.split("\n");
   for (const required of [
     "package/dist/cli/main.js",
     "package/dist/ui/index.html",
@@ -46,23 +146,13 @@ async function run(): Promise<void> {
     "tarball must not include skills-next",
   );
 
-  const packedPkg: unknown = JSON.parse(
-    execFileSync("tar", ["-xOf", tarball, "package/package.json"], { encoding: "utf8" }),
-  );
+  const packedPkg: unknown = JSON.parse(pkgRes.stdout);
   const packedDependencies: unknown = isRecord(packedPkg) ? packedPkg.dependencies : undefined;
   assert.deepEqual(
     Object.keys(packedDependencies ?? {}).sort(),
     ["culori", "zod"],
     "packed tarball may depend on culori and zod only",
   );
-
-  const installDir = await mkdtemp(join(tmpdir(), "comprehende-install-"));
-  roots.push(installDir);
-  await writeFile(
-    join(installDir, "package.json"),
-    `${JSON.stringify({ name: "pack-smoke-consumer", private: true }, null, 2)}\n`,
-  );
-  execFileSync("npm", ["install", tarball, "--omit=dev"], { cwd: installDir, stdio: "inherit" });
 
   const bin = join(installDir, "node_modules/.bin/comprehende");
   assert.equal(existsSync(bin), true, "installed package must expose the comprehende bin");
@@ -72,33 +162,30 @@ async function run(): Promise<void> {
     "npx install must not pull @pierre/diffs",
   );
 
-  const versionOut = execFileSync(bin, ["--version"], { encoding: "utf8" });
-  assert.equal(versionOut.trim(), version, `packed bin --version: ${JSON.stringify(versionOut)}`);
-
-  const work = await mkdtemp(join(tmpdir(), "comprehende-cwd-"));
-  roots.push(work);
-  const repo = await createExampleRepo(work);
+  const repo = await repoPromise;
   const dataPath = join(work, "review.json");
 
-  const helpOut = execFileSync(bin, ["--help"], { encoding: "utf8" });
-  assert.match(helpOut, /review\s+\[--base/);
-  assert.doesNotMatch(helpOut, /^\s+index\s/m);
-  const indexOut = spawnSync(bin, ["index", "--base", repo.base, "--head", repo.head], {
-    cwd: repo.root,
-    encoding: "utf8",
-  });
-  assert.equal(indexOut.status, 1, "packed bin must reject index");
-  assert.match(indexOut.stderr, /Unknown command: index/);
-
-  const reviewOut = execFileSync(
-    bin,
-    ["review", "--base", repo.base, "--head", repo.head, "--data", dataPath],
-    {
+  const [versionRes, helpRes, indexOut, reviewRes] = await Promise.all([
+    execFileAsync(bin, ["--version"], { encoding: "utf8" }),
+    execFileAsync(bin, ["--help"], { encoding: "utf8" }),
+    execCapture(bin, ["index", "--base", repo.base, "--head", repo.head], repo.root),
+    execFileAsync(bin, ["review", "--base", repo.base, "--head", repo.head, "--data", dataPath], {
       cwd: repo.root,
       encoding: "utf8",
-    },
+    }),
+  ]);
+
+  assert.equal(
+    versionRes.stdout.trim(),
+    version,
+    `packed bin --version: ${JSON.stringify(versionRes.stdout)}`,
   );
-  assert.equal(reviewOut.trim(), dataPath);
+  assert.match(helpRes.stdout, /review\s+\[--base/);
+  assert.doesNotMatch(helpRes.stdout, /^\s+index\s/m);
+  assert.equal(indexOut.status, 1, "packed bin must reject index");
+  assert.match(indexOut.stderr, /Unknown command: index/);
+  assert.equal(reviewRes.stdout.trim(), dataPath);
+
   const skeletonRaw: unknown = JSON.parse(await readFile(dataPath, "utf8"));
   assert.ok(isRecord(skeletonRaw), "review skeleton must be a JSON object");
   assert.equal(skeletonRaw.title, "Untitled");
@@ -115,13 +202,6 @@ async function run(): Promise<void> {
   if (typeof groupId !== "string") {
     throw new Error("review skeleton group is missing id");
   }
-
-  const draftValidate = spawnSync(bin, ["validate", "--data", dataPath], {
-    cwd: repo.root,
-    encoding: "utf8",
-  });
-  assert.equal(draftValidate.status, 1, "validate must reject an unfilled skeleton draft");
-  assert.match(draftValidate.stderr, /draft:/);
 
   const filledPath = join(work, "review-filled.json");
   await writeFile(
@@ -143,36 +223,43 @@ async function run(): Promise<void> {
       2,
     )}\n`,
   );
-  const validateOut = execFileSync(bin, ["validate", "--data", filledPath], {
-    cwd: repo.root,
-    encoding: "utf8",
-  });
-  assert.match(validateOut, /^ok\s/);
-
-  const child = spawn(bin, ["serve", "--data", dataPath, "--port", "0"], {
-    cwd: repo.root,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  try {
-    const url = await waitForLocalhost(child);
-    const health = await fetch(`${url}/api/health`);
-    assert.equal(health.status, 200);
-    const page = await fetch(url);
-    assert.equal(page.status, 200);
-    const html = await page.text();
-    assert.match(html, /<div id="root">/);
-  } finally {
-    child.kill("SIGTERM");
-    await waitForExit(child);
-  }
 
   const exportParent = await mkdtemp(join(tmpdir(), "comprehende-export-"));
   roots.push(exportParent);
   const outDir = join(exportParent, "site");
-  const exportOut = execFileSync(bin, ["export", "--data", dataPath, "--out", outDir], {
-    cwd: repo.root,
-    encoding: "utf8",
-  });
+
+  const runServeCheck = async (): Promise<void> => {
+    const child = spawn(bin, ["serve", "--data", dataPath, "--port", "0"], {
+      cwd: repo.root,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    try {
+      const url = await waitForLocalhost(child);
+      const [health, page] = await Promise.all([fetch(`${url}/api/health`), fetch(url)]);
+      assert.equal(health.status, 200);
+      assert.equal(page.status, 200);
+      const html = await page.text();
+      assert.match(html, /<div id="root">/);
+    } finally {
+      child.kill("SIGTERM");
+      await waitForExit(child);
+    }
+  };
+
+  const [draftValidate, validateRes, , exportRes] = await Promise.all([
+    execCapture(bin, ["validate", "--data", dataPath], repo.root),
+    execFileAsync(bin, ["validate", "--data", filledPath], { cwd: repo.root, encoding: "utf8" }),
+    runServeCheck(),
+    execFileAsync(bin, ["export", "--data", dataPath, "--out", outDir], {
+      cwd: repo.root,
+      encoding: "utf8",
+    }),
+  ]);
+
+  assert.equal(draftValidate.status, 1, "validate must reject an unfilled skeleton draft");
+  assert.match(draftValidate.stderr, /draft:/);
+  assert.match(validateRes.stdout, /^ok\s/);
+  const exportOut = exportRes.stdout;
   assert.equal(existsSync(join(outDir, "index.html")), true, "export must copy the UI");
   assert.equal(
     existsSync(join(outDir, "api/review.json")),
