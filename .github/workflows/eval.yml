@@ -129,7 +129,7 @@ jobs:
       # A failed eval ends the job before this step, unlike a run with no credential.
       - name: Mark these inputs green
         id: mark
-        if: steps.eval.outputs.measured != 'false'
+        if: steps.eval.outputs.measured != 'false' && needs.inputs.outputs.green != 'true'
         run: echo "${GITHUB_SHA}" > eval-green
       - name: Save the green mark
         if: steps.mark.outcome == 'success'

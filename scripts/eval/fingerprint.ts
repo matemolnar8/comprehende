@@ -9,6 +9,8 @@ import { join } from "node:path";
 import { git } from "../../src/git/exec.ts";
 import { applyCliPin } from "../../src/schema/cli-pin.ts";
 
+const SKILL = "skills-next/comprehende/SKILL.md";
+
 /** Broad on purpose: a file listed here by mistake costs one run, a missing one hides a regression. */
 const INPUTS = [
   "skills-next",
@@ -29,12 +31,12 @@ const INPUTS = [
   ":(exclude,glob)**/*.test.ts",
 ];
 
-/** The eval replaces the CLI pin with its own build, so a version bump changes nothing it measures. */
+/** The eval replaces the pins in SKILL.md with its own build, so a version bump changes nothing. */
 function withoutVersion(path: string, bytes: Buffer): string | Buffer {
   if (path === "package.json") {
     return bytes.toString("utf8").replace(/^ {2}"version": "[^"]*",$/m, "");
   }
-  return path.endsWith(".md") ? applyCliPin(bytes.toString("utf8"), "0.0.0") : bytes;
+  return path === SKILL ? applyCliPin(bytes.toString("utf8"), "0.0.0") : bytes;
 }
 
 export async function evalFingerprint(root: string): Promise<string> {
