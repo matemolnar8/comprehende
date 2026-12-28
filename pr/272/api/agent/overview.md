@@ -5,7 +5,7 @@ Answer questions about this git change.
 When no question follows this paste, explain this change.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify c0743b98623e30977ca9594aaffc918a803c2206` and `git rev-parse --verify b4a05e125412395e449c6bc16c1ba8870b57b1b7` in this repository.
+   Run `git rev-parse --verify 2d90517e0ff1c7c71c08c610c6c61d997102027b` and `git rev-parse --verify 2ee7f41c8bad29902f5ea86e8b6774d7977d11ef` in this repository.
    Done when both objects exist.
 
 2. Choose the relevant review concerns.
@@ -22,38 +22,41 @@ When no question follows this paste, explain this change.
 Repository: comprehende
 Origin: git@github.com:matemolnar8/comprehende.git
 
-base (merge-base)  c0743b98623e30977ca9594aaffc918a803c2206
+base (merge-base)  2d90517e0ff1c7c71c08c610c6c61d997102027b
 
-head               b4a05e125412395e449c6bc16c1ba8870b57b1b7
+head               2ee7f41c8bad29902f5ea86e8b6774d7977d11ef
 
 Named refs at pin: origin/main ... perf/parallel-check-changed
 
 Read the diff:
 
-git diff --find-renames c0743b98623e30977ca9594aaffc918a803c2206 b4a05e125412395e449c6bc16c1ba8870b57b1b7
+git diff --find-renames 2d90517e0ff1c7c71c08c610c6c61d997102027b 2ee7f41c8bad29902f5ea86e8b6774d7977d11ef
 
 Commits:
+- 2ee7f41c fix(check): route root docs to docs-claims and package.json to skill-structure
+- 905457bb fix(check): include skill-sync.test.ts when package.json changes
+- c0cf9740 Merge remote-tracking branch 'origin/main' into perf/parallel-check-changed
 - b4a05e12 perf(check): parallelize read-only steps and fix bare-filename grep fanout
 
 The title:
 
-Parallelize check:changed and fix bare-filename grep fanout
+Parallelize check:changed and avoid 34-file test fanout on root docs
 
 The why:
 
-Agent history showed 37.6–65.2 minutes waiting on pnpm check:changed, including 17s runs on single-line README.md edits.
+Agent history showed 37.6–65.2 minutes waiting on pnpm check:changed, including 9.4s runs on single-line README.md edits.
 
 The what (small):
 
-Runs independent read-only check:changed steps in parallel, skips unused typecheck/test steps, and stops bare root filenames like README.md from matching 34 unrelated test files.
+Overlaps independent read-only check:changed steps with ordered buffered output, skips unused typechecks, and routes root docs and package.json directly to their owning test suites.
 
 ## Review concerns
 
-### 01 Parallel read-only checks and tighter test selection (`check-changed-perf`)
+### 01 Parallel read-only checks and tighter root-file test routing (`check-changed-perf`)
 
-Buffers and overlaps read-only vp check, whole-project typecheck, and vp test related (running --fix first when mutating), skips empty test runs and non-TS/JSON typechecks, restricts grep needles to nested paths, and routes .md/.css/package.json edits directly to scripts/repo-hygiene.test.ts.
+Buffers and overlaps read-only vp check, whole-project typecheck, and vp test related (keeping --fix serial first), skips typecheck unless TS/JSON/pnpm-lock/pnpm-workspace files changed, restricts git grep to nested paths, and routes Markdown, CSS, and package.json directly to docs-claims, repo-hygiene, and skill-structure tests.
 
 Attention (contract):
-Bare root filenames without a slash (such as README.md) are no longer passed to git grep because they match synthetic temp repos in src/test/. Root .md, .css, and package.json changes instead trigger scripts/repo-hygiene.test.ts directly; a future test reading another bare root file would need to be wired explicitly.
+Bare root filenames without a slash (such as README.md or package.json) no longer go to git grep because they match synthetic temp repos in src/test/. Instead they route explicitly to docs-claims.test.ts, repo-hygiene.test.ts, and skill-structure.test.ts; a future test reading another bare root file must be added to extraRootTests.
 
 [groups/check-changed-perf.md](groups/check-changed-perf.md)
