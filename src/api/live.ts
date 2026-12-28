@@ -538,6 +538,15 @@ export function resourceBlobSpec(ctx: ReviewContext, resource: ApiResource): Blo
 const hunksByGroup = (coverage: ReviewCoverage) =>
   new Map(coverage.groups.map((entry) => [entry.group.id, entry.hunks]));
 
+/** Calls that overlap share one git read, because `readDiff` caches it. */
+export async function readPreviousDiff(
+  ctx: FullReviewContext,
+): Promise<readonly DiffFile[] | undefined> {
+  const { baseSha, headSha } = ctx.previous?.source ?? {};
+  if (!baseSha || !headSha) return undefined;
+  return readDiff(ctx.cwd, baseSha, headSha, { moved: false, generated: false });
+}
+
 async function renderReviewResource(
   ctx: FullReviewContext,
   review: ApiReview,
@@ -545,22 +554,17 @@ async function renderReviewResource(
   if (!ctx.previous) return { encoding: "json", body: review };
 
   let codeChanges: CodeChanges | undefined;
-  if (ctx.previous.source.baseSha && ctx.previous.source.headSha) {
-    try {
-      const previousFiles = await readDiff(
-        ctx.cwd,
-        ctx.previous.source.baseSha,
-        ctx.previous.source.headSha,
-        { moved: false, generated: false },
-      );
+  try {
+    const previousFiles = await readPreviousDiff(ctx);
+    if (previousFiles) {
       codeChanges = {
         delta: matchHunks(previousFiles, ctx.files),
         groups: hunksByGroup(ctx.coverage),
         previousGroups: hunksByGroup(joinCoverage(ctx.previous, flattenHunks(previousFiles))),
       };
-    } catch (error) {
-      if (!(error instanceof GitError)) throw error;
     }
+  } catch (error) {
+    if (!(error instanceof GitError)) throw error;
   }
 
   return {

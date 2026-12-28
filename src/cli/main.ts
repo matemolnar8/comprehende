@@ -7,7 +7,7 @@ import { join } from "node:path";
 import {
   openReview,
   pinReviewSource,
-  renderResource,
+  readPreviousDiff,
   reviewProblems,
   type FullReviewContext,
 } from "../api/live.ts";
@@ -155,11 +155,11 @@ export async function run(argv: string[], options?: RunOptions): Promise<number>
         }
         if (request.open) openUrl(url);
 
+        const stopped = waitForShutdown(running.server);
         // Starts the previous diff before the page asks; the page's request shares this read.
-        // The page repeats the call and reports any error, so this one stays silent.
-        if (ctx.previous) void renderResource(ctx, { kind: "review" }).catch(() => {});
-
-        await waitForShutdown(running.server);
+        // The page repeats a failed read and handles the error, so this one stays silent.
+        void readPreviousDiff(ctx).catch(() => {});
+        await stopped;
         return 0;
       }
 
