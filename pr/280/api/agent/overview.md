@@ -5,7 +5,7 @@ Answer questions about this git change.
 When no question follows this paste, explain this change.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify c0743b98623e30977ca9594aaffc918a803c2206` and `git rev-parse --verify 8b3aacad25052899ef8afc3eee6657a70693de65` in this repository.
+   Run `git rev-parse --verify 2d90517e0ff1c7c71c08c610c6c61d997102027b` and `git rev-parse --verify dc6f1aa446ac3a18cc7212302ec8b61c3e144e60` in this repository.
    Done when both objects exist.
 
 2. Choose the relevant review concerns.
@@ -22,18 +22,25 @@ When no question follows this paste, explain this change.
 Repository: comprehende
 Origin: git@github.com:matemolnar8/comprehende.git
 
-base (merge-base)  c0743b98623e30977ca9594aaffc918a803c2206
+base (merge-base)  2d90517e0ff1c7c71c08c610c6c61d997102027b
 
-head               8b3aacad25052899ef8afc3eee6657a70693de65
+head               dc6f1aa446ac3a18cc7212302ec8b61c3e144e60
 
 Named refs at pin: origin/main ... t3/eval-skip-proven-inputs
 
 Read the diff:
 
-git diff --find-renames c0743b98623e30977ca9594aaffc918a803c2206 8b3aacad25052899ef8afc3eee6657a70693de65
+git diff --find-renames 2d90517e0ff1c7c71c08c610c6c61d997102027b dc6f1aa446ac3a18cc7212302ec8b61c3e144e60
 
 Commits:
+- dc6f1aa4 fix(ci): leave only the SKILL.md pins out of the eval hash
+- f6140c41 fix(ci): keep a running eval when a later push skips the suite
+- 3cb2ed5a Merge remote-tracking branch 'origin/main' into t3/eval-skip-proven-inputs
 - 8b3aacad ci(eval): skip the paid suite when its inputs already have a green run
+
+Sources:
+- pr PR #280
+  https://github.com/matemolnar8/comprehende/pull/280
 
 The title:
 
@@ -47,7 +54,7 @@ A push to `main` skips the graded eval when a hash of its inputs already has a g
 
 ### 01 Hash of the eval inputs (`fingerprint`)
 
-`evalFingerprint` hashes every tracked file the eval depends on, with the package version and the CLI pins removed first.
+`evalFingerprint` hashes every tracked file the eval depends on, with the package version and the CLI pins in `SKILL.md` removed first.
 
 Attention (contract):
 `INPUTS` decides what counts as a change. `src/ui`, `src/test`, and `*.test.ts` are out, so an edit there keeps the hash and the next push skips the suite. A new input outside the listed paths would be missed until someone adds it.
@@ -56,7 +63,7 @@ Attention (contract):
 
 ### 02 Skip job in the eval workflow (`skip-job`)
 
-A new `inputs` job looks up the hash in the Actions cache, and `eval` runs only on a miss or a manual start. A passed eval saves the hash.
+A new `inputs` job looks up the hash in the Actions cache, and `eval` runs only on a miss or a manual start. A passed eval saves the hash. The concurrency group moves to the `eval` job, so a push that skips cancels nothing.
 
 Attention (tradeoff):
 A green run now proves its inputs until the cache entry goes, so a later push no longer gives a second sample of a flaky case. A failed or cancelled run saves nothing, and so does a run with no Muse credential.
