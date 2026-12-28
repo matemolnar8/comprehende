@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
-import { afterEach, describe, it } from "vite-plus/test";
+import { afterEach, describe, it, vi } from "vite-plus/test";
 import { copyText } from "./copy-text.ts";
 
 describe("copyText", () => {
   afterEach(() => {
-    Reflect.deleteProperty(globalThis, "navigator");
-    Reflect.deleteProperty(globalThis, "document");
+    vi.unstubAllGlobals();
   });
 
   it("writes through the clipboard API", async () => {
@@ -37,10 +36,7 @@ describe("copyText", () => {
 });
 
 function stubClipboard(writeText: (text: string) => Promise<void>): void {
-  Object.defineProperty(globalThis, "navigator", {
-    value: { clipboard: { writeText } },
-    configurable: true,
-  });
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
 }
 
 function stubFallback(ok: boolean): { value: string; copied: boolean } {
@@ -54,16 +50,13 @@ function stubFallback(ok: boolean): { value: string; copied: boolean } {
     },
     remove: () => undefined,
   };
-  Object.defineProperty(globalThis, "document", {
-    value: {
-      createElement: () => el,
-      body: { append: () => undefined },
-      execCommand: (command: string) => {
-        state.copied = command === "copy" && ok;
-        return ok;
-      },
+  vi.stubGlobal("document", {
+    createElement: () => el,
+    body: { append: () => undefined },
+    execCommand: (command: string) => {
+      state.copied = command === "copy" && ok;
+      return ok;
     },
-    configurable: true,
   });
   return state;
 }

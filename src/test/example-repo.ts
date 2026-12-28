@@ -1,4 +1,6 @@
-import { mkdir } from "node:fs/promises";
+import { rmSync } from "node:fs";
+import { cp, mkdir, mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { git } from "../git/exec.ts";
 import { commitRepo, initEmptyRepo, writeRepoFiles } from "./init-repo.ts";
@@ -31,7 +33,9 @@ const GUIDE_HEAD = `# Guide\n\nStart the app with \`start()\`.\n\n<details>\n<su
 
 export type ExampleRepo = { root: string; base: string; head: string };
 
-export async function createExampleRepo(root: string): Promise<ExampleRepo> {
+let templateRepo: Promise<ExampleRepo> | undefined;
+
+async function buildExampleRepo(root: string): Promise<ExampleRepo> {
   await initEmptyRepo(root);
 
   await writeRepoFiles(root, {
@@ -76,6 +80,30 @@ export async function createExampleRepo(root: string): Promise<ExampleRepo> {
   );
 
   return { root, base, head };
+}
+
+function getTemplateRepo(): Promise<ExampleRepo> {
+  if (templateRepo === undefined) {
+    templateRepo = (async () => {
+      const dir = await mkdtemp(join(tmpdir(), "comprehende-example-template-"));
+      process.once("exit", () => {
+        rmSync(dir, { recursive: true, force: true });
+      });
+      return buildExampleRepo(dir);
+    })();
+  }
+  return templateRepo;
+}
+
+/**
+ * Create a fresh, independent copy of the deterministic example git repo at `root`.
+ * Built once per worker process and copied on disk to avoid spawning 12 git subprocesses per test.
+ */
+export async function createExampleRepo(root: string): Promise<ExampleRepo> {
+  const template = await getTemplateRepo();
+  await mkdir(root, { recursive: true });
+  await cp(template.root, root, { recursive: true });
+  return { root, base: template.base, head: template.head };
 }
 
 function commitEnv(isoDate: string): NodeJS.ProcessEnv {

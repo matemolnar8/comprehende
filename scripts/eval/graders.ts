@@ -216,11 +216,13 @@ export async function runRubricGrader(opts: {
   rubric: Rubric;
   bullets: ClaimBullet[];
   packet: string;
+  runAgent?: typeof runMuseCodeAgent;
 }): Promise<RubricResult> {
   const prompt = rubricPrompt(opts);
+  const runAgent = opts.runAgent ?? runMuseCodeAgent;
   // A timeout throws. Turn it into an error status so the trial counts as lost.
   const runOnce = (text: string): Promise<AgentRunResult> =>
-    runMuseCodeAgent({
+    runAgent({
       cwd: opts.repoCwd,
       model: opts.model,
       prompt: text,

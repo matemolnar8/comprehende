@@ -40,6 +40,7 @@ export default defineConfig({
   test: {
     dir: repoRoot,
     include: [`${repoRoot}src/**/*.test.ts`, `${repoRoot}scripts/**/*.test.ts`],
+    isolate: false,
     // Fixture-heavy tests (example repos, static export) outlast the default 5s timeout.
     // Windows spawns each git process about 20 times slower, and these tests spawn hundreds.
     testTimeout: process.platform === "win32" ? 180000 : 30000,
