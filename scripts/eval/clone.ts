@@ -117,11 +117,12 @@ async function lockOwnerDead(lockDir: string): Promise<boolean> {
   }
 }
 
+async function hasCommit(bare: string, sha: string): Promise<boolean> {
+  return gitOk(bare, ["cat-file", "-e", `${sha}^{commit}`]);
+}
+
 async function fetchCaseRefs(bare: string, pr: number, base: string, head: string): Promise<void> {
-  const [hasHead, hasBase] = await Promise.all([
-    gitOk(bare, ["cat-file", "-e", `${head}^{commit}`]),
-    gitOk(bare, ["cat-file", "-e", `${base}^{commit}`]),
-  ]);
+  const [hasHead, hasBase] = await Promise.all([hasCommit(bare, head), hasCommit(bare, base)]);
   if (hasHead && hasBase) {
     return;
   }
@@ -138,17 +139,17 @@ async function fetchCaseRefs(bare: string, pr: number, base: string, head: strin
     ],
     { allowFail: true },
   );
-  if (!(await gitOk(bare, ["cat-file", "-e", `${head}^{commit}`]))) {
+  if (!(await hasCommit(bare, head))) {
     await git(bare, ["fetch", remote, head]);
   }
-  if (!(await gitOk(bare, ["cat-file", "-e", `${base}^{commit}`]))) {
+  if (!(await hasCommit(bare, base))) {
     await git(bare, ["fetch", remote, base]);
   }
   const missing = [];
-  if (!(await gitOk(bare, ["cat-file", "-e", `${head}^{commit}`]))) {
+  if (!(await hasCommit(bare, head))) {
     missing.push(`head ${head}`);
   }
-  if (!(await gitOk(bare, ["cat-file", "-e", `${base}^{commit}`]))) {
+  if (!(await hasCommit(bare, base))) {
     missing.push(`base ${base}`);
   }
   if (missing.length > 0) {

@@ -409,9 +409,9 @@ async function evalOneCase(opts: {
       }
       if (document !== undefined && result.infraStop === undefined && !isStopping()) {
         const doc = document;
-        const gradeTask = async (): Promise<void> => {
+        const gradeTask = async (): Promise<string | undefined> => {
           if (!opts.graders) {
-            return;
+            return undefined;
           }
           try {
             const ctx = await openReview(repoCwd, doc);
@@ -435,13 +435,14 @@ async function evalOneCase(opts: {
               }
               await writeFile(join(caseOut, "rubric.json"), `${JSON.stringify(rubric, null, 2)}\n`);
             }
+            return undefined;
           } catch (error) {
-            result.artifactError ??= error instanceof Error ? error.message : String(error);
+            return error instanceof Error ? error.message : String(error);
           }
         };
-        const exportTask = async (): Promise<void> => {
+        const exportTask = async (): Promise<string | undefined> => {
           if (opts.uiRoot === undefined) {
-            return;
+            return undefined;
           }
           try {
             const site = join(caseOut, "site");
@@ -452,11 +453,17 @@ async function evalOneCase(opts: {
               uiRoot: opts.uiRoot,
             });
             result.site = site;
+            return undefined;
           } catch (error) {
-            result.artifactError ??= error instanceof Error ? error.message : String(error);
+            return error instanceof Error ? error.message : String(error);
           }
         };
-        await Promise.all([gradeTask(), exportTask()]);
+        const errors = (await Promise.all([gradeTask(), exportTask()])).filter(
+          (msg): msg is string => msg !== undefined,
+        );
+        if (errors.length > 0) {
+          result.artifactError = errors.join("; ");
+        }
       }
     }
   } catch (error) {

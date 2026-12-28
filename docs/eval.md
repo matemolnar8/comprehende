@@ -26,8 +26,8 @@ One run of a skill does not measure it. The same skill scored `must` 30 and 39 i
 
 ## Run times
 
-- Smoke (`--tag smoke --no-graders`) runs 2 cases in parallel by default (`--jobs 2`) and takes about 2 minutes.
-- A graded case takes 3 to 10 minutes, and `vitadeck-144` about 13. The full graded suite takes about 85 minutes with `--jobs 1` and under an hour with the default `--jobs 2`. Before you add a case, drop one that checks the same thing, or the suite outgrows that hour.
+- Smoke (`--tag smoke --no-graders`) runs 2 cases in parallel by default (`--jobs 2`); with `--jobs 1` it takes about 4 minutes.
+- A graded case takes 3 to 10 minutes, and `vitadeck-144` about 13. The full graded suite takes about 85 minutes with `--jobs 1` and runs two cases at a time with the default `--jobs 2`. Before you add a case, drop one that checks the same thing, or the suite outgrows that hour.
 
 ## Long runs
 
