@@ -7,7 +7,7 @@
  * 3. The tests that import a changed module, plus the tests that reach a changed non-code file
  *    by naming it or its directory (a test that reads SKILL.md imports nothing from it).
  */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
@@ -27,14 +27,46 @@ function gitPaths(args: string[]): string[] {
   return git(args).split("\0").filter(Boolean);
 }
 
-function run(args: string[]): boolean {
+function vpArgs(args: string[]): { cmd: string; argv: string[]; shell: boolean } {
   const shell = process.platform === "win32";
   // With `shell`, Node joins the arguments unquoted, so cmd.exe would split a path with a space.
-  const result = spawnSync("vp", shell ? args.map((arg) => `"${arg}"`) : args, {
-    stdio: "inherit",
-    shell,
-  });
+  return { cmd: "vp", argv: shell ? args.map((arg) => `"${arg}"`) : args, shell };
+}
+
+function runSync(args: string[]): boolean {
+  const { cmd, argv, shell } = vpArgs(args);
+  const result = spawnSync(cmd, argv, { stdio: "inherit", shell });
   return result.status === 0;
+}
+
+type StepResult = { ok: boolean; chunks: { stream: "stdout" | "stderr"; data: Buffer }[] };
+
+function runBuffered(args: string[]): Promise<StepResult> {
+  const { cmd, argv, shell } = vpArgs(args);
+  return new Promise((done, reject) => {
+    const child = spawn(cmd, argv, { stdio: ["ignore", "pipe", "pipe"], shell });
+    const chunks: StepResult["chunks"] = [];
+    child.stdout.on("data", (data: Buffer) => chunks.push({ stream: "stdout", data }));
+    child.stderr.on("data", (data: Buffer) => chunks.push({ stream: "stderr", data }));
+    child.on("error", reject);
+    child.on("close", (code) => done({ ok: code === 0, chunks }));
+  });
+}
+
+async function runParallel(steps: readonly string[][]): Promise<boolean[]> {
+  if (steps.length === 0) {
+    return [];
+  }
+  if (steps.length === 1) {
+    return [runSync(steps[0]!)];
+  }
+  const results = await Promise.all(steps.map(runBuffered));
+  for (const result of results) {
+    for (const chunk of result.chunks) {
+      process[chunk.stream].write(chunk.data);
+    }
+  }
+  return results.map((result) => result.ok);
 }
 
 const mergeBase = git(["merge-base", BASE, "HEAD"]).trim();
@@ -48,17 +80,23 @@ const changed = [
 ];
 const files = changed.filter((file) => existsSync(file));
 const isCode = (file: string) => /\.(ts|tsx)$/.test(file);
+const affectsTypecheck = (file: string) => /\.(ts|tsx|mts|cts|json)$/.test(file);
 
 // Code can name a changed file by a directory above it, such as `skills-next/comprehende` for
-// SKILL.md. A one-word directory such as `docs` matches unrelated code, so it is left out.
+// SKILL.md. One-word directories (`docs`) and bare root filenames (`README.md`) collide with
+// synthetic temp repos in tests, so only nested paths go to grep.
 function nestedDirs(file: string): string[] {
   const dirs: string[] = [];
   for (let dir = dirname(file); dir.includes("/"); dir = dirname(dir)) dirs.push(dir);
   return dirs;
 }
-const needles = changed
-  .filter((file) => !isCode(file))
-  .flatMap((file) => [file, ...nestedDirs(file)]);
+const needles = [
+  ...new Set(
+    changed
+      .filter((file) => !isCode(file) && file.includes("/"))
+      .flatMap((file) => [file, ...nestedDirs(file)]),
+  ),
+];
 // A test can reach a file through a path helper, so search all code: a test file is related to
 // itself, and a helper brings in the tests that import it. Config files are left out, because
 // Vitest reruns the full suite when `related` gets a Vite config.
@@ -77,21 +115,47 @@ const naming =
         ":!*.config.ts",
       ]);
 
-const steps = [
-  ...(files.length > 0
-    ? [["check", "--no-error-on-unmatched-pattern", ...process.argv.slice(2), ...files]]
-    : []),
-  // The `typecheck` script in package.json.
-  ["check", "--no-fmt", "--no-lint"],
-  [
-    "test",
-    "related",
-    "--run",
-    "--passWithNoTests",
-    // Absolute paths: Vitest resolves relative ones against the UI root in vite.config.ts.
-    ...new Set([...files.filter(isCode), ...naming].map((file) => resolve(file))),
-  ],
+const repoHygiene = "scripts/repo-hygiene.test.ts";
+const needsHygiene =
+  existsSync(repoHygiene) &&
+  changed.some((file) => file === "package.json" || /\.(md|css)$/.test(file));
+
+const extraFlags = process.argv.slice(2);
+const mutatesFiles = extraFlags.some((flag) => flag === "--fix" || flag === "--fix-dangerously");
+const relatedTargets = [
+  ...new Set(
+    [...files.filter(isCode), ...naming, ...(needsHygiene ? [repoHygiene] : [])].map((file) =>
+      resolve(file),
+    ),
+  ),
 ];
-// Run every step so one report shows all failures.
-const passed = steps.map(run);
+
+const fileCheckStep =
+  files.length > 0
+    ? ["check", "--no-error-on-unmatched-pattern", ...extraFlags, ...files]
+    : undefined;
+// Whole-project typecheck (`pnpm typecheck`) only needs to run when a TS/JSON file changed,
+// or when nothing changed (e.g. running `pnpm check:changed` on a clean branch).
+const needsTypecheck = changed.length === 0 || changed.some(affectsTypecheck);
+const typecheckStep = needsTypecheck ? ["check", "--no-fmt", "--no-lint"] : undefined;
+const relatedTestStep =
+  relatedTargets.length > 0
+    ? ["test", "related", "--run", "--passWithNoTests", ...relatedTargets]
+    : undefined;
+
+const passed: boolean[] = [];
+// When mutating (`--fix`), finish formatting/fixing before type-checking and testing in parallel.
+// Read-only runs overlap all independent checks and flush output in step order.
+if (fileCheckStep !== undefined && mutatesFiles) {
+  passed.push(runSync(fileCheckStep));
+  const readOnly = [typecheckStep, relatedTestStep].filter(
+    (step): step is string[] => step !== undefined,
+  );
+  passed.push(...(await runParallel(readOnly)));
+} else {
+  const readOnly = [fileCheckStep, typecheckStep, relatedTestStep].filter(
+    (step): step is string[] => step !== undefined,
+  );
+  passed.push(...(await runParallel(readOnly)));
+}
 process.exitCode = passed.every(Boolean) ? 0 : 1;
