@@ -163,9 +163,9 @@ export async function publishPagesReview(opts: PublishPagesOpts): Promise<Publis
   const now = opts.now ?? new Date();
   const meta: PublishedMeta = { ...dest, publishedAt: now.toISOString() };
   const ctx = { ...opts, createIfMissing: true };
-  return withPagesWorktree(ctx, async (pagesDir, remoteUrl) => {
+  return withPagesWorktree(ctx, async (pagesDir, remoteUrl, identityEnv) => {
     const pages = requirePages(pagesDir);
-    const pushed = await applyAndPush(pages, ctx, publishMessage(dest), async () => {
+    const pushed = await applyAndPush(pages, ctx, identityEnv, publishMessage(dest), async () => {
       const folder = destDir(pages, dest);
       await rm(folder, { recursive: true, force: true });
       await mkdir(folder, { recursive: true });
@@ -289,7 +289,7 @@ export async function prunePagesReviews(opts: PrunePagesOpts): Promise<PagesResu
   }
   const now = opts.now ?? new Date();
   const ctx = { ...opts, createIfMissing: false };
-  return withPagesWorktree(ctx, async (pages) => {
+  return withPagesWorktree(ctx, async (pages, _remoteUrl, identityEnv) => {
     if (pages === undefined) {
       return { removed: [], pushed: false };
     }
@@ -297,6 +297,7 @@ export async function prunePagesReviews(opts: PrunePagesOpts): Promise<PagesResu
     const pushed = await applyAndPush(
       pages,
       ctx,
+      identityEnv,
       () => pruneMessage(removed),
       async () => {
         removed.length = 0;
@@ -340,12 +341,18 @@ async function initPagesBranch(opts: {
   branch?: string;
 }): Promise<PagesResult> {
   const ctx = { ...opts, createIfMissing: true };
-  return withPagesWorktree(ctx, async (pagesDir) => {
+  return withPagesWorktree(ctx, async (pagesDir, _remoteUrl, identityEnv) => {
     const pages = requirePages(pagesDir);
-    const pushed = await applyAndPush(pages, ctx, "Initialize GitHub Pages", async () => {
-      await writeScaffold(pages);
-      return [];
-    });
+    const pushed = await applyAndPush(
+      pages,
+      ctx,
+      identityEnv,
+      "Initialize GitHub Pages",
+      async () => {
+        await writeScaffold(pages);
+        return [];
+      },
+    );
     return { removed: [], pushed };
   });
 }
@@ -360,16 +367,18 @@ type PagesCtx = {
 
 async function withPagesWorktree<T>(
   opts: PagesCtx,
-  fn: (pages: string | undefined, remoteUrl: string) => Promise<T>,
+  fn: (pages: string | undefined, remoteUrl: string, identityEnv: NodeJS.ProcessEnv) => Promise<T>,
 ): Promise<T> {
   const repo = await gitRoot(opts.repo);
   const remote = opts.remote ?? "origin";
   const branch = opts.branch ?? PAGES_BRANCH;
   const remoteUrl = (await git(repo, ["remote", "get-url", remote])).trim();
-  await ensureGitIdentity(repo);
-  await git(repo, ["fetch", remote, `${branch}:refs/remotes/${remote}/${branch}`], {
-    allowFail: true,
-  });
+  const [identityEnv] = await Promise.all([
+    resolveGitIdentityEnv(repo),
+    git(repo, ["fetch", remote, `${branch}:refs/remotes/${remote}/${branch}`], {
+      allowFail: true,
+    }),
+  ]);
   await git(repo, ["worktree", "prune"]);
 
   const hasRemoteBranch = await gitOk(repo, [
@@ -378,7 +387,7 @@ async function withPagesWorktree<T>(
     `refs/remotes/${remote}/${branch}`,
   ]);
   if (!hasRemoteBranch && !opts.createIfMissing) {
-    return fn(undefined, remoteUrl);
+    return fn(undefined, remoteUrl, identityEnv);
   }
 
   const pages = await mkdtemp(join(tmpdir(), "comprehende-pages-"));
@@ -392,8 +401,7 @@ async function withPagesWorktree<T>(
     } else {
       await git(repo, ["worktree", "add", "--orphan", "-b", branch, pages]);
     }
-    await ensureGitIdentity(pages);
-    return await fn(pages, remoteUrl);
+    return await fn(pages, remoteUrl, identityEnv);
   } finally {
     await git(repo, ["worktree", "remove", "--force", pages], { allowFail: true });
     await git(repo, ["worktree", "prune"], { allowFail: true });
@@ -498,6 +506,7 @@ function matchesPrune(site: PublishedMeta, opts: PrunePagesOpts, now: Date): boo
 async function applyAndPush(
   pages: string,
   opts: PagesCtx,
+  identityEnv: NodeJS.ProcessEnv,
   message: string | (() => string),
   apply: () => Promise<readonly PagesDest[]>,
 ): Promise<boolean> {
@@ -526,7 +535,9 @@ async function applyAndPush(
     }
     const commitMessage = typeof message === "function" ? message() : message;
     // Not `git config`: a worktree shares the config of its repo, and publishes can run at once.
-    await git(pages, ["-c", "commit.gpgsign=false", "commit", "-m", commitMessage]);
+    await git(pages, ["-c", "commit.gpgsign=false", "commit", "-m", commitMessage], {
+      env: identityEnv,
+    });
     try {
       if (attempt === 0 && opts.beforePush !== undefined) {
         await opts.beforePush();
@@ -544,15 +555,19 @@ async function gitRoot(cwd: string): Promise<string> {
   return (await git(cwd, ["rev-parse", "--show-toplevel"])).trim();
 }
 
-async function ensureGitIdentity(cwd: string): Promise<void> {
-  const name = (await git(cwd, ["config", "--get", "user.name"], { allowFail: true })).trim();
-  const email = (await git(cwd, ["config", "--get", "user.email"], { allowFail: true })).trim();
-  if (name === "") {
-    await git(cwd, ["config", "user.name", "comprehende-pages"]);
-  }
-  if (email === "") {
-    await git(cwd, ["config", "user.email", "pages@comprehende.local"]);
-  }
+async function resolveGitIdentityEnv(cwd: string): Promise<NodeJS.ProcessEnv> {
+  const [name, email] = await Promise.all([
+    git(cwd, ["config", "--get", "user.name"], { allowFail: true }),
+    git(cwd, ["config", "--get", "user.email"], { allowFail: true }),
+  ]);
+  const resolvedName = name.trim() || "comprehende-pages";
+  const resolvedEmail = email.trim() || "pages@comprehende.local";
+  return {
+    GIT_AUTHOR_NAME: process.env.GIT_AUTHOR_NAME ?? resolvedName,
+    GIT_AUTHOR_EMAIL: process.env.GIT_AUTHOR_EMAIL ?? resolvedEmail,
+    GIT_COMMITTER_NAME: process.env.GIT_COMMITTER_NAME ?? resolvedName,
+    GIT_COMMITTER_EMAIL: process.env.GIT_COMMITTER_EMAIL ?? resolvedEmail,
+  };
 }
 
 function ageDays(publishedAt: string, now: Date): number {

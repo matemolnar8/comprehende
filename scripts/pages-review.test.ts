@@ -183,9 +183,10 @@ describe("pages-review publish and prune", () => {
     assert.equal(existsSync(join(pages, "site/pinned/index.html")), true);
   });
 
-  it("replaces an existing folder on republish", async () => {
+  it("replaces an existing folder on republish and removes stale v1 files", async () => {
     const ctx = await setupRemoteRepo();
     const first = await writeExport(ctx.root, "v1", "one");
+    await writeFile(join(first, "stale.txt"), "remove me\n");
     const second = await writeExport(ctx.root, "v2", "two");
     await publishPagesReview({ repo: ctx.repo, dir: first, dest: pr(4) });
     await publishPagesReview({ repo: ctx.repo, dir: second, dest: pr(4) });
@@ -193,7 +194,26 @@ describe("pages-review publish and prune", () => {
     await publishPagesReview({ repo: ctx.repo, dir: second, dest: named("demo") });
     const pages = await checkoutPages(ctx);
     assert.equal(await readFile(join(pages, "pr/4/index.html"), "utf8"), "<p>two</p>\n");
+    assert.equal(existsSync(join(pages, "pr/4/stale.txt")), false);
     assert.equal(await readFile(join(pages, "site/demo/index.html"), "utf8"), "<p>two</p>\n");
+    assert.equal(existsSync(join(pages, "site/demo/stale.txt")), false);
+  });
+
+  it("coexists with an already checked-out gh-pages worktree without mutating repo config", async () => {
+    const ctx = await setupRemoteRepo();
+    const site = await writeExport(ctx.root, "out", "real");
+    await publishPagesReview({ repo: ctx.repo, dir: site, dest: pr(21) });
+    await git(ctx.repo, ["fetch", "origin", "gh-pages:refs/heads/gh-pages"]);
+    const existingWorktree = join(ctx.root, "gh-pages-wt");
+    await git(ctx.repo, ["worktree", "add", existingWorktree, "gh-pages"]);
+    try {
+      await publishPagesReview({ repo: ctx.repo, dir: site, dest: pr(22) });
+    } finally {
+      await git(ctx.repo, ["worktree", "remove", "--force", existingWorktree]);
+    }
+    const pages = await checkoutPages(ctx);
+    assert.equal(existsSync(join(pages, "pr/21/index.html")), true);
+    assert.equal(existsSync(join(pages, "pr/22/index.html")), true);
   });
 
   it("prunes nothing when gh-pages is missing", async () => {
