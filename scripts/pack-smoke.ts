@@ -35,6 +35,9 @@ async function run(): Promise<void> {
   const listing = execFileSync("tar", ["-tzf", tarball], { encoding: "utf8" }).split("\n");
   for (const required of [
     "package/dist/cli/main.js",
+    "package/dist/licenses/culori/LICENSE",
+    "package/dist/licenses/culori/src/okhsl/LICENSE",
+    "package/dist/licenses/zod/LICENSE",
     "package/dist/ui/index.html",
     "package/skills/comprehende/SKILL.md",
   ]) {
@@ -50,11 +53,7 @@ async function run(): Promise<void> {
     execFileSync("tar", ["-xOf", tarball, "package/package.json"], { encoding: "utf8" }),
   );
   const packedDependencies: unknown = isRecord(packedPkg) ? packedPkg.dependencies : undefined;
-  assert.deepEqual(
-    Object.keys(packedDependencies ?? {}).sort(),
-    ["culori", "zod"],
-    "packed tarball may depend on culori and zod only",
-  );
+  assert.equal(packedDependencies, undefined, "packed tarball must not depend on other packages");
 
   const installDir = await mkdtemp(join(tmpdir(), "comprehende-install-"));
   roots.push(installDir);

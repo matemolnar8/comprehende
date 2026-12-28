@@ -9,6 +9,9 @@ const uiRoot = fileURLToPath(new URL("./src/ui", import.meta.url));
 // Test files live outside the UI build root, so test globs anchor at the repo root.
 const repoRoot = fileURLToPath(new URL("./", import.meta.url)).replaceAll("\\", "/");
 
+// Compiled into the CLI bundle, so an install has no dependencies to load.
+const bundledPackages = ["culori", "zod"];
+
 export default defineConfig({
   fmt: {
     // Generator-owned schema copies. Tests require byte equality with
@@ -53,6 +56,13 @@ export default defineConfig({
     outDir: `${repoRoot}dist`,
     fixedExtension: false,
     dts: false,
+    deps: { onlyBundle: bundledPackages },
+    // Their MIT notices must ship with the bundle. culori keeps a second one in src/okhsl.
+    copy: {
+      from: bundledPackages.map((name) => `node_modules/${name}/**/LICENSE`),
+      to: `${repoRoot}dist/licenses`,
+      flatten: false,
+    },
   },
   root: uiRoot,
   base: "./",
