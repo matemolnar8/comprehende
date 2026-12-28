@@ -5,7 +5,7 @@ Answer questions about this git change.
 When no question follows this paste, explain this change.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify c0743b98623e30977ca9594aaffc918a803c2206` and `git rev-parse --verify 61de01faa64eb017f3921ace14c2f8f95487bfa2` in this repository.
+   Run `git rev-parse --verify 2d90517e0ff1c7c71c08c610c6c61d997102027b` and `git rev-parse --verify 0fe143fec9d167723c8ce1d024c15432166a49f7` in this repository.
    Done when both objects exist.
 
 2. Choose the relevant review concerns.
@@ -22,18 +22,24 @@ When no question follows this paste, explain this change.
 Repository: comprehende
 Origin: git@github.com:matemolnar8/comprehende.git
 
-base (merge-base)  c0743b98623e30977ca9594aaffc918a803c2206
+base (merge-base)  2d90517e0ff1c7c71c08c610c6c61d997102027b
 
-head               61de01faa64eb017f3921ace14c2f8f95487bfa2
+head               0fe143fec9d167723c8ce1d024c15432166a49f7
 
 Named refs at pin: origin/main ... t3/eval-share-site-assets
 
 Read the diff:
 
-git diff --find-renames c0743b98623e30977ca9594aaffc918a803c2206 61de01faa64eb017f3921ace14c2f8f95487bfa2
+git diff --find-renames 2d90517e0ff1c7c71c08c610c6c61d997102027b 0fe143fec9d167723c8ce1d024c15432166a49f7
 
 Commits:
+- 0fe143fe fix(eval): keep a site whole when the disk has no hard links
+- d7b5c567 Merge remote-tracking branch 'origin/main' into t3/eval-share-site-assets
 - 61de01fa perf(eval): store the UI once per run, not once per case
+
+Sources:
+- pr PR #281
+  https://github.com/matemolnar8/comprehende/pull/281
 
 The title:
 
