@@ -76,17 +76,22 @@ type CodeChanges = {
   previousGroups: ReadonlyMap<string, readonly LiveHunk[]>;
 };
 
+/** The document joined with the live diff: all that a request for hunks or for one file needs. */
 export type ReviewContext = {
   cwd: string;
   document: ReviewDocument;
-  /** The review this one was refreshed from, when its file is still there. */
-  previous?: ReviewDocument;
-  repo: ApiReview["repo"];
   resolved: ApiReview["resolved"];
   files: readonly DiffFile[];
   coverage: ReviewCoverage;
-  staleCommentPins: StaleCommentPin[];
   mergeBaseSha: string;
+};
+
+/** Adds what only the review itself shows. Each of these costs git spawns or file reads. */
+export type FullReviewContext = ReviewContext & {
+  /** The review this one was refreshed from, when its file is still there. */
+  previous?: ReviewDocument;
+  repo: ApiReview["repo"];
+  staleCommentPins: StaleCommentPin[];
   commits: ApiReview["commits"];
   themes: LoadedTheme[];
 };
@@ -167,29 +172,15 @@ export async function pinReviewSource(
   return pinRange(cwd, document.source.baseRef, document.source.headRef);
 }
 
-/** Pass the path when there is a file: the `previous` review resolves next to it. */
-export async function openReview(
+async function openDiff(
   cwd: string,
-  data: string | ReviewDocument,
-  pin?: PinnedRange,
+  document: ReviewDocument,
+  range: PinnedRange,
 ): Promise<ReviewContext> {
-  const document = typeof data === "string" ? await loadDocument(data) : data;
-  const range = pin ?? (await pinRange(cwd, document.source.baseRef, document.source.headRef));
-
-  // Independent git reads run together: one git spawn costs about 100 ms on Windows.
-  const [{ files, coverage }, pins, commits, { repo, themes }, previous] = await Promise.all([
-    coverReview(cwd, document, range, { generated: true }),
-    staleCommentPins(cwd, document, range),
-    listCommits(cwd, range.baseSha, range.headSha),
-    loadRepoAndThemes(cwd),
-    loadPreviousDocument(data, document),
-  ]);
-
+  const { files, coverage } = await coverReview(cwd, document, range, { generated: true });
   return {
     cwd,
     document,
-    ...(previous ? { previous } : {}),
-    repo,
     resolved: {
       baseRef: document.source.baseRef,
       headRef: document.source.headRef,
@@ -198,8 +189,33 @@ export async function openReview(
     },
     files,
     coverage,
-    staleCommentPins: pins,
     mergeBaseSha: range.mergeBaseSha,
+  };
+}
+
+/** Pass the path when there is a file: the `previous` review resolves next to it. */
+export async function openReview(
+  cwd: string,
+  data: string | ReviewDocument,
+  pin?: PinnedRange,
+): Promise<FullReviewContext> {
+  const document = typeof data === "string" ? await loadDocument(data) : data;
+  const range = pin ?? (await pinRange(cwd, document.source.baseRef, document.source.headRef));
+
+  // Independent git reads run together: one git spawn costs about 100 ms on Windows.
+  const [diff, pins, commits, { repo, themes }, previous] = await Promise.all([
+    openDiff(cwd, document, range),
+    staleCommentPins(cwd, document, range),
+    listCommits(cwd, range.baseSha, range.headSha),
+    loadRepoAndThemes(cwd),
+    loadPreviousDocument(data, document),
+  ]);
+
+  return {
+    ...diff,
+    ...(previous ? { previous } : {}),
+    repo,
+    staleCommentPins: pins,
     commits,
     themes,
   };
@@ -267,7 +283,7 @@ function serializeReviewGroup(
   };
 }
 
-export function reviewPayload(ctx: ReviewContext): ApiReview {
+export function reviewPayload(ctx: FullReviewContext): ApiReview {
   const {
     document,
     repo,
@@ -320,7 +336,7 @@ export function reviewPayload(ctx: ReviewContext): ApiReview {
   };
 }
 
-export function reviewProblems(ctx: ReviewContext): string[] {
+export function reviewProblems(ctx: FullReviewContext): string[] {
   return [
     ...coverageErrors(ctx.coverage),
     ...sourceCitationErrors(ctx.document),
@@ -533,7 +549,10 @@ export function resourceBlobSpec(ctx: ReviewContext, resource: ApiResource): Blo
 const hunksByGroup = (coverage: ReviewCoverage) =>
   new Map(coverage.groups.map((entry) => [entry.group.id, entry.hunks]));
 
-async function renderReviewResource(ctx: ReviewContext, review: ApiReview): Promise<JsonSnapshot> {
+async function renderReviewResource(
+  ctx: FullReviewContext,
+  review: ApiReview,
+): Promise<JsonSnapshot> {
   if (!ctx.previous) return { encoding: "json", body: review };
 
   let codeChanges: CodeChanges | undefined;
@@ -543,6 +562,7 @@ async function renderReviewResource(ctx: ReviewContext, review: ApiReview): Prom
         ctx.cwd,
         ctx.previous.source.baseSha,
         ctx.previous.source.headSha,
+        { moved: false, generated: false },
       );
       codeChanges = {
         delta: matchHunks(previousFiles, ctx.files),
@@ -584,8 +604,10 @@ async function renderPatchResource(ctx: ReviewContext, path: string): Promise<Js
   return { encoding: "json", body: serializeGroupFile(liveFile, liveFile.hunks, false) };
 }
 
+type DiffResource = Exclude<ApiResource, { kind: "review" | "agent-md" }>;
+
 export async function renderResource(
-  ctx: ReviewContext,
+  ctx: FullReviewContext,
   resource: ApiResource,
   cache?: RenderCache,
 ): Promise<Snapshot> {
@@ -612,6 +634,17 @@ export async function renderResource(
       };
     }
 
+    default:
+      return renderDiffResource(ctx, resource, cache);
+  }
+}
+
+async function renderDiffResource(
+  ctx: ReviewContext,
+  resource: DiffResource,
+  cache?: RenderCache,
+): Promise<Snapshot> {
+  switch (resource.kind) {
     case "hunks":
       return { encoding: "json", body: hunksPayload(ctx, resource.group) };
 
@@ -630,6 +663,19 @@ export async function renderResource(
     case "patch":
       return renderPatchResource(ctx, resource.path);
   }
+}
+
+/** Reads the document from disk on each call, so an edited review shows on reload. */
+export async function renderPinned(
+  cwd: string,
+  dataPath: string,
+  pin: PinnedRange,
+  resource: ApiResource,
+): Promise<Snapshot> {
+  if (resource.kind === "review" || resource.kind === "agent-md") {
+    return renderResource(await openReview(cwd, dataPath, pin), resource);
+  }
+  return renderDiffResource(await openDiff(cwd, await loadDocument(dataPath), pin), resource);
 }
 
 function shouldExportBlame(file: DiffFile, digestByPath: ReadonlyMap<string, DigestFile>): boolean {
