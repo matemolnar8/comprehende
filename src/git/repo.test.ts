@@ -75,15 +75,18 @@ describe("readRepoIdentity", () => {
 
 describe("workTreeRoot", () => {
   // Windows drops a trailing space from a folder name.
-  it.skipIf(process.platform === "win32")("keeps a trailing space in the folder name", async () => {
-    const temp = await realpath(await mkdtemp(join(tmpdir(), "comprehende-root-")));
-    roots.push(temp);
-    const root = join(temp, "repo ");
-    const subfolder = join(root, "src");
-    await mkdir(subfolder, { recursive: true });
-    await git(root, ["init"]);
-    assert.equal(await workTreeRoot(subfolder), root);
-  });
+  it.skipIf(process.platform === "win32")(
+    "keeps a trailing space and a non-ASCII letter in the folder name",
+    async () => {
+      const temp = await realpath(await mkdtemp(join(tmpdir(), "comprehende-root-")));
+      roots.push(temp);
+      const root = join(temp, "repó ");
+      const subfolder = join(root, "src");
+      await mkdir(subfolder, { recursive: true });
+      await git(root, ["init"]);
+      assert.equal(await workTreeRoot(subfolder), root);
+    },
+  );
 
   it("rejects a git dir outside its work tree, as a submodule has", async () => {
     const temp = await mkdtemp(join(tmpdir(), "comprehende-git-dir-"));
