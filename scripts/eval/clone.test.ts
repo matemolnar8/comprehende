@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, onTestFinished } from "vite-plus/test";
-import { git } from "../../src/git/exec.ts";
+import { git, gitOk } from "../../src/git/exec.ts";
 import { initEmptyRepo } from "../../src/test/init-repo.ts";
 import { cloneCaseBundle, cloneCaseFromCache, withLock, writeCaseBundle } from "./clone.ts";
 import { tempRoots } from "../../src/test/temp-roots.ts";
@@ -100,6 +101,45 @@ describe("clone cache", () => {
       );
     }
     assert.deepEqual(await readdir(cacheDir), ["o-r.git"]);
+
+    // Subsequent runs with cached base and head skip fetching from the remote entirely.
+    const cachedBare = join(cacheDir, "o-r.git");
+    const after = await commit(src, "after.txt", "after");
+    await git(src, ["update-ref", "refs/pull/1/head", after]);
+    await git(src, ["update-ref", "refs/heads/main", after]);
+    await git(src, ["update-ref", "refs/heads/master", after]);
+    await rm(join(cachedBare, "FETCH_HEAD"), { force: true });
+
+    const warmDest = join(root, "run-warm.git");
+    await cloneCaseFromCache({
+      cacheDir,
+      repoUrl: "https://github.com/o/r.git",
+      pr: 1,
+      base,
+      head,
+      dest: warmDest,
+    });
+    assert.equal((await git(warmDest, ["rev-parse", "refs/eval/head"])).trim(), head);
+    assert.equal((await git(warmDest, ["rev-parse", "refs/eval/base"])).trim(), base);
+    assert.equal(
+      await gitOk(cachedBare, ["cat-file", "-e", `${after}^{commit}`]),
+      false,
+      "warm cache should not fetch new commits from remote",
+    );
+    assert.equal(existsSync(join(cachedBare, "FETCH_HEAD")), false);
+
+    // When one commit is missing from the cache, fetchCaseRefs falls through and fetches it.
+    const missDest = join(root, "run-miss.git");
+    await cloneCaseFromCache({
+      cacheDir,
+      repoUrl: "https://github.com/o/r.git",
+      pr: 1,
+      base,
+      head: after,
+      dest: missDest,
+    });
+    assert.equal((await git(missDest, ["rev-parse", "refs/eval/head"])).trim(), after);
+    assert.equal(await gitOk(cachedBare, ["cat-file", "-e", `${after}^{commit}`]), true);
   });
 
   it("takes over a lock whose owner died", async () => {

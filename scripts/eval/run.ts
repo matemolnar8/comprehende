@@ -407,12 +407,16 @@ async function evalOneCase(opts: {
         result.validateError ??= error instanceof Error ? error.message : String(error);
       }
       if (document !== undefined && result.infraStop === undefined && !isStopping()) {
-        if (opts.graders) {
+        const doc = document;
+        const gradeTask = async (): Promise<string | undefined> => {
+          if (!opts.graders) {
+            return undefined;
+          }
           try {
-            const ctx = await openReview(repoCwd, document);
+            const ctx = await openReview(repoCwd, doc);
             const packetPath = join(caseOut, "packet.md");
             const packet = await writeGradingPacket(ctx, frozen, packetPath);
-            const bullets = claimBullets(document);
+            const bullets = claimBullets(doc);
             const rubricSize =
               opts.rubric.must.length + opts.rubric.good.length + opts.rubric.mustNot.length;
             if (rubricSize + bullets.length > 0) {
@@ -430,11 +434,15 @@ async function evalOneCase(opts: {
               }
               await writeFile(join(caseOut, "rubric.json"), `${JSON.stringify(rubric, null, 2)}\n`);
             }
+            return undefined;
           } catch (error) {
-            result.artifactError = error instanceof Error ? error.message : String(error);
+            return error instanceof Error ? error.message : String(error);
           }
-        }
-        if (opts.uiRoot !== undefined && result.artifactError === undefined) {
+        };
+        const exportTask = async (): Promise<string | undefined> => {
+          if (opts.uiRoot === undefined) {
+            return undefined;
+          }
           try {
             const site = join(caseOut, "site");
             await exportStaticSite({
@@ -444,9 +452,16 @@ async function evalOneCase(opts: {
               uiRoot: opts.uiRoot,
             });
             result.site = site;
+            return undefined;
           } catch (error) {
-            result.artifactError = error instanceof Error ? error.message : String(error);
+            return error instanceof Error ? error.message : String(error);
           }
+        };
+        const errors = (await Promise.all([gradeTask(), exportTask()])).filter(
+          (msg): msg is string => msg !== undefined,
+        );
+        if (errors.length > 0) {
+          result.artifactError = errors.join("; ");
         }
       }
     }

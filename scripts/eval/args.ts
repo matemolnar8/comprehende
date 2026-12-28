@@ -11,7 +11,7 @@ Options:
   --case <id>             Run this case (repeatable)
   --tag <tag>             Run cases with this tag
   --repeat <n>            Run each case n times and print a pass count per case
-  --jobs <n>              Run n cases at a time. Default 1
+  --jobs <n>              Run n cases at a time. Default 2
   --skill <dir>           Use this skill folder in place of skills-next/comprehende
   --keep                  Keep each case's clone so you can resume the producer session
   --baseline <dir>        Print deltas against a previous eval/runs/<stamp>
@@ -84,7 +84,7 @@ export function parseEvalArgv(argv: string[]): EvalRunRequest {
     let graders = true;
     let rescore: string | undefined;
     let repeat = 1;
-    let jobs = 1;
+    let jobs = 2;
     let skill: string | undefined;
     let keep = false;
     for (let i = 0; i < args.length; i += 1) {
