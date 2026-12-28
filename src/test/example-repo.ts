@@ -31,6 +31,8 @@ export const IMAGE_HEAD_RGB = [61, 79, 216] as const satisfies Rgb;
 /** A Markdown file whose change adds HTML and two images: one this change adds pixels to, one it leaves alone. */
 const GUIDE_HEAD = `# Guide\n\nStart the app with \`start()\`.\n\n<details>\n<summary>Why beta</summary>\n\nThe ticket asks for the **beta** name.\n\n</details>\n\n![Taller shot](../images/taller.png)\n\n![Architecture](../images/arch.png)\n`;
 
+export const EXAMPLE_TEMPLATE_PARENT_ENV = "COMPREHENDE_EXAMPLE_TEMPLATE_PARENT";
+
 export type ExampleRepo = { root: string; base: string; head: string };
 
 let templateRepo: Promise<ExampleRepo> | undefined;
@@ -85,11 +87,31 @@ async function buildExampleRepo(root: string): Promise<ExampleRepo> {
 function getTemplateRepo(): Promise<ExampleRepo> {
   if (templateRepo === undefined) {
     templateRepo = (async () => {
-      const dir = await mkdtemp(join(tmpdir(), "comprehende-example-template-"));
-      process.once("exit", () => {
-        rmSync(dir, { recursive: true, force: true });
-      });
-      return buildExampleRepo(dir);
+      const managedParent = process.env[EXAMPLE_TEMPLATE_PARENT_ENV];
+      const dir =
+        managedParent !== undefined
+          ? await mkdtemp(join(managedParent, "worker-"))
+          : await mkdtemp(join(tmpdir(), "comprehende-example-template-"));
+      try {
+        const built = await buildExampleRepo(dir);
+        if (managedParent === undefined) {
+          process.once("exit", () => {
+            try {
+              rmSync(dir, { recursive: true, force: true });
+            } catch {
+              // Best-effort cleanup for standalone script callers on exit.
+            }
+          });
+        }
+        return built;
+      } catch (error) {
+        try {
+          rmSync(dir, { recursive: true, force: true });
+        } catch {
+          // Preserve the build failure.
+        }
+        throw error;
+      }
     })().catch((error: unknown) => {
       templateRepo = undefined;
       throw error;
@@ -99,8 +121,8 @@ function getTemplateRepo(): Promise<ExampleRepo> {
 }
 
 /**
- * Create a fresh, independent copy of the deterministic example git repo at `root`.
- * Built once per worker process and copied on disk to avoid spawning 12 git subprocesses per test.
+ * Create a fresh, independent copy of the deterministic example git repo in an empty `root`.
+ * Built once per worker process and copied on disk to avoid spawning git subprocesses per test.
  */
 export async function createExampleRepo(root: string): Promise<ExampleRepo> {
   const template = await getTemplateRepo();
