@@ -5,7 +5,7 @@ Answer questions about this git change.
 When no question follows this paste, explain this change.
 
 1. Resolve the pinned SHAs.
-   Run `git rev-parse --verify c0743b98623e30977ca9594aaffc918a803c2206` and `git rev-parse --verify 78c8f17cc7d911f76ef6b107b1019690c49468fb` in this repository.
+   Run `git rev-parse --verify 2d90517e0ff1c7c71c08c610c6c61d997102027b` and `git rev-parse --verify b679faee7f31736617db46cd022979deb11930cf` in this repository.
    Done when both objects exist.
 
 2. Choose the relevant review concerns.
@@ -22,18 +22,24 @@ When no question follows this paste, explain this change.
 Repository: comprehende
 Origin: git@github.com:matemolnar8/comprehende.git
 
-base (merge-base)  c0743b98623e30977ca9594aaffc918a803c2206
+base (merge-base)  2d90517e0ff1c7c71c08c610c6c61d997102027b
 
-head               78c8f17cc7d911f76ef6b107b1019690c49468fb
+head               b679faee7f31736617db46cd022979deb11930cf
 
 Named refs at pin: origin/main ... t3/eval-more-jobs
 
 Read the diff:
 
-git diff --find-renames c0743b98623e30977ca9594aaffc918a803c2206 78c8f17cc7d911f76ef6b107b1019690c49468fb
+git diff --find-renames 2d90517e0ff1c7c71c08c610c6c61d997102027b b679faee7f31736617db46cd022979deb11930cf
 
 Commits:
+- b679faee docs(eval): state the rate limit result as an observation
+- 1bc016f7 Merge remote-tracking branch 'origin/main' into t3/eval-more-jobs
 - 78c8f17c ci(eval): run 4 cases at once, for about 40% less runner time
+
+Sources:
+- pr PR #276
+  https://github.com/matemolnar8/comprehende/pull/276
 
 The title:
 

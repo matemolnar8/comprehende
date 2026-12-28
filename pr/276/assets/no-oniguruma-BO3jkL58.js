@@ -1,0 +1,1 @@
+function e(){throw Error(`The build leaves out the Oniguruma engine. Use the "shiki-js" highlighter.`)}export{e as default};
