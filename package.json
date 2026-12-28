@@ -32,11 +32,10 @@
     "provenance": true
   },
   "scripts": {
-    "build": "vp pack && vp build",
-    "prepack": "pnpm run build",
+    "build": "vp run build:dist",
+    "prepack": "vp run build:dist",
     "dev": "vpx src/cli/main.ts",
     "typecheck": "vp check --no-fmt --no-lint",
-    "check:changed": "vpx scripts/check-changed.ts",
     "test": "vp test run",
     "test:ui": "playwright test",
     "eval": "pnpm build && vpx scripts/eval/run.ts",
