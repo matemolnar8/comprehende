@@ -64,14 +64,14 @@ function gitFailure(args: string[], error: unknown): GitError & { stdout: string
 export async function git(
   cwd: string,
   args: string[],
-  options?: { allowFail?: boolean; env?: NodeJS.ProcessEnv },
+  options?: { allowFail?: boolean; env?: NodeJS.ProcessEnv; maxBuffer?: number },
 ): Promise<string> {
   try {
     const { stdout } = await execFileAsync("git", ["-c", "core.quotepath=false", ...args], {
       cwd,
       env: { ...gitEnv(), ...options?.env, GIT_TERMINAL_PROMPT: "0" },
       encoding: "utf8",
-      maxBuffer: MAX_BUFFER,
+      maxBuffer: options?.maxBuffer ?? MAX_BUFFER,
     });
     return stdout;
   } catch (error) {

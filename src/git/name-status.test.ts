@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
-import { parseNameStatus, parseNumstat } from "./diff.ts";
+import { parseNameStatus } from "./diff.ts";
 
 describe("parseNameStatus", () => {
   it("reads git --name-status -z including renames", () => {
@@ -23,31 +23,5 @@ describe("parseNameStatus", () => {
         copy: true,
       },
     ]);
-  });
-});
-
-describe("parseNumstat", () => {
-  it("reads git --numstat -z including renames", () => {
-    const stdout = [
-      "1\t0\tnew.txt",
-      "1\t1\tpackage-lock.json",
-      "0\t0\t",
-      "old.txt",
-      "renamed.txt",
-      "",
-    ].join("\0");
-    const stats = parseNumstat(stdout);
-    assert.deepEqual(stats.get("new.txt"), { path: "new.txt", added: 1, removed: 0 });
-    assert.deepEqual(stats.get("package-lock.json"), {
-      path: "package-lock.json",
-      added: 1,
-      removed: 1,
-    });
-    assert.deepEqual(stats.get("renamed.txt"), {
-      path: "renamed.txt",
-      oldPath: "old.txt",
-      added: 0,
-      removed: 0,
-    });
   });
 });

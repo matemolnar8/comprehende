@@ -1,4 +1,5 @@
 import { isImagePath } from "../schema/image.ts";
+import { lineDelta } from "../schema/hunk-meta.ts";
 import { isLockfilePath } from "../schema/lockfile.ts";
 import type {
   DiffFile,
@@ -10,7 +11,7 @@ import type {
   ReviewSource,
 } from "../schema/types.ts";
 import { generatedPaths } from "./blob.ts";
-import { git } from "./exec.ts";
+import { git, MAX_BUFFER } from "./exec.ts";
 import { markMovedLines } from "./moved.ts";
 import { assertSafePath, rangeLabel, resolveCommitPair } from "./repo.ts";
 
@@ -25,6 +26,9 @@ const DIFF_ARGS = [
   "--no-ext-diff",
   "--end-of-options",
 ];
+
+/** The whole range comes in one read, so a huge lockfile must not use up the room for the code. */
+const RANGE_MAX_BUFFER = 4 * MAX_BUFFER;
 
 const C_ESCAPES: Record<string, number> = {
   a: 7,
@@ -53,13 +57,6 @@ type NameStatusEntry = {
   similarity?: number;
   /** True when the status letter is `C` (copy), not `R` (rename). */
   copy?: boolean;
-};
-
-type NumstatEntry = {
-  path: string;
-  oldPath?: string;
-  added: number | null;
-  removed: number | null;
 };
 
 /**
@@ -139,33 +136,6 @@ export function parseNameStatus(stdout: string): NameStatusEntry[] {
   return entries;
 }
 
-/** Git `--numstat -z`: `added\tdeleted\tpath\0`, or `added\tdeleted\t\0old\0new\0` for a rename. */
-export function parseNumstat(stdout: string): Map<string, NumstatEntry> {
-  const parts = stdout.split("\0");
-  const stats = new Map<string, NumstatEntry>();
-
-  for (let i = 0; i < parts.length;) {
-    const field = parts[i++];
-    if (!field) continue;
-
-    const match = /^(-|\d+)\t(-|\d+)\t(.*)$/.exec(field);
-    if (!match?.[1] || !match[2] || match[3] === undefined) break;
-
-    const added = match[1] === "-" ? null : Number(match[1]);
-    const removed = match[2] === "-" ? null : Number(match[2]);
-    if (match[3]) {
-      stats.set(match[3], { path: match[3], added, removed });
-    } else {
-      const oldPath = parts[i++];
-      const path = parts[i++];
-      if (!oldPath || !path) break;
-      stats.set(path, { path, oldPath, added, removed });
-    }
-  }
-
-  return stats;
-}
-
 export async function resolveSource(
   cwd: string,
   baseRef: string,
@@ -220,56 +190,15 @@ export function readDiff(
   return read;
 }
 
-function buildLockfileStub(entry: NameStatusEntry, stat: NumstatEntry | undefined): DiffFile {
-  const counts =
-    stat !== undefined && stat.added !== null && stat.removed !== null
-      ? { added: stat.added, removed: stat.removed }
-      : undefined;
+/** Line counts and no patch text. The UI loads the patch of one lockfile on request. */
+function lockfileStub(file: DiffFile): DiffFile {
   return {
-    path: entry.path,
-    ...(entry.oldPath ? { oldPath: entry.oldPath } : {}),
-    status: entry.status,
-    binary: counts === undefined,
-    image: false,
+    ...file,
     headerPatch: "",
     patch: "",
     hunks: [],
-    ...(entry.status === "renamed" && entry.oldPath
-      ? {
-          relocation: {
-            kind: entry.copy ? ("copy" as const) : ("rename" as const),
-            ...(entry.similarity !== undefined ? { similarity: entry.similarity } : {}),
-          },
-        }
-      : {}),
-    ...counts,
+    ...(file.binary ? {} : lineDelta(file.hunks.flatMap((hunk) => hunk.lines))),
   };
-}
-
-function mergeLockfileStubs(
-  entries: readonly NameStatusEntry[],
-  lockEntries: readonly NameStatusEntry[],
-  parsed: readonly DiffFile[],
-  numstatOut: string,
-): DiffFile[] {
-  const stats = parseNumstat(numstatOut);
-  const byPath = new Map(parsed.map((file) => [file.path, file]));
-  const stubs = new Map(
-    lockEntries.map((entry) => [entry.path, buildLockfileStub(entry, stats.get(entry.path))]),
-  );
-
-  const merged: DiffFile[] = [];
-  const seen = new Set<string>();
-  for (const entry of entries) {
-    const file = stubs.get(entry.path) ?? byPath.get(entry.path);
-    if (!file || seen.has(file.path)) continue;
-    seen.add(file.path);
-    merged.push(file);
-  }
-  for (const file of parsed) {
-    if (!seen.has(file.path)) merged.push(file);
-  }
-  return merged;
 }
 
 /** Every path whose content differs across the range. A rename gives both paths. */
@@ -309,47 +238,12 @@ async function readDiffAt(
   headRef: string,
   options: Required<ReadDiffOptions>,
 ): Promise<DiffFile[]> {
-  const range = `${baseRef}...${headRef}`;
-  const changed = await readChangedPaths(cwd, range);
-  if (changed.length === 0) return [];
-
-  const entries = changed.some(isLockfilePath) ? await readNameStatus(cwd, baseRef, headRef) : [];
-
-  const lockEntries = entries.filter((entry) => isLockfilePath(entry.path));
-  const excludes = [
-    ...new Set(
-      lockEntries.flatMap((entry) => [
-        `:(exclude)${entry.path}`,
-        ...(entry.oldPath ? [`:(exclude)${entry.oldPath}`] : []),
-      ]),
-    ),
-  ];
-
-  const diffArgs = [...DIFF_ARGS, range, ...(excludes.length > 0 ? ["--", ".", ...excludes] : [])];
-  const numstatPromise =
-    lockEntries.length > 0
-      ? git(cwd, [
-          "diff",
-          "--find-renames",
-          "--find-copies",
-          "--numstat",
-          "-z",
-          "--end-of-options",
-          range,
-          "--",
-          ...lockEntries.map((entry) => entry.path),
-        ])
-      : Promise.resolve("");
-
-  const [diffOutput, numstatOutput] = await Promise.all([git(cwd, diffArgs), numstatPromise]);
-  const parsed = classifyDiffFiles(parseUnifiedDiff(diffOutput)).filter(
-    (file) => !isLockfilePath(file.path),
+  const output = await git(cwd, [...DIFF_ARGS, `${baseRef}...${headRef}`], {
+    maxBuffer: RANGE_MAX_BUFFER,
+  });
+  const files = classifyDiffFiles(
+    parseUnifiedDiff(output).map((file) => (isLockfilePath(file.path) ? lockfileStub(file) : file)),
   );
-
-  const files =
-    lockEntries.length === 0
-      ? parsed
-      : mergeLockfileStubs(entries, lockEntries, parsed, numstatOutput);
 
   if (options.moved) markMovedLines(files);
 

@@ -1,13 +1,7 @@
 import assert from "node:assert/strict";
 import fc from "fast-check";
 import { describe, it } from "vite-plus/test";
-import {
-  filePatchFromGit,
-  parseUnifiedDiff,
-  parseNameStatus,
-  parseNumstat,
-  unquoteGitPath,
-} from "./diff.ts";
+import { filePatchFromGit, parseUnifiedDiff, parseNameStatus, unquoteGitPath } from "./diff.ts";
 
 const ESCAPE_BY_BYTE = new Map<number, string>([
   [0x07, "\\a"],
@@ -149,13 +143,11 @@ describe("git quote and diff parser properties", () => {
     );
   });
 
-  it("parseNameStatus and parseNumstat round-trip -z records with arbitrary paths", () => {
+  it("parseNameStatus round-trips -z records with arbitrary paths", () => {
     const entryArb = fc.oneof(
       fc.record({
         code: fc.constantFrom("A", "M", "D"),
         path: gitPathArb,
-        added: fc.option(fc.integer({ min: 0, max: 5000 }), { nil: null }),
-        removed: fc.option(fc.integer({ min: 0, max: 5000 }), { nil: null }),
       }),
       fc
         .record({
@@ -163,8 +155,6 @@ describe("git quote and diff parser properties", () => {
           score: fc.integer({ min: 0, max: 100 }),
           oldPath: gitPathArb,
           path: gitPathArb,
-          added: fc.option(fc.integer({ min: 0, max: 5000 }), { nil: null }),
-          removed: fc.option(fc.integer({ min: 0, max: 5000 }), { nil: null }),
         })
         .filter((e) => e.oldPath !== e.path),
     );
@@ -199,24 +189,6 @@ describe("git quote and diff parser properties", () => {
             assert.equal(got.similarity, want.score);
             assert.equal(got.copy === true, want.kind === "C");
           }
-        }
-
-        const numstatZ = entries
-          .map((e) => {
-            const a = e.added === null ? "-" : String(e.added);
-            const r = e.removed === null ? "-" : String(e.removed);
-            return "oldPath" in e
-              ? `${a}\t${r}\t\0${e.oldPath}\0${e.path}\0`
-              : `${a}\t${r}\t${e.path}\0`;
-          })
-          .join("");
-        const parsedStats = parseNumstat(numstatZ);
-        assert.equal(parsedStats.size, entries.length);
-        for (const want of entries) {
-          const got = parsedStats.get(want.path);
-          assert.ok(got, `missing numstat for ${want.path}`);
-          assert.equal(got.added, want.added);
-          assert.equal(got.removed, want.removed);
         }
       }),
       { numRuns: 120 },

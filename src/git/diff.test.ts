@@ -364,6 +364,46 @@ describe("lockfile diffs", () => {
     );
     assert.ok(index.skipped.some((item) => item.path === "bun.lockb"));
   });
+
+  it("reads the whole range from a subdirectory", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-lock-subdir-"));
+    roots.push(root);
+    const repo = await createLockfileRepo(root);
+    const paths = async (cwd: string) =>
+      (await readDiff(cwd, repo.base, repo.head)).map((file) => file.path);
+
+    const fromRoot = await paths(root);
+    assert.ok(fromRoot.includes("src/app.ts"));
+    assert.deepEqual(await paths(join(root, "apps/web")), fromRoot);
+  });
+
+  it("keeps a changed file that a lockfile was copied from", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-lock-copy-"));
+    roots.push(root);
+    await initEmptyRepo(root);
+    const lines = Array.from({ length: 20 }, (_, i) => `example.com/mod${i} v1.0.${i}\n`).join("");
+    const source = join(root, "deps.txt");
+    await writeFile(source, lines, "utf8");
+    await git(root, ["add", "."]);
+    await git(root, ["commit", "-m", "Base"]);
+    const base = (await git(root, ["rev-parse", "HEAD"])).trim();
+
+    await writeFile(join(root, "go.sum"), `${lines}copied v1\n`, "utf8");
+    await writeFile(source, `${lines}edited v1\nedited v2\n`, "utf8");
+    await git(root, ["add", "."]);
+    await git(root, ["commit", "-m", "Copy to a lockfile"]);
+
+    const files = await readDiff(root, base, "HEAD");
+    assert.deepEqual(
+      files.map((file) => file.path),
+      ["deps.txt", "go.sum"],
+    );
+    assert.equal(files[0]?.hunks.length, 1);
+    const lock = files[1];
+    assert.equal(lock?.oldPath, "deps.txt");
+    assert.equal(lock?.relocation?.kind, "copy");
+    assert.deepEqual([lock?.added, lock?.removed, lock?.patch], [1, 0, ""]);
+  });
 });
 
 describe("findDiffFile", () => {

@@ -56,7 +56,7 @@ describe("cmdReview git work", { concurrent: false }, () => {
         const calls = await log.read();
         assert.deepEqual(tally(calls), {
           revParse: 2,
-          nameOnly: 1,
+          nameOnly: 0,
           nameStatus: 0,
           unified: 1,
           numstat: 0,
@@ -96,7 +96,7 @@ describe("cmdReview git work", { concurrent: false }, () => {
         await assert.rejects(() => cmdValidate(repo.root, dataPath), /draft:/);
         assert.deepEqual(tally(await log.read()), {
           revParse: 2,
-          nameOnly: 1,
+          nameOnly: 0,
           nameStatus: 0,
           unified: 1,
           numstat: 0,
@@ -124,10 +124,10 @@ describe("cmdReview git work", { concurrent: false }, () => {
       const { document, index } = await cmdReview(repo.root, dataPath, repo.base, repo.head);
       assert.deepEqual(tally(await log.read()), {
         revParse: 2,
-        nameOnly: 1,
-        nameStatus: 1,
+        nameOnly: 0,
+        nameStatus: 0,
         unified: 1,
-        numstat: 1,
+        numstat: 0,
         grep: 0,
         checkAttr: 0,
         mergeBase: 0,
@@ -536,7 +536,7 @@ describe("cmdReview git work", { concurrent: false }, () => {
       await cmdPregroup(repo.root, dataPath, repo.base, repo.head);
       assert.deepEqual(tally(await log.read()), {
         revParse: 2,
-        nameOnly: 1,
+        nameOnly: 0,
         nameStatus: 0,
         unified: 1,
         numstat: 0,
@@ -574,7 +574,7 @@ describe("cmdReview git work", { concurrent: false }, () => {
       });
       assert.deepEqual(tally(await log.read()), {
         revParse: 2,
-        nameOnly: 1,
+        nameOnly: 0,
         nameStatus: 0,
         unified: 1,
         numstat: 0,
