@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, onTestFinished } from "vite-plus/test";
@@ -100,6 +100,20 @@ describe("clone cache", () => {
       );
     }
     assert.deepEqual(await readdir(cacheDir), ["o-r.git"]);
+
+    // Subsequent runs with cached base and head skip fetching from the remote entirely.
+    await rm(src, { recursive: true, force: true });
+    const offlineDest = join(root, "run-offline.git");
+    await cloneCaseFromCache({
+      cacheDir,
+      repoUrl: "https://github.com/o/r.git",
+      pr: 1,
+      base,
+      head,
+      dest: offlineDest,
+    });
+    assert.equal((await git(offlineDest, ["rev-parse", "refs/eval/head"])).trim(), head);
+    assert.equal((await git(offlineDest, ["rev-parse", "refs/eval/base"])).trim(), base);
   });
 
   it("takes over a lock whose owner died", async () => {

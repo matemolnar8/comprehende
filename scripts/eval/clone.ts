@@ -118,6 +118,13 @@ async function lockOwnerDead(lockDir: string): Promise<boolean> {
 }
 
 async function fetchCaseRefs(bare: string, pr: number, base: string, head: string): Promise<void> {
+  const [hasHead, hasBase] = await Promise.all([
+    gitOk(bare, ["cat-file", "-e", `${head}^{commit}`]),
+    gitOk(bare, ["cat-file", "-e", `${base}^{commit}`]),
+  ]);
+  if (hasHead && hasBase) {
+    return;
+  }
   const remote = (await gitOk(bare, ["remote", "get-url", "github"])) ? "github" : "origin";
   await git(
     bare,

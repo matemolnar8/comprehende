@@ -408,12 +408,16 @@ async function evalOneCase(opts: {
         result.validateError ??= error instanceof Error ? error.message : String(error);
       }
       if (document !== undefined && result.infraStop === undefined && !isStopping()) {
-        if (opts.graders) {
+        const doc = document;
+        const gradeTask = async (): Promise<void> => {
+          if (!opts.graders) {
+            return;
+          }
           try {
-            const ctx = await openReview(repoCwd, document);
+            const ctx = await openReview(repoCwd, doc);
             const packetPath = join(caseOut, "packet.md");
             const packet = await writeGradingPacket(ctx, frozen, packetPath);
-            const bullets = claimBullets(document);
+            const bullets = claimBullets(doc);
             const rubricSize =
               opts.rubric.must.length + opts.rubric.good.length + opts.rubric.mustNot.length;
             if (rubricSize + bullets.length > 0) {
@@ -432,10 +436,13 @@ async function evalOneCase(opts: {
               await writeFile(join(caseOut, "rubric.json"), `${JSON.stringify(rubric, null, 2)}\n`);
             }
           } catch (error) {
-            result.artifactError = error instanceof Error ? error.message : String(error);
+            result.artifactError ??= error instanceof Error ? error.message : String(error);
           }
-        }
-        if (opts.uiRoot !== undefined && result.artifactError === undefined) {
+        };
+        const exportTask = async (): Promise<void> => {
+          if (opts.uiRoot === undefined) {
+            return;
+          }
           try {
             const site = join(caseOut, "site");
             await exportStaticSite({
@@ -446,9 +453,10 @@ async function evalOneCase(opts: {
             });
             result.site = site;
           } catch (error) {
-            result.artifactError = error instanceof Error ? error.message : String(error);
+            result.artifactError ??= error instanceof Error ? error.message : String(error);
           }
-        }
+        };
+        await Promise.all([gradeTask(), exportTask()]);
       }
     }
   } catch (error) {

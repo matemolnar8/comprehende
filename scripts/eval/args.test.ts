@@ -19,7 +19,7 @@ describe("eval argv", () => {
       graders: true,
       rescore: undefined,
       repeat: 1,
-      jobs: 1,
+      jobs: 2,
       skill: undefined,
       keep: false,
     });
