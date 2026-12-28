@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -8,7 +8,7 @@ import { git } from "../../src/git/exec.ts";
 import { findPackageRoot } from "../../src/package-root.ts";
 import { initEmptyRepo } from "../../src/test/init-repo.ts";
 import { skillPaths } from "../../src/schema/skill-paths.ts";
-import { snapshotCli, snapshotSkill } from "./skill.ts";
+import { shareUiFiles, snapshotCli, snapshotSkill } from "./skill.ts";
 import { tempRoots } from "../../src/test/temp-roots.ts";
 
 const roots = tempRoots();
@@ -110,5 +110,37 @@ describe("eval CLI snapshot", () => {
     assert.equal(await readFile(cli.cliPath, "utf8"), "old\n");
     assert.equal(cli.uiRoot, join(root, "run/cli/dist/ui"));
     assert.equal(findPackageRoot(pathToFileURL(cli.cliPath).href), join(root, "run/cli"));
+  });
+});
+
+describe("shareUiFiles", () => {
+  it("stores the UI once for all sites and keeps them whole when the snapshot goes", async () => {
+    const root = await mkdtemp(join(tmpdir(), "comprehende-share-ui-"));
+    roots.push(root);
+    const ui = join(root, "ui");
+    await mkdir(join(ui, "assets"), { recursive: true });
+    await writeFile(join(ui, "index.html"), "shell");
+    await writeFile(join(ui, "assets/app.js"), "app");
+    await writeFile(join(ui, "assets/unused-lang.js"), "lang");
+    const sites = [join(root, "a/site"), join(root, "b/site")];
+    for (const site of sites) {
+      await cp(ui, site, { recursive: true });
+      await rm(join(site, "assets/unused-lang.js"));
+      await mkdir(join(site, "api"));
+      await writeFile(join(site, "api/review.json"), site);
+      await shareUiFiles(ui, site);
+    }
+    for (const file of ["index.html", "assets/app.js"]) {
+      const inodes = await Promise.all(
+        sites.map(async (site) => (await stat(join(site, file))).ino),
+      );
+      assert.equal(inodes[0], inodes[1], file);
+    }
+    await rm(ui, { recursive: true });
+    for (const site of sites) {
+      assert.equal(await readFile(join(site, "assets/app.js"), "utf8"), "app");
+      assert.equal(await readFile(join(site, "api/review.json"), "utf8"), site);
+      await assert.rejects(stat(join(site, "assets/unused-lang.js")), /ENOENT/);
+    }
   });
 });
