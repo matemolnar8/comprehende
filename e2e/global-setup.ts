@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { THEME_FILE } from "../src/api/theme.ts";
 import { startServer } from "../src/server/http.ts";
 import { buildExampleFixture } from "../scripts/build-fixture.ts";
-import { UI_TEST_URL_ENV } from "./helpers.ts";
+import { UI_TEST_URL_ENV } from "./fixtures.ts";
 
 const packageRoot = join(import.meta.dirname, "..");
 

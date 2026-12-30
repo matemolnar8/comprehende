@@ -8,7 +8,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { buildExampleFixture } from "../scripts/build-fixture.ts";
 import { exportStaticSite } from "../src/api/snapshot.ts";
 import { startStaticSite } from "../src/server/http.ts";
@@ -21,7 +21,10 @@ import {
   MIXED_GROUP_MOVE,
   MIXED_GROUP_RELOCATIONS,
 } from "../src/test/covering-document.ts";
-import { PHONE, frames, group, serverUrl, test } from "./helpers.ts";
+import { expect } from "./expect.ts";
+import { PHONE, groupHash, serverUrl, test } from "./fixtures.ts";
+import { GroupPage } from "./pages/group.page.ts";
+import { ReviewAppPage } from "./pages/review-app.page.ts";
 
 const FUZZ_SEED = Number(process.env.FUZZ_SEED ?? 42);
 const STEPS_DESKTOP = 24;
@@ -29,13 +32,13 @@ const STEPS_MOBILE = 14;
 
 const ROUTES = [
   "#overview",
-  group(MIXED_GROUP_APP),
-  group(MIXED_GROUP_APP_TEST),
-  group(MIXED_GROUP_GUIDE),
-  group(MIXED_GROUP_IMAGES),
-  group(MIXED_GROUP_LEGACY),
-  group(MIXED_GROUP_MOVE),
-  group(MIXED_GROUP_RELOCATIONS),
+  groupHash(MIXED_GROUP_APP),
+  groupHash(MIXED_GROUP_APP_TEST),
+  groupHash(MIXED_GROUP_GUIDE),
+  groupHash(MIXED_GROUP_IMAGES),
+  groupHash(MIXED_GROUP_LEGACY),
+  groupHash(MIXED_GROUP_MOVE),
+  groupHash(MIXED_GROUP_RELOCATIONS),
 ] as const;
 
 /** Mulberry32 deterministic PRNG so CI runs stay reproducible under a fixed seed. */
@@ -54,44 +57,6 @@ function pick<T>(rng: () => number, items: readonly T[]): T {
   return items[index]!;
 }
 
-async function settleAndAssertInvariants(page: Page, label: string): Promise<void> {
-  await page.locator('[aria-busy="false"]').first().waitFor();
-  await expect(page.locator('[aria-busy="true"]'), `${label}: stuck aria-busy`).toHaveCount(0);
-  await frames(page, 2);
-
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - window.innerWidth,
-  );
-  expect(overflow, `${label}: horizontal overflow ${overflow}px`).toBeLessThanOrEqual(1);
-
-  const hash = await page.evaluate(() => window.location.hash);
-  expect(hash.startsWith("#"), `${label}: missing hash (${hash})`).toBe(true);
-
-  const brokenImages = await page.evaluate(() =>
-    [...document.querySelectorAll("img")]
-      .filter((img) => {
-        const style = getComputedStyle(img);
-        return style.display !== "none" && style.visibility !== "hidden" && img.complete;
-      })
-      .filter((img) => img.naturalWidth === 0)
-      .map((img) => img.alt || img.src),
-  );
-  expect(brokenImages, `${label}: broken images`).toEqual([]);
-
-  const leakedTags = await page.evaluate(() => {
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    const found: string[] = [];
-    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-      const value = node.nodeValue ?? "";
-      if (/<\/?[a-z][\w-]*[\s>]/i.test(value) && !node.parentElement?.closest("pre, code")) {
-        found.push(value.slice(0, 60));
-      }
-    }
-    return found;
-  });
-  expect(leakedTags, `${label}: leaked HTML tags`).toEqual([]);
-}
-
 async function runFuzzWalk(opts: {
   page: Page;
   baseUrl: string;
@@ -101,8 +66,11 @@ async function runFuzzWalk(opts: {
 }): Promise<void> {
   const { page, baseUrl, seed, steps, mobile } = opts;
   const rng = mulberry32(seed);
-  await page.goto(`${baseUrl}/#overview`);
-  await settleAndAssertInvariants(page, `seed=${seed} init`);
+  const app = new ReviewAppPage(page, { baseUrl });
+  const group = new GroupPage(page, { baseUrl });
+  // Navigate without pre-waiting on aria-busy so `toHoldLayoutInvariants` reports the seed/step label on stuck loads.
+  await app.gotoOverview({ waitUntilReady: false });
+  await expect(app).toHoldLayoutInvariants(`seed=${seed} init`);
 
   for (let step = 0; step < steps; step += 1) {
     const roll = rng();
@@ -110,61 +78,58 @@ async function runFuzzWalk(opts: {
     if (roll < 0.35) {
       const target = pick(rng, ROUTES);
       action = `goto ${target}`;
-      await page.goto(`${baseUrl}/${target}`);
+      await app.gotoHash(target, { waitUntilReady: false });
     } else if (roll < 0.55) {
       const key = pick(rng, ["]", "[", "o", "w", "s", "Escape"]);
       action = `key ${key}`;
-      await page.keyboard.press(key);
+      await app.pressKey(key);
     } else if (roll < 0.72) {
-      const openFile = page.getByRole("button", { name: /open file/i }).first();
+      const openFile = group.files.first.openFileButton;
       if ((await openFile.count()) > 0 && (await openFile.isVisible())) {
         action = "open inspector";
-        await openFile.click();
-        const blame = page.getByRole("button", { name: "Blame", exact: true });
+        await group.files.first.openInInspector();
+        const blame = app.inspector.blameModeButton;
         if ((await blame.count()) > 0 && (await blame.isVisible()) && rng() < 0.5) {
           action = "open inspector + blame";
-          await blame.click();
+          await app.inspector.switchMode("Blame");
         }
       } else {
         action = "key ] (fallback)";
-        await page.keyboard.press("]");
+        await app.pressKey("]");
       }
     } else if (roll < 0.85) {
       if (mobile) {
-        const groupsBtn = page.getByRole("button", { name: "Groups" }).first();
+        const groupsBtn = app.mobile.groupsButton;
         if ((await groupsBtn.count()) > 0 && (await groupsBtn.isVisible())) {
           action = "mobile groups drawer open/close";
-          await groupsBtn.click();
-          await expect(page.getByRole("dialog", { name: "Groups" })).toBeVisible();
-          await page.keyboard.press("Escape");
-          await expect(page.getByRole("dialog", { name: "Groups" })).toBeHidden();
+          await app.mobile.openGroups();
+          await expect(app.mobile.groupsSheet).toBeVisible();
+          await app.mobile.closeGroups();
+          await expect(app.mobile.groupsSheet).toBeHidden();
         }
-      } else {
-        const focusToggle = page
-          .getByRole("button", { name: /Show whole hunk|Back to focus/i })
-          .first();
-        if ((await focusToggle.count()) > 0 && (await focusToggle.isVisible())) {
-          action = "toggle focus bar";
-          await focusToggle.click();
-        } else {
-          const commentBtn = page.getByRole("button", { name: /^Comment on / }).first();
-          if ((await commentBtn.count()) > 0 && (await commentBtn.isVisible())) {
-            action = "open/cancel comment";
-            await commentBtn.click();
-            await page.keyboard.press("Escape");
-          }
-        }
+      } else if (
+        (await group.firstFocusToggle.count()) > 0 &&
+        (await group.firstFocusToggle.isVisible())
+      ) {
+        action = "toggle focus bar";
+        await group.toggleFirstFocusBar();
+      } else if (
+        (await group.firstCommentButton.count()) > 0 &&
+        (await group.firstCommentButton.isVisible())
+      ) {
+        action = "open/cancel comment";
+        await group.openAndCancelFirstComment();
       }
     } else {
-      const before = await page.evaluate(() => window.location.hash);
+      const before = await app.currentHash();
       action = `reload ${before}`;
-      await page.reload();
+      await app.reload({ waitUntilReady: false });
       await page.locator('main[aria-busy="false"]').waitFor();
-      const after = await page.evaluate(() => window.location.hash);
+      const after = await app.currentHash();
       expect(after, `seed=${seed} step=${step} reload hash drift`).toBe(before);
     }
 
-    await settleAndAssertInvariants(page, `seed=${seed} step=${step} (${action})`);
+    await expect(app).toHoldLayoutInvariants(`seed=${seed} step=${step} (${action})`);
   }
 }
 
