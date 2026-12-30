@@ -10,14 +10,14 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
-import { expect, test as baseTest, type Locator, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { buildExampleFixture } from "../scripts/build-fixture.ts";
 import { exportStaticSite } from "../src/api/snapshot.ts";
 import type { ApiBlame, ApiReview } from "../src/api/types.ts";
 import { cmdIndex, cmdRefresh } from "../src/cli/commands.ts";
 import { git } from "../src/git/exec.ts";
 import { startServer } from "../src/server/http.ts";
-import { FILES_PANE_RATIO_KEY, MIN_BRIEF_PX } from "../src/ui/lib/files-pane.ts";
+import { MIN_BRIEF_PX } from "../src/ui/lib/files-pane.ts";
 import {
   MIXED_GROUP_APP,
   MIXED_GROUP_APP_TEST,
@@ -30,82 +30,58 @@ import {
 } from "../src/test/covering-document.ts";
 import { EXAMPLE_IMAGES, IMAGE_BASE_RGB, IMAGE_HEAD_RGB } from "../src/test/example-repo.ts";
 import { commitRepo, initEmptyRepo, writeRepoFiles } from "../src/test/init-repo.ts";
-import { decodePng, encodePng } from "../src/test/png.ts";
-import { PHONE, THEME_BACKGROUND, frames, group, open, test, waitForCode } from "./helpers.ts";
+import { encodePng } from "../src/test/png.ts";
+import { expect } from "./expect.ts";
+import {
+  PHONE,
+  THEME_BACKGROUND,
+  baseTest,
+  groupHash,
+  groupHashPattern,
+  test,
+} from "./fixtures.ts";
+import type { Rgb } from "./matchers/diff.matchers.ts";
+import { ChangesPage } from "./pages/changes.page.ts";
+import { GroupPage } from "./pages/group.page.ts";
+import { OverviewPage } from "./pages/overview.page.ts";
+import { ReviewAppPage } from "./pages/review-app.page.ts";
 
 test("letter shortcuts work with Caps Lock on", async ({ page }) => {
-  await open(page, group(MIXED_GROUP_APP));
+  const group = await GroupPage.open(page, MIXED_GROUP_APP);
   // A letter with no Shift held is what Caps Lock sends.
-  const wrap = page.getByRole("button", { name: "Wrap", exact: true });
-  const toggled = (await wrap.getAttribute("aria-pressed")) === "true" ? "false" : "true";
-  await page.keyboard.press("W");
-  await expect(wrap).toHaveAttribute("aria-pressed", toggled);
-  await page.keyboard.press("O");
+  const toggled = (await group.header.isWrapPressed()) ? "false" : "true";
+  await group.pressKey("W");
+  await expect(group.header.wrapButton).toHaveAttribute("aria-pressed", toggled);
+  await group.pressKey("O");
   await expect(page).toHaveURL(/#overview$/);
 });
 
 test("a held ] steps one group, not one per key repeat", async ({ page }) => {
-  await open(page, group(MIXED_GROUP_APP));
-  await page.keyboard.down("]");
-  await page.keyboard.down("]");
-  await page.keyboard.down("]");
-  await page.keyboard.up("]");
-  await expect(page).toHaveURL(new RegExp(`${group(MIXED_GROUP_APP_TEST)}$`));
-  await frames(page, 2);
-  expect(page.url()).toMatch(new RegExp(`${group(MIXED_GROUP_APP_TEST)}$`));
+  const group = await GroupPage.open(page, MIXED_GROUP_APP);
+  await group.holdKey("]", 3);
+  await expect(page).toHaveURL(groupHashPattern(MIXED_GROUP_APP_TEST));
+  await group.waitFrames(2);
+  expect(page.url()).toMatch(groupHashPattern(MIXED_GROUP_APP_TEST));
 });
 
 test("Enter held on a web citation opens one tab", async ({ page }) => {
-  await page.addInitScript(() => {
-    window.open = (url) => {
-      const root = document.documentElement;
-      root.dataset.opened = `${root.dataset.opened ?? ""} ${String(url)}`.trim();
-      return null;
-    };
-  });
-  await open(page, group(MIXED_GROUP_APP));
-  await page.getByRole("link", { name: "#1" }).first().focus();
-  await page.keyboard.down("Enter");
-  await page.keyboard.down("Enter");
-  await page.keyboard.down("Enter");
-  await page.keyboard.up("Enter");
-  await frames(page, 2);
-  expect(await page.evaluate(() => document.documentElement.dataset.opened)).toBe(
-    "https://example.com/issues/1",
-  );
+  await ReviewAppPage.stubWindowOpen(page);
+  const group = await GroupPage.open(page, MIXED_GROUP_APP);
+  await group.brief.citation("#1").focus();
+  await group.holdKey("Enter", 3);
+  await group.waitFrames(2);
+  expect(await group.openedUrls()).toBe("https://example.com/issues/1");
 });
 
 test("rendered Markdown shows HTML as elements and images as pictures", async ({ page }) => {
-  await open(page, group(MIXED_GROUP_GUIDE));
-  await expect(page.locator("details summary", { hasText: "Why beta" })).toBeVisible();
+  const group = await GroupPage.open(page, MIXED_GROUP_GUIDE);
+  const guide = group.markdownFiles.named("docs/guide.md");
+  await expect(guide.detailsSummary("Why beta")).toBeVisible();
   // A block that renders as nothing shows its source as code. Anywhere else, a tag is a bug.
-  const tagsAsText = await page.evaluate(() => {
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    const found: string[] = [];
-    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-      if (
-        /<\/?[a-z][\w-]*[\s>]/i.test(node.nodeValue ?? "") &&
-        !node.parentElement?.closest("pre")
-      ) {
-        found.push(node.nodeValue ?? "");
-      }
-    }
-    return found;
-  });
-  expect(tagsAsText).toEqual([]);
+  await expect(group).toHaveNoLeakedHtmlTags();
   // One image this change adds pixels to, one it leaves alone.
   for (const alt of ["Taller shot", "Architecture"]) {
-    const image = page.getByRole("img", { name: alt, exact: true });
-    await image.scrollIntoViewIfNeeded();
-    await image.evaluate((img: HTMLImageElement) =>
-      img.complete && img.naturalWidth > 0
-        ? undefined
-        : new Promise((resolve, reject) => {
-            img.addEventListener("load", resolve, { once: true });
-            img.addEventListener("error", () => reject(new Error(`${img.alt} failed`)));
-          }),
-    );
-    expect(await image.evaluate((img) => img.closest("pre, code") === null)).toBe(true);
+    await expect(guide.inlineImage(alt)).toBeLoadedOutsideCode();
   }
 });
 
@@ -156,198 +132,117 @@ test("rendered Markdown allows commenting on blocks, table rows, code lines, and
     "```",
   ].join("\n");
 
-  const diffBody = [
-    " # Example",
-    " ",
-    "-First line of old intro",
-    "-second line of old intro.",
-    "+First line of new intro",
-    "+second line of new intro.",
-    " ",
-    " - Keep item one",
-    "-- Old item two",
-    "+- New item two",
-    " ",
-    " | Command | Effect |",
-    " | --- | --- |",
-    " | serve | Starts UI |",
-    "-| export | Writes old site |",
-    "+| export | Writes static site |",
-    " ",
-    " ```ts",
-    " const stable = 1;",
-    "-const mode = 'old';",
-    "+const mode = 'new';",
-    " ```",
-    "+",
-    "+```sh",
-    "+pnpm build",
-    "+pnpm test",
-    "+```",
-  ];
-  let oldNum = 1;
-  let newNum = 1;
-  const lines = diffBody.map((raw) => {
-    const text = raw.slice(1);
-    if (raw.startsWith("+"))
-      return { kind: "add" as const, oldNumber: null, newNumber: newNum++, text };
-    if (raw.startsWith("-"))
-      return { kind: "del" as const, oldNumber: oldNum++, newNumber: null, text };
-    return { kind: "ctx" as const, oldNumber: oldNum++, newNumber: newNum++, text };
-  });
-  const header = `@@ -1,${oldNum - 1} +1,${newNum - 1} @@`;
-  const patch = `diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n${header}\n${diffBody.join("\n")}\n`;
-
-  await page.route("**/api/files/old/README.md.json", async (route) => {
-    await route.fulfill({ json: { path: "README.md", side: "old", content: oldMd } });
-  });
-  await page.route("**/api/files/new/README.md.json", async (route) => {
-    await route.fulfill({ json: { path: "README.md", side: "new", content: newMd } });
-  });
-  await page.route(`**/api/hunks/${MIXED_GROUP_DOCS}.json`, async (route) => {
-    const hunk = {
-      path: "README.md",
-      oldStart: 1,
-      oldLines: oldNum - 1,
-      newStart: 1,
-      newLines: newNum - 1,
-      header,
-      language: "markdown",
-      lines,
-    };
-    await route.fulfill({
-      json: {
-        hunks: [hunk],
-        files: [
-          {
-            path: "README.md",
-            kind: "text",
-            status: "modified",
-            patch,
-            added: lines.filter((l) => l.kind === "add").length,
-            removed: lines.filter((l) => l.kind === "del").length,
-            complete: true,
-            hunks: [hunk],
-          },
-        ],
-      },
-    });
+  await mockMarkdownFileRoute(page, {
+    groupId: MIXED_GROUP_DOCS,
+    oldContent: oldMd,
+    newContent: newMd,
+    diffBody: [
+      " # Example",
+      " ",
+      "-First line of old intro",
+      "-second line of old intro.",
+      "+First line of new intro",
+      "+second line of new intro.",
+      " ",
+      " - Keep item one",
+      "-- Old item two",
+      "+- New item two",
+      " ",
+      " | Command | Effect |",
+      " | --- | --- |",
+      " | serve | Starts UI |",
+      "-| export | Writes old site |",
+      "+| export | Writes static site |",
+      " ",
+      " ```ts",
+      " const stable = 1;",
+      "-const mode = 'old';",
+      "+const mode = 'new';",
+      " ```",
+      "+",
+      "+```sh",
+      "+pnpm build",
+      "+pnpm test",
+      "+```",
+    ],
   });
 
-  await open(page, group(MIXED_GROUP_DOCS));
+  const group = await GroupPage.open(page, MIXED_GROUP_DOCS);
+  const readme = group.markdownFiles.named("README.md");
   await expect(page.getByText("Writes static site")).toBeVisible();
 
   // Comment on a single-line list item (line 7).
-  const listCell = page.locator('[data-md-tone="add"][data-md-lines="7"]');
-  await listCell.hover();
-  await listCell.getByRole("button", { name: "Comment on line 7" }).click();
-  const composer = page.locator("[data-composer]");
-  await expect(composer).toBeVisible();
-  await expect(composer).toContainText("Line 7");
-  await page.keyboard.type("Make word match list item.");
-  await expect(page.getByRole("button", { name: "Rendered", exact: true })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  await page.getByRole("button", { name: "Add comment" }).click();
-  await expect(listCell.getByText("Make word match list item.")).toBeVisible();
-  await expect(listCell.getByText("line 7")).toBeVisible();
+  const listItem7 = readme.block({ tone: "add", lines: "7" });
+  await listItem7.startComment();
+  await expect(group.composer).toBeOpenFor("Line 7");
+  await group.composer.type("Make word match list item.");
+  await expect(readme.renderedViewButton).toHaveAttribute("aria-pressed", "true");
+  await group.composer.submit();
+  await expect(listItem7.root.getByText("Make word match list item.")).toBeVisible();
+  await expect(listItem7.root.getByText("line 7")).toBeVisible();
 
   // Comment on a multi-line wrapped paragraph (lines 3–4, block-range compromise).
-  const paraCell = page.locator('[data-md-tone="add"][data-md-lines="3-4"]');
-  await paraCell.hover();
-  await paraCell.getByRole("button", { name: "Comment on lines 3–4" }).click();
-  await expect(composer).toContainText("Lines 3–4");
-  await page.keyboard.type("Shorten this intro paragraph.");
-  await page.getByRole("button", { name: "Add comment" }).click();
-  await expect(paraCell.getByText("Shorten this intro paragraph.")).toBeVisible();
+  const para = readme.block({ tone: "add", lines: "3-4" });
+  await para.startComment();
+  await expect(group.composer).toBeOpenFor("Lines 3–4");
+  await group.composer.type("Shorten this intro paragraph.");
+  await group.composer.submit();
+  await expect(para.root.getByText("Shorten this intro paragraph.")).toBeVisible();
 
-  const oldParaCell = page.locator('[data-md-tone="del"][data-md-lines="3-4"]');
-  await oldParaCell.hover();
-  await oldParaCell.getByRole("button", { name: "Comment on base lines 3–4" }).click();
-  await expect(composer).toContainText("Base lines 3–4");
-  await page.keyboard.type("Keep one detail from the old intro.");
-  await page.getByRole("button", { name: "Add comment" }).click();
-  await expect(oldParaCell.getByText("Keep one detail from the old intro.")).toBeVisible();
+  const oldPara = readme.block({ tone: "del", lines: "3-4" });
+  await oldPara.startComment();
+  await expect(group.composer).toBeOpenFor("Base lines 3–4");
+  await group.composer.type("Keep one detail from the old intro.");
+  await group.composer.submit();
+  await expect(oldPara.root.getByText("Keep one detail from the old intro.")).toBeVisible();
 
-  const tableRow12 = page.locator('[data-md-tone="add"] tr[data-md-row-lines="12"]');
-  await tableRow12.hover();
-  await tableRow12.getByRole("button", { name: "Comment on line 12" }).click();
-  await expect(composer).toContainText("Line 12");
-  await page.keyboard.type("Mention the output flag for export.");
-  await page.getByRole("button", { name: "Add comment" }).click();
-  const row12Comment = page.locator(
-    '[data-md-tone="add"] tr[data-md-row-lines="12"] + tr[data-md-comment-row]',
-  );
-  await expect(row12Comment.getByText("Mention the output flag for export.")).toBeVisible();
+  const tableRow12 = readme.tableRow({ tone: "add", line: 12 });
+  await tableRow12.startComment();
+  await expect(group.composer).toBeOpenFor("Line 12");
+  await group.composer.type("Mention the output flag for export.");
+  await group.composer.submit();
+  await expect(
+    tableRow12.commentRow.getByText("Mention the output flag for export."),
+  ).toBeVisible();
 
-  await waitForCode(page);
-  const codeDiffLine16 = page
-    .locator("diffs-container")
-    .first()
-    .locator('[data-line-type="change-addition"][data-line="16"]');
-  await codeDiffLine16.hover();
-  await frames(page, 2);
-  await page
-    .locator("diffs-container")
-    .first()
-    .locator("[data-utility-button]:visible")
-    .first()
-    .click();
-  await expect(composer).toBeVisible();
-  await page.keyboard.type("Use a constant for mode.");
-  await page.getByRole("button", { name: "Add comment" }).click();
+  await group.waitForCode();
+  await readme.codeBlocks.first.addCommentOnLine(16, "Use a constant for mode.", {
+    lineType: "change-addition",
+  });
   await expect(page.getByText("Use a constant for mode.")).toBeVisible();
 
-  const addedCodeLine21 = page.locator("diffs-container").nth(1).locator('[data-line="21"]');
-  await addedCodeLine21.hover();
-  await frames(page, 2);
-  await page
-    .locator("diffs-container")
-    .nth(1)
-    .locator("[data-utility-button]:visible")
-    .first()
-    .click();
-  await expect(composer).toBeVisible();
-  await page.keyboard.type("Run check:changed here too.");
-  await page.getByRole("button", { name: "Add comment" }).click();
+  await readme.codeBlocks.at(1).addCommentOnLine(21, "Run check:changed here too.");
   await expect(page.getByText("Run check:changed here too.")).toBeVisible();
 
   // Shift+click range across list items (lines 6–7) preserves already-typed text, then cancels with Escape.
-  const item6 = page.locator('[data-md-tone="context"][data-md-lines="6"]');
-  await item6.hover();
-  await item6.getByRole("button", { name: "Comment on line 6" }).click();
-  await expect(composer).toContainText("Line 6");
-  await page.keyboard.type("Keep both list items aligned.");
-  await listCell.hover();
-  await listCell.getByRole("button", { name: "Comment on line 7" }).click({ modifiers: ["Shift"] });
-  await expect(composer).toContainText("Lines 6–7");
-  await expect(composer.locator("textarea")).toHaveValue("Keep both list items aligned.");
-  await expect(item6).toHaveAttribute("data-md-selected", "");
-  await expect(listCell).toHaveAttribute("data-md-selected", "");
-  await page.keyboard.press("Escape");
-  await expect(composer).toHaveCount(0);
+  const item6 = readme.block({ tone: "context", lines: "6" });
+  await item6.startComment();
+  await expect(group.composer).toBeOpenFor("Line 6");
+  await group.composer.type("Keep both list items aligned.");
+  await listItem7.extendCommentRange();
+  await expect(group.composer).toBeOpenFor("Lines 6–7", { draft: "Keep both list items aligned." });
+  await expect(item6.root).toHaveAttribute("data-md-selected", "");
+  await expect(listItem7.root).toHaveAttribute("data-md-selected", "");
+  await group.composer.cancel();
+  await expect(group.composer.root).toHaveCount(0);
 
   // Verify Your comments sheet lists exact consistent source locations for all 6 comments.
-  await page.getByRole("button", { name: "Your comments: 6" }).click();
-  const sheet = page.getByRole("dialog", { name: "Your comments" });
-  for (const label of [
+  await group.comments.open(6);
+  await expect(group.comments).toListTargets([
     "README.md:7",
     "README.md:3-4",
     "README.md:3-4 (base)",
     "README.md:12",
     "README.md:16",
     "README.md:21",
-  ]) {
-    await expect(sheet.locator("code", { hasText: label }).first()).toBeVisible();
-  }
-  await page.keyboard.press("Escape");
-  await expect(sheet).toBeHidden();
+  ]);
+  await group.comments.close();
+  await expect(group.comments.dialog).toBeHidden();
 
   // Switch to Source view: all rendered comments appear in Source, and a Source comment on the
-  //    table delimiter row (line 10) attaches cleanly to the header row (line 9) back in Rendered view.
-  await page.getByRole("button", { name: "Source", exact: true }).click();
-  await waitForCode(page);
+  // table delimiter row (line 10) attaches cleanly to the header row (line 9) back in Rendered view.
+  await readme.switchView("Source");
+  await group.waitForCode();
   for (const body of [
     "Make word match list item.",
     "Shorten this intro paragraph.",
@@ -359,24 +254,17 @@ test("rendered Markdown allows commenting on blocks, table rows, code lines, and
     await expect(page.getByText(body)).toBeVisible();
   }
 
-  const sourceLine10 = page.locator('diffs-container [data-line="10"]').first();
-  await sourceLine10.hover();
-  await frames(page, 2);
-  await page.locator("diffs-container [data-utility-button]:visible").first().click();
-  await page.keyboard.type("Right-align the second column.");
-  await page.getByRole("button", { name: "Add comment" }).click();
+  await readme.codeBlocks.first.addCommentOnLine(10, "Right-align the second column.");
 
-  await page.getByRole("button", { name: "Rendered", exact: true }).click();
-  const headerCommentRow = page.locator(
-    '[data-md-tone="add"] tr[data-md-row-lines="9"] + tr[data-md-comment-row]',
-  );
+  await readme.switchView("Rendered");
+  const headerCommentRow = readme.tableRow({ tone: "add", line: 9 }).commentRow;
   await expect(headerCommentRow.getByText("Right-align the second column.")).toBeVisible();
   await expect(headerCommentRow.getByText("line 10")).toBeVisible();
 
   // Split view: commenting on the left (base) context heading creates a base-side comment,
-  //    and table comment cards fit inside the split pane without clipping their action buttons.
-  await page.getByRole("button", { name: "Split", exact: true }).click();
-  const splitTableOverflow = await page
+  // and table comment cards fit inside the split pane without clipping their action buttons.
+  await group.header.setDiffLayout("Split");
+  const splitTableOverflow = await readme.root
     .locator('[data-md-tone="add"] tr[data-md-comment-row]')
     .first()
     .evaluate((row) => {
@@ -384,53 +272,43 @@ test("rendered Markdown allows commenting on blocks, table rows, code lines, and
       return wrap ? wrap.scrollWidth - wrap.clientWidth : 0;
     });
   expect(splitTableOverflow).toBeLessThanOrEqual(1);
-  const baseHeading = page.locator(
-    '[data-md-tone="context"][data-md-side="old"][data-md-lines="1"]',
-  );
-  await baseHeading.hover();
-  await baseHeading.getByRole("button", { name: "Comment on base line 1" }).click();
-  await expect(composer).toContainText("Base line 1");
-  await page.keyboard.type("Base heading note.");
-  await page.getByRole("button", { name: "Add comment" }).click();
-  await expect(baseHeading.getByText("Base heading note.")).toBeVisible();
 
-  await baseHeading.getByRole("button", { name: "Edit comment" }).click();
-  await baseHeading.locator("[data-composer] textarea").fill("Base heading note. Updated.");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(baseHeading.getByText("Base heading note. Updated.")).toBeVisible();
-  await baseHeading.getByRole("button", { name: "Delete comment" }).click();
-  await expect(baseHeading.getByText("Base heading note. Updated.")).toHaveCount(0);
+  const baseHeading = readme.block({ tone: "context", side: "old", lines: "1" });
+  await baseHeading.startComment();
+  await expect(group.composer).toBeOpenFor("Base line 1");
+  await group.composer.type("Base heading note.");
+  await group.composer.submit();
+  await expect(baseHeading.root.getByText("Base heading note.")).toBeVisible();
+
+  await baseHeading.editComment("Base heading note. Updated.");
+  await expect(baseHeading.root.getByText("Base heading note. Updated.")).toBeVisible();
+  await baseHeading.deleteComment();
+  await expect(baseHeading.root.getByText("Base heading note. Updated.")).toHaveCount(0);
 
   // Keyboard-only users can focus a rendered comment button and open the composer with Enter.
-  const headHeadingBtn = page
-    .locator('[data-md-tone="context"][data-md-side="new"][data-md-lines="1"]')
-    .getByRole("button", { name: "Comment on line 1" });
-  await headHeadingBtn.focus();
-  await page.keyboard.press("Enter");
-  await expect(composer).toBeVisible();
-  await expect(composer).toContainText("Line 1");
-  await page.keyboard.press("Escape");
-  await expect(composer).toHaveCount(0);
+  const headHeading = readme.block({ tone: "context", side: "new", lines: "1" });
+  await headHeading.commentButton.focus();
+  await group.pressKey("Enter");
+  await expect(group.composer).toBeOpenFor("Line 1");
+  await group.composer.cancel();
+  await expect(group.composer.root).toHaveCount(0);
 });
 
 test("rendered Markdown comments on docs/guide.md match Source view locations", async ({
   page,
 }) => {
-  await open(page, group(MIXED_GROUP_GUIDE));
-  const betaCell = page.locator('[data-md-tone="add"][data-md-lines="8"]');
-  await betaCell.hover();
-  await betaCell.getByRole("button", { name: "Comment on line 8" }).click();
-  await page.keyboard.type("Link issue #1 from this sentence.");
-  await page.getByRole("button", { name: "Add comment" }).click();
-  await expect(betaCell.getByText("Link issue #1 from this sentence.")).toBeVisible();
+  const group = await GroupPage.open(page, MIXED_GROUP_GUIDE);
+  const guide = group.markdownFiles.named("docs/guide.md");
+  const betaCell = guide.block({ tone: "add", lines: "8" });
+  await betaCell.addComment("Link issue #1 from this sentence.");
+  await expect(betaCell.root.getByText("Link issue #1 from this sentence.")).toBeVisible();
 
-  await page.getByRole("button", { name: "Source", exact: true }).click();
-  await waitForCode(page);
+  await guide.switchView("Source");
+  await group.waitForCode();
   await expect(page.getByText("Link issue #1 from this sentence.")).toBeVisible();
 
-  await page.getByRole("button", { name: "Your comments: 1" }).click();
-  const sheet = page.getByRole("dialog", { name: "Your comments" });
-  await expect(sheet.locator("code", { hasText: "docs/guide.md:8" })).toBeVisible();
+  await group.comments.open(1);
+  await expect(group.comments).toListTargets(["docs/guide.md:8"]);
 });
 
 test("rendered comment on a wrapped paragraph longer than its hunk still appears in Source view", async ({
@@ -438,76 +316,30 @@ test("rendered comment on a wrapped paragraph longer than its hunk still appears
 }) => {
   const baseLines = Array.from({ length: 10 }, (_, i) => `Wrapped sentence line ${i + 1}`);
   const headLines = baseLines.map((line, i) => (i === 1 ? "Wrapped sentence line 2 edited" : line));
-  const hunkBody = [
-    " Wrapped sentence line 1",
-    "-Wrapped sentence line 2",
-    "+Wrapped sentence line 2 edited",
-    " Wrapped sentence line 3",
-    " Wrapped sentence line 4",
-    " Wrapped sentence line 5",
-  ];
-  const diffLines = [
-    { kind: "ctx" as const, oldNumber: 1, newNumber: 1, text: "Wrapped sentence line 1" },
-    { kind: "del" as const, oldNumber: 2, newNumber: null, text: "Wrapped sentence line 2" },
-    { kind: "add" as const, oldNumber: null, newNumber: 2, text: "Wrapped sentence line 2 edited" },
-    { kind: "ctx" as const, oldNumber: 3, newNumber: 3, text: "Wrapped sentence line 3" },
-    { kind: "ctx" as const, oldNumber: 4, newNumber: 4, text: "Wrapped sentence line 4" },
-    { kind: "ctx" as const, oldNumber: 5, newNumber: 5, text: "Wrapped sentence line 5" },
-  ];
-  const header = "@@ -1,5 +1,5 @@";
-  const patch = `diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n${header}\n${hunkBody.join("\n")}\n`;
-
-  await page.route("**/api/files/old/README.md.json", async (route) => {
-    await route.fulfill({
-      json: { path: "README.md", side: "old", content: baseLines.join("\n") },
-    });
-  });
-  await page.route("**/api/files/new/README.md.json", async (route) => {
-    await route.fulfill({
-      json: { path: "README.md", side: "new", content: headLines.join("\n") },
-    });
-  });
-  await page.route(`**/api/hunks/${MIXED_GROUP_DOCS}.json`, async (route) => {
-    const hunk = {
-      path: "README.md",
-      oldStart: 1,
-      oldLines: 5,
-      newStart: 1,
-      newLines: 5,
-      header,
-      language: "markdown",
-      lines: diffLines,
-    };
-    await route.fulfill({
-      json: {
-        hunks: [hunk],
-        files: [
-          {
-            path: "README.md",
-            kind: "text",
-            status: "modified",
-            patch,
-            added: 1,
-            removed: 1,
-            // Incomplete file (no hydration/expand in Source view): comment must still anchor inside the hunk.
-            complete: false,
-            hunks: [hunk],
-          },
-        ],
-      },
-    });
+  await mockMarkdownFileRoute(page, {
+    groupId: MIXED_GROUP_DOCS,
+    oldContent: baseLines.join("\n"),
+    newContent: headLines.join("\n"),
+    // Incomplete file (no hydration/expand in Source view): comment must still anchor inside the hunk.
+    complete: false,
+    diffBody: [
+      " Wrapped sentence line 1",
+      "-Wrapped sentence line 2",
+      "+Wrapped sentence line 2 edited",
+      " Wrapped sentence line 3",
+      " Wrapped sentence line 4",
+      " Wrapped sentence line 5",
+    ],
   });
 
-  await open(page, group(MIXED_GROUP_DOCS));
-  const para = page.locator('[data-md-tone="add"][data-md-lines="1-10"]');
-  await para.hover();
-  await para.getByRole("button", { name: "Comment on lines 1–10" }).click();
-  await page.keyboard.type("Tighten this 10-line paragraph.");
-  await page.getByRole("button", { name: "Add comment" }).click();
-  await expect(para.getByText("Tighten this 10-line paragraph.")).toBeVisible();
+  const group = await GroupPage.open(page, MIXED_GROUP_DOCS);
+  const readme = group.markdownFiles.named("README.md");
+  const para = readme.block({ tone: "add", lines: "1-10" });
+  await para.addComment("Tighten this 10-line paragraph.");
+  await expect(para.root.getByText("Tighten this 10-line paragraph.")).toBeVisible();
 
-  await page.getByRole("button", { name: "Source", exact: true }).click();
-  await expect(page.locator("diffs-container")).toBeVisible();
+  await readme.switchView("Source");
+  await expect(readme.codeBlocks.first.root).toBeVisible();
   await expect(page.getByText("Tighten this 10-line paragraph.")).toBeVisible();
   await expect(page.getByText("lines 1–10")).toBeVisible();
 });
@@ -537,31 +369,6 @@ test("focus slices on a rendered Markdown file share one draft and allow Shift+c
     "",
     "New bottom line.",
   ];
-  const hunkBody = [
-    "-# Top heading",
-    "+# Top heading edited",
-    " ",
-    " Middle alpha.",
-    " ",
-    " Middle beta.",
-    " ",
-    " Middle gamma.",
-    " ",
-    "-Old bottom line.",
-    "+New bottom line.",
-  ];
-  let oldNum = 1;
-  let newNum = 1;
-  const diffLines = hunkBody.map((raw) => {
-    const text = raw.slice(1);
-    if (raw.startsWith("+"))
-      return { kind: "add" as const, oldNumber: null, newNumber: newNum++, text };
-    if (raw.startsWith("-"))
-      return { kind: "del" as const, oldNumber: oldNum++, newNumber: null, text };
-    return { kind: "ctx" as const, oldNumber: oldNum++, newNumber: newNum++, text };
-  });
-  const header = `@@ -1,${oldNum - 1} +1,${newNum - 1} @@`;
-  const patch = `diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n${header}\n${hunkBody.join("\n")}\n`;
 
   await page.route("**/api/review.json", async (route) => {
     const response = await route.fetch();
@@ -586,113 +393,81 @@ test("focus slices on a rendered Markdown file share one draft and allow Shift+c
     }
     await route.fulfill({ response, json });
   });
-  await page.route("**/api/files/old/README.md.json", (route) =>
-    route.fulfill({ json: { path: "README.md", side: "old", content: baseLines.join("\n") } }),
-  );
-  await page.route("**/api/files/new/README.md.json", (route) =>
-    route.fulfill({ json: { path: "README.md", side: "new", content: headLines.join("\n") } }),
-  );
-  await page.route(`**/api/hunks/${MIXED_GROUP_DOCS}.json`, (route) => {
-    const hunk = {
-      path: "README.md",
-      oldStart: 1,
-      oldLines: oldNum - 1,
-      newStart: 1,
-      newLines: newNum - 1,
-      header,
-      language: "markdown",
-      lines: diffLines,
-    };
-    return route.fulfill({
-      json: {
-        hunks: [hunk],
-        files: [
-          {
-            path: "README.md",
-            kind: "text",
-            status: "modified",
-            patch,
-            added: 2,
-            removed: 2,
-            complete: true,
-            hunks: [hunk],
-          },
-        ],
-      },
-    });
+  await mockMarkdownFileRoute(page, {
+    groupId: MIXED_GROUP_DOCS,
+    oldContent: baseLines.join("\n"),
+    newContent: headLines.join("\n"),
+    diffBody: [
+      "-# Top heading",
+      "+# Top heading edited",
+      " ",
+      " Middle alpha.",
+      " ",
+      " Middle beta.",
+      " ",
+      " Middle gamma.",
+      " ",
+      "-Old bottom line.",
+      "+New bottom line.",
+    ],
   });
 
-  await open(page, group(MIXED_GROUP_DOCS));
-  const topCell = page.locator('[data-md-tone="add"][data-md-lines="1"]');
-  const bottomCell = page.locator('[data-md-tone="add"][data-md-lines="9"]');
-  await expect(topCell).toBeVisible();
-  await expect(bottomCell).toBeVisible();
+  const group = await GroupPage.open(page, MIXED_GROUP_DOCS);
+  const readme = group.markdownFiles.named("README.md");
+  const top = readme.block({ tone: "add", lines: "1" });
+  const bottom = readme.block({ tone: "add", lines: "9" });
+  await expect(top.root).toBeVisible();
+  await expect(bottom.root).toBeVisible();
 
-  await topCell.hover();
-  await topCell.getByRole("button", { name: "Comment on line 1" }).click();
-  await page.keyboard.type("Spans both focus slices.");
-  await expect(page.locator("[data-composer]")).toHaveCount(1);
+  await top.startComment();
+  await group.composer.type("Spans both focus slices.");
+  await expect(group.composer.root).toHaveCount(1);
 
   // Shift+click into the second focus slice extends the same draft and preserves typed text.
-  await bottomCell.hover();
-  await bottomCell
-    .getByRole("button", { name: "Comment on line 9" })
-    .click({ modifiers: ["Shift"] });
-  await expect(page.locator("[data-composer]")).toHaveCount(1);
-  await expect(page.locator("[data-composer]")).toContainText("Lines 1–9");
-  await expect(page.locator("[data-composer] textarea")).toHaveValue("Spans both focus slices.");
+  await bottom.extendCommentRange();
+  await expect(group.composer).toBeOpenFor("Lines 1–9", { draft: "Spans both focus slices." });
 
   // Plain click back in the first focus slice replaces the draft with a fresh composer.
-  await topCell.hover();
-  await topCell.getByRole("button", { name: "Comment on line 1" }).click();
-  await expect(page.locator("[data-composer]")).toHaveCount(1);
-  await expect(page.locator("[data-composer]")).toContainText("Line 1");
-  await expect(page.locator("[data-composer] textarea")).toHaveValue("");
+  await top.startComment();
+  await expect(group.composer).toBeOpenFor("Line 1", { draft: "" });
 });
 
 test("image cards fit the larger image in each direction", async ({ page }) => {
-  await open(page, group(MIXED_GROUP_IMAGES));
+  const group = await GroupPage.open(page, MIXED_GROUP_IMAGES);
   for (const [path, size] of Object.entries(EXAMPLE_IMAGES)) {
     const width = Math.max(size.base[0], size.head[0]);
     const height = Math.max(size.base[1], size.head[1]);
-    const card = imageCard(page, path);
-    await card.scrollIntoViewIfNeeded();
-    await expect(card.getByText(`${width} × ${height} px`)).toBeVisible();
-    const box = await card.locator('img[alt="Head"]').boundingBox();
-    if (box === null) {
-      throw new Error(`${path} missing Head image bounding box`);
-    }
-    expect(Math.abs(box.width / box.height - width / height), `${path} stage ratio`).toBeLessThan(
-      0.02,
-    );
+    await expect(group.imageFiles.named(path)).toMatchStageAspectRatio(width, height);
   }
 });
 
 test("the image slider never shows head pixels on the base side", async ({ page }) => {
-  await open(page, group(MIXED_GROUP_IMAGES));
-  await page.getByRole("button", { name: "Slider" }).first().click();
+  const group = await GroupPage.open(page, MIXED_GROUP_IMAGES);
+  await group.imageFiles.first.switchCompareMode("Slider");
   const base = { is: IMAGE_BASE_RGB };
   const head = { is: IMAGE_HEAD_RGB };
   const notHead = { not: IMAGE_HEAD_RGB };
+
   // The base is half as tall as the head: its empty lower half must not show the head.
-  await expectPixels(imageCard(page, "images/taller.png"), [
+  await expect(group.imageFiles.named("images/taller.png")).toHavePixels([
     [0.25, 0.25, base],
     [0.25, 0.75, notHead],
     [0.75, 0.75, head],
   ]);
-  const wider = imageCard(page, "images/wider.png");
-  await expectPixels(wider, [
+
+  const wider = group.imageFiles.named("images/wider.png");
+  await expect(wider).toHavePixels([
     [0.25, 0.5, base],
     [0.75, 0.5, head],
   ]);
   // All base: the narrow base leaves the right half empty, and the head stays hidden.
-  await wider.getByRole("slider", { name: "Drag to compare" }).focus();
-  await page.keyboard.press("End");
-  await expectPixels(wider, [
+  await wider.moveSliderToEnd();
+  await expect(wider).toHavePixels([
     [0.25, 0.5, base],
     [0.75, 0.5, notHead],
   ]);
-  await expectPixels(imageCard(page, "images/smaller.png"), [
+
+  await expect(group.imageFiles.named("images/smaller.png")).toHavePixels([
     [0.25, 0.5, base],
     [0.75, 0.5, head],
   ]);
@@ -703,13 +478,13 @@ test("the slider shows the image that loads when the other side is missing", asy
   await page.route("**/api/images/old/images/wider.png", (route) =>
     route.fulfill({ contentType: "image/png", body: "" }),
   );
-  await open(page, group(MIXED_GROUP_IMAGES));
-  await page.getByRole("button", { name: "Slider" }).first().click();
-  const card = imageCard(page, "images/wider.png");
-  await card.scrollIntoViewIfNeeded();
-  await expect(card.getByAltText("Head")).toBeVisible();
-  await expect(card.getByText("Image missing")).toBeVisible();
-  await expect(imageCard(page, "images/smaller.png").getByRole("slider")).toBeAttached();
+  const group = await GroupPage.open(page, MIXED_GROUP_IMAGES);
+  await group.imageFiles.first.switchCompareMode("Slider");
+  const wider = group.imageFiles.named("images/wider.png");
+  await wider.root.scrollIntoViewIfNeeded();
+  await expect(wider.headImage).toBeVisible();
+  await expect(wider.root.getByText("Image missing")).toBeVisible();
+  await expect(group.imageFiles.named("images/smaller.png").slider).toBeAttached();
 });
 
 test("questions opened in one group stay closed in the next one on a phone", async ({ page }) => {
@@ -720,58 +495,25 @@ test("questions opened in one group stay closed in the next one on a phone", asy
     for (const item of body.groups) item.questions = [`Why ${item.id}?`];
     await route.fulfill({ response, json: body });
   });
-  await open(page, group(MIXED_GROUP_APP));
-  await page.getByRole("button", { name: "Questions" }).click();
+  const group = await GroupPage.open(page, MIXED_GROUP_APP);
+  await group.brief.toggleQuestions();
   await expect(page.getByText(`Why ${MIXED_GROUP_APP}?`)).toBeVisible();
-  await page.evaluate((hash) => (location.hash = hash), group(MIXED_GROUP_IMAGES));
-  await expect(page.getByRole("button", { name: "Questions" })).toHaveAttribute(
-    "aria-expanded",
-    "false",
-  );
+  await group.switchGroupByHash(MIXED_GROUP_IMAGES);
+  await expect(group.brief.questionsToggle).toHaveAttribute("aria-expanded", "false");
 });
 
 test("focus ranges open on an added and on a deleted file", async ({ page }) => {
-  await open(page, group(MIXED_GROUP_APP_TEST));
+  const group = await GroupPage.open(page, MIXED_GROUP_APP_TEST);
   await expect(page.getByText("The test fails when")).toBeVisible();
   await expect(page.getByText('if (name !== "beta")')).toBeVisible();
-  await open(page, group(MIXED_GROUP_LEGACY));
+  await group.gotoGroup(MIXED_GROUP_LEGACY);
   await expect(page.getByText("Both exports go with the file.")).toBeVisible();
   await expect(page.getByText("export const legacy = 1;")).toBeVisible();
 });
 
 test("line numbers stay aligned where they gain a digit", async ({ page }) => {
-  await open(page, group(MIXED_GROUP_APP));
-  // Pierre replaces the gutter DOM once Shiki finishes highlighting in a worker; wait for it
-  // and fonts before measuring so no cell handle is detached mid-read.
-  await waitForCode(page);
-  await page.evaluate(() => document.fonts.ready);
-  const hunk = page
-    .locator("diffs-container")
-    .filter({ has: page.locator('[data-column-number="100"]') });
-  await hunk.locator('[data-column-number="101"]').first().scrollIntoViewIfNeeded();
-  const cells = await hunk.evaluate((host) => {
-    const root = host.shadowRoot ?? host;
-    return ["99", "100", "101"].map((line) => {
-      const el = root.querySelector<HTMLElement>(`[data-column-number="${line}"]`);
-      if (el === null) {
-        throw new Error(`missing line number cell ${line}`);
-      }
-      return {
-        line,
-        right: Math.round(el.getBoundingClientRect().right),
-        fits: el.scrollWidth <= el.clientWidth,
-      };
-    });
-  });
-  expect(
-    cells.every((cell) => cell.right > 0),
-    JSON.stringify(cells),
-  ).toBe(true);
-  expect(new Set(cells.map((cell) => cell.right)).size, JSON.stringify(cells)).toBe(1);
-  expect(
-    cells.every((cell) => cell.fits),
-    JSON.stringify(cells),
-  ).toBe(true);
+  const group = await GroupPage.open(page, MIXED_GROUP_APP);
+  await expect(group.codeDiffContainingLine("100")).toHaveAlignedGutterLines(["99", "100", "101"]);
 });
 
 test("comments prompt switches between full and comments-only and sticks across reloads", async ({
@@ -779,117 +521,65 @@ test("comments prompt switches between full and comments-only and sticks across 
   page,
 }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  await open(page, group(MIXED_GROUP_APP));
-  await page.getByRole("button", { name: /^Comment on .*· Why$/ }).click();
-  await page.keyboard.type("Keep the fallback path covered.");
-  await page.getByRole("button", { name: "Add comment" }).click();
+  const group = await GroupPage.open(page, MIXED_GROUP_APP);
+  const note = "Keep the fallback path covered.";
+  await group.brief.addCommentOn("Why", note);
 
-  await page.getByRole("button", { name: "Your comments: 1" }).click();
-  const sheet = page.getByRole("dialog", { name: "Your comments" });
-  const full = sheet.getByRole("button", { name: "Full", exact: true });
-  const commentsOnly = sheet.getByRole("button", { name: "Comments only", exact: true });
-  const send = sheet.getByRole("button", { name: "Send to agent with your comments" });
-  await expect(full).toHaveAttribute("aria-pressed", "true");
-  await expect(commentsOnly).toHaveAttribute("aria-pressed", "false");
+  await group.comments.open(1);
+  await expect(group.comments).toShowPromptMode("full");
+  await group.comments.togglePromptPreview();
+  await expect(group.comments).toShowPromptMode("full", { commentBody: note });
 
-  await sheet.getByRole("button", { name: "Prompt", exact: true }).click();
-  const preview = sheet.locator("pre");
-  await expect(preview).toContainText("I reviewed this git change");
-  await expect(preview).toContainText("## Pin");
-  await expect(preview).toContainText("Keep the fallback path covered.");
+  await group.comments.sendToAgent();
+  await expect(group.comments).toHaveCopiedPrompt("full", note);
 
-  await send.click();
-  await expect
-    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-    .toContain("I reviewed this git change");
-  const copiedFull = await page.evaluate(() => navigator.clipboard.readText());
-  expect(copiedFull).toContain("## Pin");
-  expect(copiedFull).toContain("Keep the fallback path covered.");
+  await group.comments.setPromptMode("comments");
+  await expect(group.comments).toShowPromptMode("comments", { commentBody: note });
 
-  await commentsOnly.click();
-  await expect(full).toHaveAttribute("aria-pressed", "false");
-  await expect(commentsOnly).toHaveAttribute("aria-pressed", "true");
-  await expect(preview).not.toContainText("I reviewed this git change");
-  await expect(preview).not.toContainText("## Pin");
-  await expect(preview).not.toContainText("## Comments");
-  await expect(preview).toContainText("### 1.");
-  await expect(preview).toContainText("Keep the fallback path covered.");
+  await group.comments.sendToAgent();
+  await expect(group.comments).toHaveCopiedPrompt("comments", note);
 
-  await send.click();
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/^### 1\. /);
-  const copiedOnly = await page.evaluate(() => navigator.clipboard.readText());
-  expect(copiedOnly).not.toContain("I reviewed this git change");
-  expect(copiedOnly).not.toContain("## Pin");
-  expect(copiedOnly).not.toContain("## Comments");
-  expect(copiedOnly).toContain("Keep the fallback path covered.");
-
-  await page.reload();
-  await expect(page.locator('[aria-busy="false"]').first()).toBeVisible();
-  await page.getByRole("button", { name: "Your comments: 1" }).click();
-  await expect(commentsOnly).toHaveAttribute("aria-pressed", "true");
-  await sheet.getByRole("button", { name: "Prompt", exact: true }).click();
-  await expect(preview).not.toContainText("I reviewed this git change");
-  await expect(preview).toContainText("Keep the fallback path covered.");
+  await group.reload();
+  await group.comments.open(1);
+  await group.comments.togglePromptPreview();
+  await expect(group.comments).toShowPromptMode("comments", { commentBody: note });
 
   // Delete all uses a themed AlertDialog rather than window.confirm.
-  await sheet.getByRole("button", { name: "Delete all", exact: true }).click();
-  const confirmDialog = page.getByRole("alertdialog", { name: "Delete all comments?" });
-  await expect(confirmDialog).toBeVisible();
-  await confirmDialog.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(confirmDialog).toBeHidden();
-  await expect(sheet.getByText("Keep the fallback path covered.", { exact: true })).toBeVisible();
+  await group.comments.deleteAll({ confirm: false });
+  await expect(group.comments.confirmDeleteDialog).toBeHidden();
+  await expect(group.comments.dialog.getByText(note, { exact: true })).toBeVisible();
 
-  await sheet.getByRole("button", { name: "Delete all", exact: true }).click();
-  await expect(confirmDialog).toBeVisible();
-  await confirmDialog.getByRole("button", { name: "Delete all", exact: true }).click();
-  await expect(confirmDialog).toBeHidden();
-  await expect(sheet.getByText("No comments.")).toBeVisible();
+  await group.comments.deleteAll({ confirm: true });
+  await expect(group.comments.confirmDeleteDialog).toBeHidden();
+  await expect(group.comments.dialog.getByText("No comments.")).toBeVisible();
 });
 
 test("comment composer controls stay within the composer box in a narrow brief", async ({
   page,
 }) => {
-  await open(page, group(MIXED_GROUP_APP));
-  await page.getByRole("button", { name: /^Comment on .*· Contract$/ }).click();
-  const composer = page.locator("[data-composer]");
-  await expect(composer).toBeVisible();
-  const overflow = await composer.evaluate((box) => {
-    const bounds = box.getBoundingClientRect();
-    const out: string[] = [];
-    for (const el of box.querySelectorAll<HTMLElement>("kbd, button")) {
-      const rect = el.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0) {
-        continue;
-      }
-      if (rect.left < bounds.left - 1 || rect.right > bounds.right + 1) {
-        out.push(
-          `${el.tagName}:${el.textContent?.trim() ?? ""} (${Math.round(rect.left)}..${Math.round(rect.right)} outside ${Math.round(bounds.left)}..${Math.round(bounds.right)})`,
-        );
-      }
-    }
-    return out;
-  });
-  expect(overflow).toEqual([]);
+  const group = await GroupPage.open(page, MIXED_GROUP_APP);
+  await group.brief.startCommentOn("Contract");
+  await expect(group.composer).toKeepControlsWithinBounds();
 });
 
 test("overview previews attention inline and jumps straight to the group attention", async ({
   page,
 }) => {
-  await open(page, "#overview");
-  const toggle = page.getByRole("button", { name: "A contract to check" });
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByText("A caller that compares against")).toBeHidden();
-
-  await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByText("A caller that compares against")).toBeVisible();
-
-  await page.getByRole("link", { name: "Open in group" }).click();
-  await expect(page).toHaveURL(new RegExp(`${group(MIXED_GROUP_APP)}$`));
-  await expect(page.locator(`[data-claim="attention:${MIXED_GROUP_APP}"]`)).toHaveAttribute(
-    "aria-current",
-    "location",
+  const overview = await OverviewPage.open(page);
+  const appRow = overview.groups.named("App export");
+  await expect(appRow).not.toShowExpandedAttention(
+    "A contract to check",
+    "A caller that compares against",
   );
+
+  await appRow.toggleAttention("A contract to check");
+  await expect(appRow).toShowExpandedAttention(
+    "A contract to check",
+    "A caller that compares against",
+  );
+
+  const group = await appRow.openAttentionInGroup();
+  await expect(group).toFocusAttention(MIXED_GROUP_APP);
 });
 
 test("clicking a source citation in an Overview group summary stays on Overview instead of opening the group", async ({
@@ -909,48 +599,36 @@ test("clicking a source citation in an Overview group summary stays on Overview 
     await route.fulfill({ response, json });
   });
 
-  await open(page, "#overview");
-  const appRow = page.locator("main li").filter({ hasText: "App export" }).first();
-  const cite = appRow.getByRole("link", { name: "#1" });
-  await expect(cite).toBeVisible();
-  const box = await cite.boundingBox();
-  expect(box).not.toBeNull();
-  await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
+  const overview = await OverviewPage.open(page);
+  await overview.groups.named("App export").clickCitationCenter("#1");
   await expect(page).toHaveURL(/#overview$/);
 });
 
 test("mark group viewed works from Overview mechanical rows and Group headers", async ({
   page,
 }) => {
-  await open(page, "#overview");
-  const overviewToggle = page.getByRole("checkbox", { name: "Mark File move and copy as viewed" });
-  await expect(overviewToggle).toHaveAttribute("aria-checked", "false");
-  await overviewToggle.click();
-  await expect(
-    page.getByRole("checkbox", { name: "Mark File move and copy as not viewed" }),
-  ).toHaveAttribute("aria-checked", "true");
+  const overview = await OverviewPage.open(page);
+  const relocationsToggle = overview.groups.named("File move and copy").viewedToggle;
+  await expect(relocationsToggle.markViewedCheckbox).toHaveAttribute("aria-checked", "false");
+  await relocationsToggle.markViewed();
+  await expect(relocationsToggle.markNotViewedCheckbox).toHaveAttribute("aria-checked", "true");
 
-  await page.getByRole("checkbox", { name: "Mark File move and copy as not viewed" }).click();
-  await expect(
-    page.getByRole("checkbox", { name: "Mark File move and copy as viewed" }),
-  ).toHaveAttribute("aria-checked", "false");
+  await relocationsToggle.markNotViewed();
+  await expect(relocationsToggle.markViewedCheckbox).toHaveAttribute("aria-checked", "false");
 
   // Group header toggle marks every file in a multi-file group and toggles back cleanly.
-  await open(page, group(MIXED_GROUP_MOVE));
-  const groupToggle = page.getByRole("checkbox", { name: "Mark Moved block as viewed" });
-  await expect(groupToggle).toHaveAttribute("aria-checked", "false");
-  await groupToggle.click();
-  await expect(
-    page.getByRole("checkbox", { name: "Mark Moved block as not viewed" }),
-  ).toHaveAttribute("aria-checked", "true");
-  const fileCheckboxes = page.getByRole("checkbox", { name: "Viewed", exact: true });
-  await expect(fileCheckboxes).toHaveCount(2);
-  await expect(fileCheckboxes.nth(0)).toHaveAttribute("aria-checked", "true");
-  await expect(fileCheckboxes.nth(1)).toHaveAttribute("aria-checked", "true");
+  const moveGroup = await GroupPage.open(page, MIXED_GROUP_MOVE);
+  const groupToggle = moveGroup.brief.viewedToggle("Moved block");
+  await expect(groupToggle.markViewedCheckbox).toHaveAttribute("aria-checked", "false");
+  await groupToggle.markViewed();
+  await expect(groupToggle.markNotViewedCheckbox).toHaveAttribute("aria-checked", "true");
+  await expect(moveGroup.files.articles).toHaveCount(2);
+  await expect(moveGroup.files.at(0)).toBeViewedAndCollapsed();
+  await expect(moveGroup.files.at(1)).toBeViewedAndCollapsed();
 
-  await page.getByRole("checkbox", { name: "Mark Moved block as not viewed" }).click();
-  await expect(fileCheckboxes.nth(0)).toHaveAttribute("aria-checked", "false");
-  await expect(fileCheckboxes.nth(1)).toHaveAttribute("aria-checked", "false");
+  await groupToggle.markNotViewed();
+  await expect(moveGroup.files.at(0)).toBeUnviewedAndExpanded();
+  await expect(moveGroup.files.at(1)).toBeUnviewedAndExpanded();
 });
 
 test("marking a file viewed in one group keeps its other hunks unviewed and expanded in another group", async ({
@@ -975,110 +653,68 @@ test("marking a file viewed in one group keeps its other hunks unviewed and expa
     await writeFile(built.dataPath, JSON.stringify(review, null, 2));
 
     server = await startServer({ cwd: built.repo.root, dataPath: built.dataPath, port: 0 });
-    const baseUrl = server.url;
-    const goto = async (hash: string) => {
-      await page.goto(`${baseUrl}/${hash}`);
-      await page.locator('main[aria-busy="false"]').waitFor();
-      await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
-    };
-    await goto(group(MIXED_GROUP_APP_TEST));
-    const appCardInTest = page.locator("article").filter({ hasText: "app.ts" }).last();
-    await expect(appCardInTest).toContainText("1 hunk");
-    await expect(
-      appCardInTest.getByRole("checkbox", { name: "Viewed", exact: true }),
-    ).toHaveAttribute("aria-checked", "false");
-    await expect(appCardInTest.getByRole("button", { name: "Collapse file" })).toHaveAttribute(
-      "aria-expanded",
+    const group = await GroupPage.open(page, MIXED_GROUP_APP_TEST, { baseUrl: server.url });
+    const appCard = group.files.named("src/app.ts");
+    await expect(appCard.root).toContainText("1 hunk");
+    await expect(appCard).toBeUnviewedAndExpanded();
+
+    await group.gotoGroup(MIXED_GROUP_APP);
+    await expect(appCard.root).toContainText("1 hunk");
+    await appCard.toggleViewed();
+    await expect(group.brief.viewedToggle("App export").markNotViewedCheckbox).toHaveAttribute(
+      "aria-checked",
       "true",
     );
-
-    await goto(group(MIXED_GROUP_APP));
-    const appCardInApp = page.locator("article").filter({ hasText: "app.ts" }).first();
-    await expect(appCardInApp).toContainText("1 hunk");
-    await appCardInApp.getByRole("checkbox", { name: "Viewed", exact: true }).click();
-    await expect(
-      page.getByRole("checkbox", { name: "Mark App export as not viewed" }),
-    ).toHaveAttribute("aria-checked", "true");
-    await expect(appCardInApp.getByRole("button", { name: "Expand file" })).toHaveAttribute(
-      "aria-expanded",
-      "false",
-    );
+    await expect(appCard).toBeViewedAndCollapsed();
     // Overall file progress stays hidden until every hunk of src/app.ts is viewed.
-    await expect(page.locator('header [role="status"]')).toHaveCount(0);
+    await expect(group.header.viewedProgress).toHaveCount(0);
 
     // Returning to `app-test`: src/app.ts is still unviewed and expanded, and group toggle is unchecked.
-    await goto(group(MIXED_GROUP_APP_TEST));
-    await expect(
-      page.getByRole("checkbox", { name: "Mark App name test as viewed" }),
-    ).toHaveAttribute("aria-checked", "false");
-    await expect(
-      appCardInTest.getByRole("checkbox", { name: "Viewed", exact: true }),
-    ).toHaveAttribute("aria-checked", "false");
-    await expect(appCardInTest.getByRole("button", { name: "Collapse file" })).toHaveAttribute(
-      "aria-expanded",
-      "true",
+    await group.gotoGroup(MIXED_GROUP_APP_TEST);
+    await expect(group.brief.viewedToggle("App name test").markViewedCheckbox).toHaveAttribute(
+      "aria-checked",
+      "false",
     );
+    await expect(appCard).toBeUnviewedAndExpanded();
 
     // Reloading preserves per-hunk viewed state across groups.
-    await page.reload();
-    await page.locator('main[aria-busy="false"]').waitFor();
-    await expect(
-      appCardInTest.getByRole("checkbox", { name: "Viewed", exact: true }),
-    ).toHaveAttribute("aria-checked", "false");
-    await expect(appCardInTest.getByRole("button", { name: "Collapse file" })).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
-    await expect(page.getByRole("link", { name: /^App export,/ })).toHaveAttribute(
+    await group.reload();
+    await expect(appCard).toBeUnviewedAndExpanded();
+    await expect(group.sidebar.groupNamed("App export")).toHaveAttribute(
       "aria-label",
       /All files viewed/,
     );
 
     // Mark group viewed in `app-test`: completes both app.test.ts and src/app.ts overall.
-    await page.getByRole("checkbox", { name: "Mark App name test as viewed" }).click();
-    await expect(
-      page.getByRole("checkbox", { name: "Mark App name test as not viewed" }),
-    ).toHaveAttribute("aria-checked", "true");
-    await expect(
-      appCardInTest.getByRole("checkbox", { name: "Viewed", exact: true }),
-    ).toHaveAttribute("aria-checked", "true");
-    await expect(page.locator('header [role="status"]')).toHaveAttribute(
+    await group.brief.viewedToggle("App name test").markViewed();
+    await expect(group.brief.viewedToggle("App name test").markNotViewedCheckbox).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await expect(appCard).toBeViewedAndCollapsed();
+    await expect(group.header.viewedProgress).toHaveAttribute(
       "aria-label",
       /2 of \d+ files viewed/,
     );
 
     // Unmarking `app-test` keeps `app` viewed and drops overall progress back to 0.
-    await page.getByRole("checkbox", { name: "Mark App name test as not viewed" }).click();
-    await expect(
-      appCardInTest.getByRole("checkbox", { name: "Viewed", exact: true }),
-    ).toHaveAttribute("aria-checked", "false");
-    await expect(page.getByRole("link", { name: /^App export,/ })).toHaveAttribute(
+    await group.brief.viewedToggle("App name test").markNotViewed();
+    await expect(appCard).toBeUnviewedAndExpanded();
+    await expect(group.sidebar.groupNamed("App export")).toHaveAttribute(
       "aria-label",
       /All files viewed/,
     );
-    await expect(page.locator('header [role="status"]')).toHaveCount(0);
+    await expect(group.header.viewedProgress).toHaveCount(0);
 
     // The `v` shortcut toggles only the current group's hunk of src/app.ts.
-    await goto(group(MIXED_GROUP_APP));
-    await expect(
-      appCardInApp.getByRole("checkbox", { name: "Viewed", exact: true }),
-    ).toHaveAttribute("aria-checked", "true");
-    await page.keyboard.press("v");
-    await expect(
-      appCardInApp.getByRole("checkbox", { name: "Viewed", exact: true }),
-    ).toHaveAttribute("aria-checked", "false");
-    await expect(appCardInApp.getByRole("button", { name: "Collapse file" })).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
-    await page.keyboard.press("v");
-    await expect(
-      appCardInApp.getByRole("checkbox", { name: "Viewed", exact: true }),
-    ).toHaveAttribute("aria-checked", "true");
-    await goto(group(MIXED_GROUP_APP_TEST));
-    await expect(
-      appCardInTest.getByRole("checkbox", { name: "Viewed", exact: true }),
-    ).toHaveAttribute("aria-checked", "false");
+    await group.gotoGroup(MIXED_GROUP_APP);
+    await expect(appCard).toBeViewedAndCollapsed();
+    await group.pressKey("v");
+    await expect(appCard).toBeUnviewedAndExpanded();
+    await group.pressKey("v");
+    await expect(appCard).toBeViewedAndCollapsed();
+    await group.gotoGroup(MIXED_GROUP_APP_TEST);
+    await expect(appCard).toBeUnviewedAndExpanded();
   } finally {
     if (server !== undefined) {
       const running = server;
@@ -1142,127 +778,80 @@ test("files section resize handle drags, persists across reloads, adapts on shor
   });
 
   // Non-overflowing multi-file group shows no dead resize handle at 1440×900.
-  await open(page, group(MIXED_GROUP_IMAGES));
-  const handle = page.getByRole("separator", { name: "Resize files section" });
-  await expect(handle).toHaveCount(0);
+  const group = await GroupPage.open(page, MIXED_GROUP_IMAGES);
+  const { filesPane } = group;
+  await expect(filesPane.resizeHandle).toHaveCount(0);
 
   // Shrinking viewport height so the same group overflows makes the handle appear automatically.
   await page.setViewportSize({ width: 1440, height: 460 });
-  await expect(handle).toBeVisible();
+  await expect(filesPane.resizeHandle).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 900 });
-  await expect(handle).toHaveCount(0);
+  await expect(filesPane.resizeHandle).toHaveCount(0);
 
   // Malformed localStorage falls back cleanly to auto sizing without errors.
-  await page.evaluate((key) => localStorage.setItem(key, "not-a-number"), FILES_PANE_RATIO_KEY);
-  await open(page, group(MIXED_GROUP_MOVE));
-  await expect(handle).toBeVisible();
+  await filesPane.setStoredRatio("not-a-number");
+  await group.gotoGroup(MIXED_GROUP_MOVE);
+  await expect(filesPane.resizeHandle).toBeVisible();
 
-  const filesNav = page.locator("aside nav");
-  const briefPane = page.locator("aside .overflow-y-auto").first();
-  const initialFilesHeight = (await filesNav.boundingBox())!.height;
-  const initialBriefHeight = (await briefPane.boundingBox())!.height;
+  const initialFilesHeight = await filesPane.height();
+  const initialBriefHeight = await filesPane.briefHeight();
   expect(initialFilesHeight).toBeGreaterThanOrEqual(120);
 
   // Drag handle upward by 240px: files grows, brief shrinks and scrolls.
-  const handleBox = (await handle.boundingBox())!;
-  const centerX = handleBox.x + handleBox.width / 2;
-  const centerY = handleBox.y + handleBox.height / 2;
-  await page.mouse.move(centerX, centerY);
-  await page.mouse.down();
-  await page.mouse.move(centerX, centerY - 240, { steps: 8 });
-  await page.mouse.up();
-  await frames(page, 2);
-
-  const expandedFilesHeight = (await filesNav.boundingBox())!.height;
-  const shrunkBriefHeight = (await briefPane.boundingBox())!.height;
+  await filesPane.dragResizeHandleBy(-240, 8);
+  const expandedFilesHeight = await filesPane.height();
+  const shrunkBriefHeight = await filesPane.briefHeight();
   expect(expandedFilesHeight).toBeGreaterThan(initialFilesHeight + 180);
   expect(shrunkBriefHeight).toBeLessThan(initialBriefHeight - 180);
   expect(shrunkBriefHeight).toBeGreaterThanOrEqual(MIN_BRIEF_PX - 2);
-  const briefScrollable = await briefPane.evaluate((el) => el.scrollHeight > el.clientHeight);
-  expect(briefScrollable).toBe(true);
+  expect(await filesPane.isBriefScrollable()).toBe(true);
+  expect(await filesPane.storedRatio()).not.toBeNull();
 
-  const stored = await page.evaluate((key) => localStorage.getItem(key), FILES_PANE_RATIO_KEY);
-  expect(stored).not.toBeNull();
-
-  await page.reload();
-  await expect(page.locator('[aria-busy="false"]').first()).toBeVisible();
-  await expect(handle).toBeVisible();
-  const reloadedFilesHeight = (await filesNav.boundingBox())!.height;
-  expect(Math.abs(reloadedFilesHeight - expandedFilesHeight)).toBeLessThanOrEqual(4);
+  await group.reload();
+  await expect(filesPane.resizeHandle).toBeVisible();
+  expect(Math.abs((await filesPane.height()) - expandedFilesHeight)).toBeLessThanOrEqual(4);
 
   // Visiting a short 3-file group does not stretch it to the persisted height, and returning restores it.
-  await open(page, group(MIXED_GROUP_IMAGES));
-  await expect(handle).toHaveCount(0);
-  const shortFilesHeight = (await filesNav.boundingBox())!.height;
-  expect(shortFilesHeight).toBeLessThan(expandedFilesHeight - 100);
+  await group.gotoGroup(MIXED_GROUP_IMAGES);
+  await expect(filesPane.resizeHandle).toHaveCount(0);
+  expect(await filesPane.height()).toBeLessThan(expandedFilesHeight - 100);
 
-  await open(page, group(MIXED_GROUP_MOVE));
-  await expect(handle).toBeVisible();
-  const returnedFilesHeight = (await filesNav.boundingBox())!.height;
-  expect(Math.abs(returnedFilesHeight - expandedFilesHeight)).toBeLessThanOrEqual(4);
+  await group.gotoGroup(MIXED_GROUP_MOVE);
+  await expect(filesPane.resizeHandle).toBeVisible();
+  expect(Math.abs((await filesPane.height()) - expandedFilesHeight)).toBeLessThanOrEqual(4);
 
   // Double-click resets to automatic height and clears localStorage.
-  await handle.dblclick();
-  await frames(page, 2);
-  const resetFilesHeight = (await filesNav.boundingBox())!.height;
-  expect(Math.abs(resetFilesHeight - initialFilesHeight)).toBeLessThanOrEqual(4);
-  expect(await page.evaluate((key) => localStorage.getItem(key), FILES_PANE_RATIO_KEY)).toBeNull();
+  await filesPane.resetByDoubleClick();
+  expect(Math.abs((await filesPane.height()) - initialFilesHeight)).toBeLessThanOrEqual(4);
+  expect(await filesPane.storedRatio()).toBeNull();
 
   // Drag up then drag all the way back down to the bottom stop clears localStorage back to auto.
-  const resetHandleBox = (await handle.boundingBox())!;
-  const rx = resetHandleBox.x + resetHandleBox.width / 2;
-  const ry = resetHandleBox.y + resetHandleBox.height / 2;
-  await page.mouse.move(rx, ry);
-  await page.mouse.down();
-  await page.mouse.move(rx, ry - 180, { steps: 6 });
-  await page.mouse.up();
-  await frames(page, 1);
-  expect(
-    await page.evaluate((key) => localStorage.getItem(key), FILES_PANE_RATIO_KEY),
-  ).not.toBeNull();
+  await filesPane.dragResizeHandleBy(-180, 6);
+  expect(await filesPane.storedRatio()).not.toBeNull();
 
-  const liftedBox = (await handle.boundingBox())!;
-  const lx = liftedBox.x + liftedBox.width / 2;
-  const ly = liftedBox.y + liftedBox.height / 2;
-  await page.mouse.move(lx, ly);
-  await page.mouse.down();
-  await page.mouse.move(lx, ly + 300, { steps: 6 });
-  await page.mouse.up();
-  await frames(page, 2);
-  expect(await page.evaluate((key) => localStorage.getItem(key), FILES_PANE_RATIO_KEY)).toBeNull();
-  expect(Math.abs((await filesNav.boundingBox())!.height - initialFilesHeight)).toBeLessThanOrEqual(
-    4,
-  );
+  await filesPane.dragResizeHandleBy(300, 6);
+  expect(await filesPane.storedRatio()).toBeNull();
+  expect(Math.abs((await filesPane.height()) - initialFilesHeight)).toBeLessThanOrEqual(4);
 
   // Keyboard resize: ArrowUp grows, End jumps to max while keeping brief >= MIN_BRIEF_PX, Enter resets.
-  await handle.focus();
-  const minVal = Number(await handle.getAttribute("aria-valuemin"));
-  const maxVal = Number(await handle.getAttribute("aria-valuemax"));
-  expect(maxVal).toBeGreaterThan(minVal);
+  const initialSlider = await filesPane.sliderValues();
+  expect(initialSlider.max).toBeGreaterThan(initialSlider.min);
 
-  await page.keyboard.press("ArrowUp");
-  await frames(page, 1);
-  const afterUp = Number(await handle.getAttribute("aria-valuenow"));
-  expect(afterUp).toBeGreaterThan(minVal);
+  await filesPane.pressResizeKey("ArrowUp");
+  expect((await filesPane.sliderValues()).now).toBeGreaterThan(initialSlider.min);
 
-  await page.keyboard.press("End");
-  await frames(page, 1);
-  expect(Number(await handle.getAttribute("aria-valuenow"))).toBe(maxVal);
-  expect((await briefPane.boundingBox())!.height).toBeGreaterThanOrEqual(MIN_BRIEF_PX - 2);
+  await filesPane.pressResizeKey("End");
+  expect((await filesPane.sliderValues()).now).toBe(initialSlider.max);
+  expect(await filesPane.briefHeight()).toBeGreaterThanOrEqual(MIN_BRIEF_PX - 2);
 
-  await page.keyboard.press("ArrowDown");
-  await frames(page, 1);
-  expect(Number(await handle.getAttribute("aria-valuenow"))).toBeLessThan(maxVal);
+  await filesPane.pressResizeKey("ArrowDown");
+  expect((await filesPane.sliderValues()).now).toBeLessThan(initialSlider.max);
 
-  await page.keyboard.press("Enter");
-  await frames(page, 1);
-  expect(Number(await handle.getAttribute("aria-valuenow"))).toBe(minVal);
-  expect(await page.evaluate((key) => localStorage.getItem(key), FILES_PANE_RATIO_KEY)).toBeNull();
+  await filesPane.pressResizeKey("Enter");
+  expect((await filesPane.sliderValues()).now).toBe(initialSlider.min);
+  expect(await filesPane.storedRatio()).toBeNull();
 
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - window.innerWidth,
-  );
-  expect(overflow).toBeLessThanOrEqual(1);
+  await expect(group).toHaveNoHorizontalOverflow();
 });
 
 test.describe("900px viewport layout", () => {
@@ -1271,13 +860,10 @@ test.describe("900px viewport layout", () => {
   test("overview, code group, and markdown group have no horizontal overflow at 900px", async ({
     page,
   }) => {
-    for (const hash of ["#overview", group(MIXED_GROUP_APP), group(MIXED_GROUP_GUIDE)]) {
-      await open(page, hash);
-      await frames(page, 2);
-      const overflow = await page.evaluate(
-        () => document.documentElement.scrollWidth - window.innerWidth,
-      );
-      expect(overflow, `${hash} horizontal overflow at 900px`).toBeLessThanOrEqual(1);
+    const app = new ReviewAppPage(page);
+    for (const hash of ["#overview", groupHash(MIXED_GROUP_APP), groupHash(MIXED_GROUP_GUIDE)]) {
+      await app.gotoHash(hash);
+      await expect(app).toHaveNoHorizontalOverflow();
     }
   });
 });
@@ -1286,59 +872,42 @@ test.describe(() => {
   test.use(PHONE);
 
   test("text fields are at least 16px on a touch screen", async ({ page }) => {
-    await open(page, group(MIXED_GROUP_APP));
-    await page.getByRole("button", { name: /^Comment on .*· Why$/ }).click();
-    await expect(page.locator("textarea").first()).toBeVisible();
-    // iOS Safari zooms the page into a focused field whose text is under 16px.
-    const sizes = await page.evaluate(() =>
-      [...document.querySelectorAll<HTMLElement>("input, textarea, select, [contenteditable]")]
-        .filter(
-          (el) =>
-            !(el instanceof HTMLInputElement) ||
-            ["text", "search", "email", "url", "tel", "password", "number"].includes(el.type),
-        )
-        .map((el) => ({
-          field: el.getAttribute("aria-label") ?? el.getAttribute("placeholder") ?? el.tagName,
-          px: parseFloat(getComputedStyle(el).fontSize),
-        })),
-    );
-    expect(sizes.length).toBeGreaterThan(0);
-    expect(sizes.filter((size) => size.px < 16)).toEqual([]);
+    const group = await GroupPage.open(page, MIXED_GROUP_APP);
+    await group.brief.startCommentOn("Why");
+    await expect(group.composer.textarea).toBeVisible();
+    await expect(group).toHaveTouchSafeInputs(16);
   });
 
   test("the phone Groups sheet opens, picks a group, and closes", async ({ page }) => {
-    await open(page, "#overview");
-    const sheet = page.getByRole("dialog", { name: "Groups" });
-    await page.getByRole("button", { name: "Groups" }).click();
-    await expect(sheet).toBeVisible();
-    await sheet.getByText("Remove legacy").click();
-    await expect(sheet).toBeHidden();
-    await expect(page).toHaveURL(new RegExp(`${group(MIXED_GROUP_LEGACY)}$`));
-    await page.getByRole("button", { name: "Display" }).click();
-    await expect(page.getByRole("menuitem", { name: /Refresh/i })).toHaveCount(0);
-    await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "Groups" }).click();
-    await expect(sheet).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(sheet).toBeHidden();
+    const overview = await OverviewPage.open(page);
+    await overview.mobile.openGroups();
+    await expect(overview.mobile.groupsSheet).toBeVisible();
+    await overview.mobile.pickGroup("Remove legacy");
+    await expect(overview.mobile.groupsSheet).toBeHidden();
+    await expect(page).toHaveURL(groupHashPattern(MIXED_GROUP_LEGACY));
+
+    await overview.mobile.openDisplayMenu();
+    await expect(overview.mobile.refreshMenuItem).toHaveCount(0);
+    await overview.mobile.closeDisplayMenu();
+
+    await overview.mobile.openGroups();
+    await expect(overview.mobile.groupsSheet).toBeVisible();
+    await overview.mobile.closeGroups();
+    await expect(overview.mobile.groupsSheet).toBeHidden();
   });
 
   test("overview attention toggle and group viewed toggle keep 44px phone tap targets without overlapping titles", async ({
     page,
   }) => {
-    await open(page, "#overview");
-    const appRow = page.locator("li").filter({ hasText: "App export" }).first();
-    const appLink = appRow.getByRole("link", { name: "App export" });
-    const attention = page.getByRole("button", { name: "A contract to check" });
-    const mechRow = page.locator("li").filter({ hasText: "File move and copy" }).first();
-    const mechLink = mechRow.getByRole("link", { name: "File move and copy" });
-    const viewed = page.getByRole("checkbox", { name: "Mark File move and copy as viewed" });
+    const overview = await OverviewPage.open(page);
+    const appRow = overview.groups.named("App export");
+    const mechRow = overview.groups.named("File move and copy");
 
     const [appLinkBox, attentionBox, mechLinkBox, viewedBox] = await Promise.all([
-      appLink.boundingBox(),
-      attention.boundingBox(),
-      mechLink.boundingBox(),
-      viewed.boundingBox(),
+      appRow.titleLink.boundingBox(),
+      appRow.attentionToggle("A contract to check").boundingBox(),
+      mechRow.titleLink.boundingBox(),
+      mechRow.viewedToggle.markViewedCheckbox.boundingBox(),
     ]);
     expect(attentionBox?.height ?? 0).toBeGreaterThanOrEqual(44);
     expect(viewedBox?.height ?? 0).toBeGreaterThanOrEqual(44);
@@ -1346,6 +915,7 @@ test.describe(() => {
     expect(attentionBox).not.toBeNull();
     expect(mechLinkBox).not.toBeNull();
     expect(viewedBox).not.toBeNull();
+
     const overlaps = (
       a: { x: number; y: number; width: number; height: number },
       b: { x: number; y: number; width: number; height: number },
@@ -1354,30 +924,21 @@ test.describe(() => {
     expect(overlaps(mechLinkBox!, viewedBox!)).toBe(false);
 
     // Clicking the Overview row summary text still opens the group via the stretched link.
-    const summaryBox = await appRow.getByText("changes name from alpha to beta").boundingBox();
-    expect(summaryBox).not.toBeNull();
-    await page.mouse.click(
-      summaryBox!.x + summaryBox!.width / 2,
-      summaryBox!.y + summaryBox!.height / 2,
-    );
-    await expect(page).toHaveURL(new RegExp(`${group(MIXED_GROUP_APP)}$`));
+    await appRow.clickSummaryText("changes name from alpha to beta");
+    await expect(page).toHaveURL(groupHashPattern(MIXED_GROUP_APP));
   });
 
   test("rendered Markdown comment button works on a touch screen without overflow", async ({
     page,
   }) => {
-    await open(page, group(MIXED_GROUP_GUIDE));
-    const btn = page.getByRole("button", { name: "Comment on line 8" });
-    await expect(btn).toBeVisible();
-    await btn.tap();
-    const area = page.locator("[data-composer] textarea");
-    await expect(area).toBeVisible();
-    const fontSize = await area.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
-    expect(fontSize).toBeGreaterThanOrEqual(16);
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth,
-    );
-    expect(overflow).toBeLessThanOrEqual(1);
+    const group = await GroupPage.open(page, MIXED_GROUP_GUIDE);
+    const guide = group.markdownFiles.named("docs/guide.md");
+    const betaLine = guide.block({ tone: "add", lines: "8" });
+    await expect(betaLine.commentButton).toBeVisible();
+    await betaLine.tapComment();
+    await expect(group.composer.textarea).toBeVisible();
+    await expect(group).toHaveTouchSafeInputs(16);
+    await expect(group).toHaveNoHorizontalOverflow();
   });
 });
 
@@ -1390,19 +951,9 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     }) => {
       // A mutation callback runs after the task that commits the review, before any paint. A
       // background that is not the theme's by then flashes the built-in colours.
-      await page.addInitScript(() => {
-        const seen = new Set<string>();
-        new MutationObserver(() => {
-          if (document.querySelector("[aria-busy]") !== null) {
-            seen.add(getComputedStyle(document.body).backgroundColor);
-            document.documentElement.dataset.paints = [...seen].join("|");
-          }
-        }).observe(document, { childList: true, subtree: true });
-      });
-      await open(page, "#overview");
-      expect(await page.evaluate(() => document.documentElement.dataset.paints)).toBe(
-        THEME_BACKGROUND,
-      );
+      await ReviewAppPage.recordFirstFramePaints(page);
+      const overview = await OverviewPage.open(page);
+      expect(await overview.firstFramePaints()).toBe(THEME_BACKGROUND);
     });
   });
 }
@@ -1411,19 +962,11 @@ test("blame of an empty file shows no stamps and no error", async ({ page }) => 
   await page.route("**/api/blame/new/src/app.ts.json", (route) =>
     route.fulfill({ json: { runs: [], content: "" } satisfies ApiBlame }),
   );
-  await open(page, group(MIXED_GROUP_APP));
-  await page
-    .getByRole("button", { name: /open file/i })
-    .first()
-    .click();
-  const inspector = page.locator(".review-inspector");
-  await waitForCode(page, ".review-inspector diffs-container");
-  await inspector.getByRole("button", { name: "Blame", exact: true }).click();
-  await expect(inspector).toHaveAttribute("aria-busy", "false");
-  await expect(inspector.locator("diffs-container")).toHaveCount(1);
-  await expect(inspector.getByText(/^Lines? \d/)).toHaveCount(0);
-  // Pierre draws one blank line for empty text.
-  await expect(inspector.locator("[data-line]")).toHaveText([/^\s*$/]);
+  const group = await GroupPage.open(page, MIXED_GROUP_APP);
+  await group.files.first.openInInspector();
+  await group.inspector.waitForCode();
+  await group.inspector.switchMode("Blame");
+  await expect(group.inspector).toShowEmptyBlame();
 });
 
 baseTest("inspector blame degrades cleanly when a static export omits blame", async ({ page }) => {
@@ -1439,18 +982,14 @@ baseTest("inspector blame degrades cleanly when a static export omits blame", as
     }),
   );
 
-  await open(page, group(MIXED_GROUP_APP));
-  await waitForCode(page);
-  await page
-    .getByRole("button", { name: /open file/i })
-    .first()
-    .click();
-  await page.getByRole("button", { name: "Blame", exact: true }).click();
-  await expect(page.getByText("Blame is not included for this file in this export.")).toBeVisible();
-  await expect(page.getByText("404 Not Found")).toHaveCount(0);
+  const group = await GroupPage.open(page, MIXED_GROUP_APP);
+  await group.waitForCode();
+  await group.files.first.openInInspector();
+  await group.inspector.switchMode("Blame");
+  await expect(group.inspector).toShowMissingBlameExportMessage();
 
-  await page.getByRole("button", { name: "File", exact: true }).click();
-  await waitForCode(page, ".review-inspector diffs-container");
+  await group.inspector.switchMode("File");
+  await group.inspector.waitForCode();
 
   // Also verify JSON `{ error: "not found" }` (what `startStaticSite` returns).
   await page.unroute("**/api/blame/**");
@@ -1461,8 +1000,8 @@ baseTest("inspector blame degrades cleanly when a static export omits blame", as
       body: JSON.stringify({ error: "not found" }),
     }),
   );
-  await page.getByRole("button", { name: "Blame", exact: true }).click();
-  await expect(page.getByText("Blame is not included for this file in this export.")).toBeVisible();
+  await group.inspector.switchMode("Blame");
+  await expect(group.inspector).toShowMissingBlameExportMessage();
   expect(pageErrors).toEqual([]);
 });
 
@@ -1520,58 +1059,10 @@ test("normal reload picks up a republished static export under max-age=600 while
       .end(body);
   });
 
-  const allText = () =>
-    page.evaluate(() => {
-      const out: string[] = [];
-      const walk = (root: Document | ShadowRoot) => {
-        for (const node of root.querySelectorAll("*")) {
-          if (node.shadowRoot) {
-            out.push(node.shadowRoot.textContent ?? "");
-            walk(node.shadowRoot);
-          }
-        }
-      };
-      walk(document);
-      return `${document.body.innerText}\n${out.join("\n")}`;
-    });
-
-  const expectImgColor = async (img: Locator, want: Rgb) => {
-    await expect(img).toBeVisible();
-    await img.scrollIntoViewIfNeeded();
-    await expect
-      .poll(async () => {
-        await img.evaluate((el: HTMLImageElement) => el.decode());
-        const shot = decodePng(await img.screenshot({ animations: "disabled" }));
-        const x = Math.floor(shot.width / 2);
-        const y = Math.floor(shot.height / 2);
-        const i = (y * shot.width + x) * 4;
-        const got: Rgb = [shot.rgba[i] ?? 0, shot.rgba[i + 1] ?? 0, shot.rgba[i + 2] ?? 0];
-        return near(got, want);
-      })
-      .toBe(true);
-  };
-
-  const card = (name: string) => page.locator("article").filter({ hasText: name });
-
-  const waitReady = async () => {
-    await page.locator('main[aria-busy="false"]').waitFor();
-    await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
-    await waitForCode(page);
-  };
-
   const expectApiStatuses = async (expected: Record<string, number[]>) => {
     for (const [pathname, statuses] of Object.entries(expected)) {
       await expect.poll(() => apiHits.get(pathname), pathname).toEqual(statuses);
     }
-  };
-
-  const triggerReload = async (paths: readonly string[]) => {
-    await Promise.all([
-      ...paths.map((pathname) =>
-        page.waitForResponse((res) => new URL(res.url()).pathname === pathname),
-      ),
-      page.reload(),
-    ]);
   };
 
   try {
@@ -1613,49 +1104,50 @@ test("normal reload picks up a republished static export under max-age=600 while
     const baseUrl = `http://127.0.0.1:${address.port}`;
 
     // Initial load on export 1, with no in-app Refresh button or `r` shortcut.
-    await page.goto(`${baseUrl}/${group("all")}`);
-    await waitReady();
+    const group = await GroupPage.open(page, "all", { baseUrl });
+    await group.waitForCode();
+    const shotCard = group.imageFiles.named("shot.png");
+    const keepCard = group.imageFiles.named("keep.png");
+    const guideCard = group.markdownFiles.named("guide.md");
+    const codeCard = group.files.named("a.ts");
+
     await expect(page.getByRole("button", { name: "Refresh" })).toHaveCount(0);
-    expect(await allText()).toContain("VERSION_ONE");
-    await expectImgColor(card("shot.png").locator('img[alt="Base"]'), BLUE);
-    await expectImgColor(card("shot.png").locator('img[alt="Head"]'), RED);
-    await expectImgColor(card("keep.png").locator('img[alt="Head"]'), GREEN);
+    expect(await group.allText()).toContain("VERSION_ONE");
+    await expect(shotCard.baseImage).toHaveSolidColor(BLUE);
+    await expect(shotCard.headImage).toHaveSolidColor(RED);
+    await expect(keepCard.headImage).toHaveSolidColor(GREEN);
     await expect(page.getByText("Version one docs.")).toBeVisible();
-    await expectImgColor(page.getByRole("img", { name: "Shot", exact: true }), RED);
+    await expect(guideCard.inlineImage("Shot")).toHaveSolidColor(RED);
 
     // Pixel diff mode computes the diff cleanly against the loaded image URLs.
-    await card("shot.png").getByRole("button", { name: "Pixel diff", exact: true }).click();
-    await expect(card("shot.png").getByText("1,024 of 1,024 pixels differ")).toBeVisible();
-    await card("shot.png").getByRole("button", { name: "Side by side", exact: true }).click();
+    await shotCard.switchCompareMode("Pixel diff");
+    await expect(shotCard.root.getByText("1,024 of 1,024 pixels differ")).toBeVisible();
+    await shotCard.switchCompareMode("Side by side");
 
     // Open File Inspector on both image and text so their responses enter browser cache before reload.
-    await card("shot.png")
-      .getByRole("button", { name: /open file/i })
-      .click();
-    await expectImgColor(page.locator('.review-inspector img[alt="Head shot.png"]'), RED);
-    await page.keyboard.press("Escape");
-    await card("a.ts")
-      .getByRole("button", { name: /open file/i })
-      .click();
-    await waitForCode(page, ".review-inspector diffs-container");
-    expect(await allText()).toContain("VERSION_ONE");
-    await page.keyboard.press("Escape");
+    await shotCard.openInInspector();
+    await expect(group.inspector.image("Head", "shot.png")).toHaveSolidColor(RED);
+    await group.inspector.close();
+    await codeCard.openInInspector();
+    await group.inspector.waitForCode();
+    expect(await group.allText()).toContain("VERSION_ONE");
+    await group.inspector.close();
 
     apiHits.clear();
-    await page.keyboard.press("r");
-    await frames(page, 3);
+    await group.pressKey("r");
+    await group.waitFrames(3);
     expect([...apiHits.keys()]).toEqual([]);
 
     activeSite = site2;
-    await triggerReload(["/api/review.json", "/api/hunks/all.json"]);
-    await waitReady();
-    expect(await allText()).toContain("VERSION_TWO");
-    expect(await allText()).not.toContain("VERSION_ONE");
-    await expectImgColor(card("shot.png").locator('img[alt="Base"]'), BLUE);
-    await expectImgColor(card("shot.png").locator('img[alt="Head"]'), GREEN);
-    await expectImgColor(card("keep.png").locator('img[alt="Head"]'), GREEN);
+    await group.reload({ waitForPaths: ["/api/review.json", "/api/hunks/all.json"] });
+    await group.waitForCode();
+    expect(await group.allText()).toContain("VERSION_TWO");
+    expect(await group.allText()).not.toContain("VERSION_ONE");
+    await expect(shotCard.baseImage).toHaveSolidColor(BLUE);
+    await expect(shotCard.headImage).toHaveSolidColor(GREEN);
+    await expect(keepCard.headImage).toHaveSolidColor(GREEN);
     await expect(page.getByText("Version two docs.")).toBeVisible();
-    await expectImgColor(page.getByRole("img", { name: "Shot", exact: true }), GREEN);
+    await expect(guideCard.inlineImage("Shot")).toHaveSolidColor(GREEN);
     // Changed files returned 200; unchanged files revalidated with 304 without full re-download.
     await expectApiStatuses({
       "/api/files/new/a.ts.json": [200],
@@ -1666,22 +1158,18 @@ test("normal reload picks up a republished static export under max-age=600 while
     });
 
     // File Inspector also shows updated payloads after reload.
-    await card("shot.png")
-      .getByRole("button", { name: /open file/i })
-      .click();
-    await expectImgColor(page.locator('.review-inspector img[alt="Head shot.png"]'), GREEN);
-    await page.keyboard.press("Escape");
-    await card("a.ts")
-      .getByRole("button", { name: /open file/i })
-      .click();
-    await waitForCode(page, ".review-inspector diffs-container");
-    expect(await allText()).toContain("VERSION_TWO");
-    await page.keyboard.press("Escape");
+    await shotCard.openInInspector();
+    await expect(group.inspector.image("Head", "shot.png")).toHaveSolidColor(GREEN);
+    await group.inspector.close();
+    await codeCard.openInInspector();
+    await group.inspector.waitForCode();
+    expect(await group.allText()).toContain("VERSION_TWO");
+    await group.inspector.close();
 
     // Reload when nothing changed: every API payload revalidates with 304.
     apiHits.clear();
-    await triggerReload(["/api/review.json", "/api/hunks/all.json"]);
-    await waitReady();
+    await group.reload({ waitForPaths: ["/api/review.json", "/api/hunks/all.json"] });
+    await group.waitForCode();
     await expectApiStatuses({
       "/api/review.json": [304],
       "/api/hunks/all.json": [304],
@@ -1696,39 +1184,6 @@ test("normal reload picks up a republished static export under max-age=600 while
     await rm(dir, { recursive: true, force: true });
   }
 });
-
-function imageCard(page: Page, path: string): Locator {
-  return page.locator("article").filter({ hasText: path.slice(path.lastIndexOf("/")) });
-}
-
-type Rgb = readonly [number, number, number];
-type PixelCheck = readonly [x: number, y: number, want: { is: Rgb } | { not: Rgb }];
-
-/** Reads pixels of the card's image frame at fractions of its size, after the images load. */
-async function expectPixels(card: Locator, checks: readonly PixelCheck[]): Promise<void> {
-  const frame = card.locator('img[alt="Base"]').locator("xpath=../..");
-  await card.scrollIntoViewIfNeeded();
-  for (const alt of ["Base", "Head"]) {
-    await card.locator(`img[alt="${alt}"]`).evaluate((img: HTMLImageElement) => img.decode());
-  }
-  const shot = decodePng(await frame.screenshot({ animations: "disabled" }));
-  for (const [fx, fy, want] of checks) {
-    const x = Math.floor(shot.width * fx);
-    const y = Math.floor(shot.height * fy);
-    const i = (y * shot.width + x) * 4;
-    const got: Rgb = [shot.rgba[i] ?? 0, shot.rgba[i + 1] ?? 0, shot.rgba[i + 2] ?? 0];
-    const where = `${await card.locator("header").innerText()} at ${fx},${fy}: ${got.join(",")}`;
-    if ("is" in want) {
-      expect(near(got, want.is), `${where}, want ${want.is.join(",")}`).toBe(true);
-    } else {
-      expect(near(got, want.not), `${where}, must not be ${want.not.join(",")}`).toBe(false);
-    }
-  }
-}
-
-function near(a: Rgb, b: Rgb): boolean {
-  return a.every((value, i) => Math.abs(value - (b[i] ?? 0)) <= 16);
-}
 
 test("symlinks, bare files, footnotes, and rewritten notes all show", async ({ page }) => {
   const dir = await mkdtemp(join(tmpdir(), "comprehende-bare-"));
@@ -1770,20 +1225,19 @@ test("symlinks, bare files, footnotes, and rewritten notes all show", async ({ p
     );
 
     server = await startServer({ cwd: root, dataPath, port: 0 });
-    const card = (name: string) => page.locator("article").filter({ hasText: name });
-    await page.goto(`${server.url}/${group(review.groups[0]!.id)}`);
-    await page.locator('main[aria-busy="false"]').waitFor();
-    await expect(card("GUIDE.txt")).toHaveCount(1);
-    await expect(card("GUIDE.txt").getByText("second old line")).toBeVisible();
-    await expect(card("GUIDE.txt").getByText("notes.md")).toBeVisible();
-    await expect(card("marker.txt")).toContainText("Added empty file");
-    await expect(card("run.sh")).toContainText("Mode 100644 → 100755");
-    await expect(card("notes.md").getByText("The reason.")).toBeVisible();
+    const group = await GroupPage.open(page, review.groups[0]!.id, { baseUrl: server.url });
+    const guideCard = group.files.named("GUIDE.txt");
+    await expect(guideCard.root).toHaveCount(1);
+    await expect(guideCard.root.getByText("second old line")).toBeVisible();
+    await expect(guideCard.root.getByText("notes.md")).toBeVisible();
+    await expect(group.files.named("marker.txt").root).toContainText("Added empty file");
+    await expect(group.files.named("run.sh").root).toContainText("Mode 100644 → 100755");
+    await expect(group.files.named("notes.md").root.getByText("The reason.")).toBeVisible();
 
-    await page.goto(`${server.url}/#changes`);
+    const changes = await ChangesPage.open(page, { baseUrl: server.url });
     await expect(page.getByText("New file note.")).toBeVisible();
     await expect(page.getByText("Old file note.")).toBeVisible();
-    await expect(page.getByText("The review text is the same.")).toHaveCount(0);
+    await expect(changes.unchangedNotice).toHaveCount(0);
   } finally {
     if (server !== undefined) {
       const running = server;
@@ -1795,3 +1249,66 @@ test("symlinks, bare files, footnotes, and rewritten notes all show", async ({ p
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+async function mockMarkdownFileRoute(
+  page: Page,
+  options: {
+    groupId: string;
+    oldContent: string;
+    newContent: string;
+    diffBody: readonly string[];
+    complete?: boolean;
+  },
+): Promise<void> {
+  const { groupId, oldContent, newContent, diffBody, complete = true } = options;
+  let oldNum = 1;
+  let newNum = 1;
+  const lines = diffBody.map((raw) => {
+    const text = raw.slice(1);
+    if (raw.startsWith("+")) {
+      return { kind: "add" as const, oldNumber: null, newNumber: newNum++, text };
+    }
+    if (raw.startsWith("-")) {
+      return { kind: "del" as const, oldNumber: oldNum++, newNumber: null, text };
+    }
+    return { kind: "ctx" as const, oldNumber: oldNum++, newNumber: newNum++, text };
+  });
+  const header = `@@ -1,${oldNum - 1} +1,${newNum - 1} @@`;
+  const patch = `diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n${header}\n${diffBody.join("\n")}\n`;
+
+  await page.route("**/api/files/old/README.md.json", (route) =>
+    route.fulfill({ json: { path: "README.md", side: "old", content: oldContent } }),
+  );
+  await page.route("**/api/files/new/README.md.json", (route) =>
+    route.fulfill({ json: { path: "README.md", side: "new", content: newContent } }),
+  );
+  await page.route(`**/api/hunks/${groupId}.json`, (route) => {
+    const hunk = {
+      path: "README.md",
+      oldStart: 1,
+      oldLines: oldNum - 1,
+      newStart: 1,
+      newLines: newNum - 1,
+      header,
+      language: "markdown",
+      lines,
+    };
+    return route.fulfill({
+      json: {
+        hunks: [hunk],
+        files: [
+          {
+            path: "README.md",
+            kind: "text",
+            status: "modified",
+            patch,
+            added: lines.filter((l) => l.kind === "add").length,
+            removed: lines.filter((l) => l.kind === "del").length,
+            complete,
+            hunks: [hunk],
+          },
+        ],
+      },
+    });
+  });
+}

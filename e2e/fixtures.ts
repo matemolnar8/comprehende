@@ -1,4 +1,4 @@
-import { expect, test as base, type Page } from "@playwright/test";
+import { expect as baseExpect, test as baseTest, type Page } from "@playwright/test";
 import { collectRuntimeErrors } from "../src/test/runtime-errors.ts";
 
 export const UI_TEST_URL_ENV = "UI_TEST_URL";
@@ -13,12 +13,14 @@ export const PHONE = {
   hasTouch: true,
 } as const;
 
+export { baseTest };
+
 /** Strict test fixture: fails automatically on uncaught page errors, console errors, or failed API/5xx responses. */
-export const test = base.extend({
+export const test = baseTest.extend({
   page: async ({ page }, use) => {
     const failures = collectRuntimeErrors(page);
     await use(page);
-    expect(failures, `Unexpected runtime errors:\n${failures.join("\n")}`).toEqual([]);
+    baseExpect(failures, `Unexpected runtime errors:\n${failures.join("\n")}`).toEqual([]);
   },
 });
 
@@ -30,14 +32,16 @@ export function serverUrl(): string {
   return url;
 }
 
-export function group(id: string): string {
+export function groupHash(id: string): string {
   return `#group/${encodeURIComponent(id)}`;
 }
 
-export async function open(page: Page, hash: string): Promise<void> {
-  await page.goto(`${serverUrl()}/${hash}`);
-  await page.locator('main[aria-busy="false"]').waitFor();
-  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+export function groupHashPattern(id: string): RegExp {
+  return new RegExp(`${escapeRegExp(groupHash(id))}$`);
+}
+
+export function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 export function frames(page: Page, count: number): Promise<void> {

@@ -3,128 +3,85 @@
  * Update baselines on Linux with `pnpm test:ui --update-snapshots`.
  */
 
-import { expect, type Page } from "@playwright/test";
 import {
   MIXED_GROUP_APP,
   MIXED_GROUP_GUIDE,
   MIXED_GROUP_IMAGES,
 } from "../src/test/covering-document.ts";
-import { THEME_STORAGE_KEY, type ResolvedTheme } from "../src/ui/lib/theme.ts";
-import { PHONE, frames, group, open, test, waitForCode } from "./helpers.ts";
+import { expect } from "./expect.ts";
+import { PHONE, test } from "./fixtures.ts";
+import { GroupPage } from "./pages/group.page.ts";
+import { OverviewPage } from "./pages/overview.page.ts";
 
 test.skip(process.platform !== "linux", "golden screenshots are Linux Chromium baselines");
 
 test("overview (light)", async ({ page }) => {
-  await openThemed(page, "#overview", "light");
-  await expectShot(page, "overview-light.png");
+  const overview = await OverviewPage.openThemed(page, "light");
+  await expect(overview).toHaveGoldenScreenshot("overview-light.png");
 });
 
 test("group diff (dark)", async ({ page }) => {
-  await openThemed(page, group(MIXED_GROUP_APP), "dark");
-  await waitForCode(page);
-  await expectShot(page, "group-diff-dark.png");
+  const group = await GroupPage.openThemed(page, MIXED_GROUP_APP, "dark");
+  await group.waitForCode();
+  await expect(group).toHaveGoldenScreenshot("group-diff-dark.png");
 });
 
 test("markdown guide (light)", async ({ page }) => {
-  await openThemed(page, group(MIXED_GROUP_GUIDE), "light");
-  await expect(page.locator("details summary", { hasText: "Why beta" })).toBeVisible();
-  await expect(page.getByRole("img", { name: "Taller shot", exact: true })).toBeVisible();
-  await expect(page.getByRole("img", { name: "Architecture", exact: true })).toBeVisible();
-  await expectShot(page, "markdown-guide-light.png");
+  const group = await GroupPage.openThemed(page, MIXED_GROUP_GUIDE, "light");
+  const guide = group.markdownFiles.named("docs/guide.md");
+  await expect(guide.detailsSummary("Why beta")).toBeVisible();
+  await expect(guide.inlineImage("Taller shot")).toBeVisible();
+  await expect(guide.inlineImage("Architecture")).toBeVisible();
+  await expect(group).toHaveGoldenScreenshot("markdown-guide-light.png");
 });
 
 test("images slider (light)", async ({ page }) => {
-  await openThemed(page, group(MIXED_GROUP_IMAGES), "light");
+  const group = await GroupPage.openThemed(page, MIXED_GROUP_IMAGES, "light");
   await expect(page.getByText("120 × 120 px").first()).toBeVisible();
   await expect(page.getByText("120 × 60 px").first()).toBeVisible();
-  await page.getByRole("button", { name: "Slider" }).first().click();
-  await expect(page.getByRole("slider", { name: "Drag to compare" }).first()).toBeVisible();
-  await expectShot(page, "images-slider-light.png");
+  await group.imageFiles.first.switchCompareMode("Slider");
+  await expect(group.imageFiles.first.slider).toBeVisible();
+  await expect(group).toHaveGoldenScreenshot("images-slider-light.png");
 });
 
 test("inspector blame (dark)", async ({ page }) => {
-  await openThemed(page, group(MIXED_GROUP_APP), "dark");
-  await waitForCode(page);
-  await page
-    .getByRole("button", { name: /open file/i })
-    .first()
-    .click();
-  await page.getByRole("button", { name: "Blame", exact: true }).click();
-  await expect(page.getByText("Last changed by a commit in this review.")).toBeVisible();
-  await waitForCode(page, ".review-inspector diffs-container");
-  await expectShot(page, "inspector-blame-dark.png");
+  const group = await GroupPage.openThemed(page, MIXED_GROUP_APP, "dark");
+  await group.waitForCode();
+  await group.files.first.openInInspector();
+  await group.inspector.switchMode("Blame");
+  await expect(group.inspector.inReviewNotice).toBeVisible();
+  await group.inspector.waitForCode();
+  await expect(group).toHaveGoldenScreenshot("inspector-blame-dark.png");
 });
 
 test("comments (light)", async ({ page }) => {
-  await openThemed(page, group(MIXED_GROUP_APP), "light");
-  await waitForCode(page);
-  await page.getByRole("button", { name: /^Comment on .*· Why$/ }).click();
+  const group = await GroupPage.openThemed(page, MIXED_GROUP_APP, "light");
+  await group.waitForCode();
+
   const saved = "Check whether callers outside src/ still read alpha.";
-  await page.keyboard.type(saved);
-  await page.getByRole("button", { name: "Add comment" }).click();
+  await group.brief.addCommentOn("Why", saved);
   await expect(page.getByText(saved)).toBeVisible();
-  await page.getByRole("button", { name: /^Comment on .*· What$/ }).click();
+
   const draft = "Should the end marker update live in its own group?";
-  await page.keyboard.type(draft);
-  await expect(page.locator("textarea").first()).toHaveValue(draft);
-  await expectShot(page, "comments-light.png");
+  await group.brief.startCommentOn("What");
+  await group.composer.type(draft);
+  await expect(group.composer.textarea).toHaveValue(draft);
+  await expect(group).toHaveGoldenScreenshot("comments-light.png");
 });
 
 test.describe(() => {
   test.use(PHONE);
 
   test("mobile group (dark)", async ({ page }) => {
-    await openThemed(page, group(MIXED_GROUP_APP), "dark");
-    await waitForCode(page);
-    await expectShot(page, "mobile-group-dark.png");
+    const group = await GroupPage.openThemed(page, MIXED_GROUP_APP, "dark");
+    await group.waitForCode();
+    await expect(group).toHaveGoldenScreenshot("mobile-group-dark.png");
   });
 
   test("mobile groups sheet (dark)", async ({ page }) => {
-    await openThemed(page, "#overview", "dark");
-    await page.getByRole("button", { name: "Groups" }).click();
-    await expect(page.getByRole("dialog", { name: "Groups" })).toBeVisible();
-    await expectShot(page, "mobile-groups-sheet-dark.png");
+    const overview = await OverviewPage.openThemed(page, "dark");
+    await overview.mobile.openGroups();
+    await expect(overview.mobile.groupsSheet).toBeVisible();
+    await expect(overview).toHaveGoldenScreenshot("mobile-groups-sheet-dark.png");
   });
 });
-
-async function openThemed(page: Page, hash: string, theme: ResolvedTheme): Promise<void> {
-  await page.emulateMedia({ colorScheme: theme });
-  await page.addInitScript(
-    ([key, value]) => {
-      localStorage.setItem(key, value);
-    },
-    [THEME_STORAGE_KEY, theme] as const,
-  );
-  await open(page, hash);
-}
-
-async function expectShot(page: Page, name: string): Promise<void> {
-  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
-  await page.evaluate(() => document.fonts.ready);
-  await page.evaluate(async () => {
-    const renderedImages = [...document.querySelectorAll("img")].filter((img) => {
-      const style = getComputedStyle(img);
-      return style.display !== "none" && style.visibility !== "hidden";
-    });
-    await Promise.all(
-      renderedImages.map(async (img) => {
-        if (!img.complete) {
-          await new Promise<void>((resolve, reject) => {
-            img.addEventListener("load", () => resolve(), { once: true });
-            img.addEventListener(
-              "error",
-              () => reject(new Error(`image failed to load: ${img.alt || img.src}`)),
-              { once: true },
-            );
-          });
-        }
-        if (img.naturalWidth === 0) {
-          throw new Error(`image failed to load: ${img.alt || img.src}`);
-        }
-        await img.decode();
-      }),
-    );
-  });
-  await frames(page, 2);
-  await expect(page).toHaveScreenshot(name);
-}
